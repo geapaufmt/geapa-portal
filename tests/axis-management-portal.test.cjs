@@ -120,6 +120,20 @@ test('classifyChanges distinguishes editorial vs structural alterations', async(
  const c3=m.classifyChanges(current,toggledItems);
  a.equal(c3.changeType,'STRUCTURAL');
  a(c3.details.some(d=>d.includes('Situação')));
+ 
+ // Structural change: name altered
+ const nameItems=[item(1,true),item(2,true)];
+ nameItems[0].name='Nova Denominação Oficial';
+ const c4=m.classifyChanges(current,nameItems);
+ a.equal(c4.changeType,'STRUCTURAL');
+ a(c4.details.some(d=>d.includes('Denominação')));
+ 
+ // Structural change: shortName altered
+ const shortNameItems=[item(1,true),item(2,true)];
+ shortNameItems[0].shortName='Novo Curto';
+ const c5=m.classifyChanges(current,shortNameItems);
+ a.equal(c5.changeType,'STRUCTURAL');
+ a(c5.details.some(d=>d.includes('Nome curto')));
 });
 
 test('renderProposalBanner displays deliberation states: OPEN, APPROVED, and REJECTED', async()=>{

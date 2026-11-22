@@ -174,6 +174,14 @@ export function classifyChanges(currentItems:Axis[],nextItems:Axis[]):{changeTyp
    details.push('Novo eixo cadastrado ('+x.code+': '+x.name+')');
    continue;
   }
+  if(p.name!==x.name){
+   structural=true;
+   details.push('Denominação (nome) de '+x.code+' alterada');
+  }
+  if(p.shortName!==x.shortName){
+   structural=true;
+   details.push('Nome curto de '+x.code+' alterado');
+  }
   if(p.active!==x.active){
    structural=true;
    details.push('Situação de '+x.code+' alterada para '+(x.active?'Ativo':'Inativo'));
@@ -262,7 +270,7 @@ export function renderPublishModal(directory:Directory,basisDefault='',nextItems
    '<fieldset>'+
     '<input type="hidden" name="changeType" value="'+change.changeType+'">'+
     (isStructural?
-     '<p class="geapa-notice-warning"><strong>Atenção:</strong> As alterações detectadas são <strong>estruturais</strong> (criação, desativação, reordenação ou exclusão de eixos). Por norma institucional, mudanças estruturais exigem <strong>apreciação e aprovação pela maioria absoluta da Diretoria</strong>.</p>'
+     '<p class="geapa-notice-warning"><strong>Atenção:</strong> As alterações detectadas são <strong>estruturais</strong> (criação, denominação, nome curto, desativação, reordenação ou exclusão de eixos). Por norma institucional, mudanças estruturais exigem <strong>apreciação e aprovação pela maioria absoluta da Diretoria</strong>.</p>'
     :
      '<p>Você está prestes a publicar alterações <strong>editoriais</strong> (redação, exemplos, disciplinas ou notas internas) diretamente no catálogo oficial de Eixos Temáticos.</p>'
     )+
