@@ -272,7 +272,7 @@ function renderMainView(el:HTMLElement,admin:boolean){
    '<div class="geapa-axis-actions-row">'+
     (manage?'<button type="button" class="primary-button" data-axis-new>+ Novo eixo</button>'+
     '<button type="button" class="secondary-button" data-axis-save-draft'+(dirty?'':' disabled')+'>Salvar rascunho</button>'+
-    '<button type="button" class="primary-button" data-axis-publish-open'+(dirty||!current.draft?' disabled':'')+'>Publicar alterações</button>'+
+    '<button type="button" class="primary-button" data-axis-publish-open'+(dirty||!current.draft||!current.rights?.canPublish?' disabled':'')+'>Publicar alterações</button>'+
     (current.draft?'<button type="button" class="secondary-button" data-axis-discard-draft>Descartar rascunho</button>':''):'')+
     '<button type="button" class="secondary-button" data-axis-history-open>Histórico</button>'+
    '</div>'+
