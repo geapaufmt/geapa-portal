@@ -26,40 +26,6 @@ export type Axis={
  };
 };
 
-export type AxisProposal={
- id:string;
- expectedRevision:number;
- targetRevision:number;
- proposer:string;
- proposerName:string;
- title:string;
- basis:string;
- changeType:'STRUCTURAL'|'EDITORIAL';
- details?:string[];
- days:number;
- createdAt:number;
- openedAt:number;
- deadline:number;
- rule:string;
- state:string;
- effectiveState?:string;
- electorate:{
-  people:{personId:string;name:string}[];
- };
- votes:{
-  personId:string;
-  name:string;
-  choice:string;
-  at:number;
-  reason?:string;
- }[];
- proposedItems:Axis[];
- contentHash:string;
- closedAt?:number;
- enactedAt?:number;
- enactedRevision?:number;
-};
-
 export type Directory={
  schemaVersion:string;
  revision:number;
@@ -83,19 +49,19 @@ export type Directory={
   basis?:string;
   updatedAt?:string;
  }|null;
- proposal?:AxisProposal|null;
+ draftRevision?:number;
  history?:{
   revision:number;
   contentId:string;
   publishedAt?:string;
   publishedBy?:string;
-  reason?:string;
+  minutesRef?:string;reason?:string;
   itemCount?:number;
  }[];
  rights?:{
   canManage:boolean;
   canPublish:boolean;
-  canVote?:boolean;
+
  };
  validUntil?:number;
 };
@@ -111,7 +77,7 @@ export function parsePublicAxes(value:{index:Page;pages:Page[]}):Directory{
  for(const p of [index,...pages])need(p.schemaVersion==='geapa-public-v2.1'&&p.published===true&&p.sanitized===true&&p.sourceHash===index.sourceHash&&p.revision===index.revision&&p.revision>0);
  const items=index.sections.map((s,i)=>{
   const p=pages[i];
-  need(p&&p.id===s.id&&s.order===i+1);
+  need(p&&p.id===s.id&&Number.isSafeInteger(s.order)&&s.order>0&&(!i||s.order>index.sections[i-1]!.order));
   const sections=new Map(p!.sections.map(x=>[x.id,x]));
   need(sections.size===9&&p!.sections.length===9);
   const text=(id:string)=>{const v=sections.get(id)?.text;need(typeof v==='string'&&v.length>0&&v.length<=8000);return v!;},list=(id:string)=>text(id).split('\n');
@@ -156,163 +122,28 @@ export function renderAxes(items:Axis[],admin=false):string{
 }
 
 export function renderAxisEditModal(x:Axis,isNew=false):string{
- return '<section class="modal-panel geapa-axis-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-edit-title"><div class="modal-topbar"><h2 id="axis-edit-title">'+(isNew?'Cadastrar Novo Eixo Temático':'Editar Eixo — '+esc(x.name))+'</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div><form data-axis-edit-form><fieldset><label>Código do Eixo<input type="text" name="code" value="'+esc(x.code)+'" required pattern="[A-Z0-9_]{3,32}"'+(isNew?' placeholder="EIXO_09"':' readonly')+'>'+(isNew?'<small>Identificador estável alfanumérico (ex: EIXO_09). Não poderá ser alterado depois.</small>':'')+'</label><div class="geapa-form-row"><label>Ordem de exibição<input type="number" name="order" value="'+x.order+'" required min="1" max="99"></label><label>Numeral romano<input type="text" name="roman" value="'+esc(x.roman)+'" required placeholder="ex: IX"></label></div><label>Denominação oficial (Nome)<input type="text" name="name" value="'+esc(x.name)+'" required maxlength="1000"></label><div class="geapa-form-row"><label>Nome curto<input type="text" name="shortName" value="'+esc(x.shortName)+'" required maxlength="1000"></label><label>Rótulo de formulário<input type="text" name="formLabel" value="'+esc(x.formLabel)+'" required maxlength="1000"></label></div><label>Resumo temático<textarea name="summary" rows="3" required maxlength="1000">'+esc(x.summary)+'</textarea></label><label>Abrangência e escopo do Guia Oficial<textarea name="scope" rows="5" required maxlength="8000">'+esc(x.guide.scope)+'</textarea></label><label>Exemplos de temas (um por linha)<textarea name="examples" rows="4">'+esc(x.guide.examples.join('\n'))+'</textarea></label><label>Palavras-chave (uma por linha)<textarea name="keywords" rows="3">'+esc(x.guide.keywords.join('\n'))+'</textarea></label><label>Disciplinas relacionadas (uma por linha)<textarea name="disciplines" rows="3">'+esc(x.guide.disciplines.join('\n'))+'</textarea></label><label>Notas de normalização administrativa (restrito à Diretoria)<textarea name="administrativeNotes" rows="3" placeholder="Fundamento interno, observações e histórico">'+esc(x.administrativeNotes||'')+'</textarea><small>Informações privadas da gestão. Nunca exibidas na página pública.</small></label><label class="geapa-checkbox-label"><input type="checkbox" name="active"'+(x.active?' checked':'')+'> Eixo ativo para seleção em apresentações e parâmetros de ciclo</label><div class="geapa-form-actions"><button type="submit" class="primary-button">'+(isNew?'Adicionar eixo ao rascunho':'Salvar alterações no rascunho')+'</button><button type="button" class="secondary-button" data-admin-modal-close>Cancelar</button></div></fieldset></form></section>';
+ return '<section class="modal-panel geapa-axis-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-edit-title"><div class="modal-topbar"><h2 id="axis-edit-title">'+(isNew?'Cadastrar Novo Eixo Temático':'Editar Eixo — '+esc(x.name))+'</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div><form data-axis-edit-form data-new="'+(isNew?'yes':'no')+'"><fieldset><label>Código do Eixo<input type="text" name="code" value="'+esc(x.code)+'" required pattern="EIXO_[A-Z0-9_]{1,27}"'+(isNew?' placeholder="EIXO_09"':' readonly')+'>'+(isNew?'<small>Identificador estável alfanumérico (ex: EIXO_09). Não poderá ser alterado depois.</small>':'')+'</label><div class="geapa-form-row"><label>Ordem de exibição<input type="number" name="order" value="'+x.order+'" required min="1" max="99"></label><label>Numeral romano<input type="text" name="roman" value="'+esc(x.roman)+'" required placeholder="ex: IX"></label></div><label>Denominação oficial (Nome)<input type="text" name="name" value="'+esc(x.name)+'" required maxlength="240"></label><div class="geapa-form-row"><label>Nome curto<input type="text" name="shortName" value="'+esc(x.shortName)+'" required maxlength="1000"></label><label>Rótulo de formulário<input type="text" name="formLabel" value="'+esc(x.formLabel)+'" required maxlength="1000"></label></div><label>Resumo temático<textarea name="summary" rows="3" required maxlength="600">'+esc(x.summary)+'</textarea></label><label>Abrangência e escopo do Guia Oficial<textarea name="scope" rows="5" required maxlength="8000">'+esc(x.guide.scope)+'</textarea></label><label>Exemplos de temas (um por linha)<textarea name="examples" rows="4" required>'+esc(x.guide.examples.join('\n'))+'</textarea></label><label>Palavras-chave (uma por linha)<textarea name="keywords" rows="3" required>'+esc(x.guide.keywords.join('\n'))+'</textarea></label><label>Disciplinas relacionadas (uma por linha)<textarea name="disciplines" rows="3" required>'+esc(x.guide.disciplines.join('\n'))+'</textarea></label><label>Notas de normalização administrativa (restrito à Diretoria)<textarea name="administrativeNotes" rows="3" placeholder="Fundamento interno, observações e histórico">'+esc(x.administrativeNotes||'')+'</textarea><small>Informações privadas da gestão. Nunca exibidas na página pública.</small></label><label class="geapa-checkbox-label"><input type="checkbox" name="active"'+(x.active?' checked':'')+'> Eixo ativo para seleção em apresentações e parâmetros de ciclo</label><div class="geapa-form-actions"><button type="submit" class="primary-button">'+(isNew?'Adicionar eixo ao rascunho':'Salvar alterações no rascunho')+'</button><button type="button" class="secondary-button" data-admin-modal-close>Cancelar</button></div></fieldset></form></section>';
 }
 
-export function classifyChanges(currentItems:Axis[],nextItems:Axis[]):{changeType:'STRUCTURAL'|'EDITORIAL';details:string[]}{
- const pMap=new Map(currentItems.map(x=>[x.code,x]));
- let structural=false;
- const details:string[]=[];
- if(currentItems.length!==nextItems.length){
-  structural=true;
-  details.push('Quantidade de eixos alterada ('+currentItems.length+' -> '+nextItems.length+')');
- }
- for(const x of nextItems){
-  const p=pMap.get(x.code);
-  if(!p){
-   structural=true;
-   details.push('Novo eixo cadastrado ('+x.code+': '+x.name+')');
-   continue;
-  }
-  if(p.name!==x.name){
-   structural=true;
-   details.push('Denominação (nome) de '+x.code+' alterada');
-  }
-  if(p.shortName!==x.shortName){
-   structural=true;
-   details.push('Nome curto de '+x.code+' alterado');
-  }
-  if(p.active!==x.active){
-   structural=true;
-   details.push('Situação de '+x.code+' alterada para '+(x.active?'Ativo':'Inativo'));
-  }
-  if(p.order!==x.order){
-   structural=true;
-   details.push('Ordem de '+x.code+' alterada ('+p.order+' -> '+x.order+')');
-  }
-  if(p.roman!==x.roman){
-   structural=true;
-   details.push('Numeral de '+x.code+' alterado ('+p.roman+' -> '+x.roman+')');
-  }
- }
- return {changeType:structural?'STRUCTURAL':'EDITORIAL',details};
+export function renderPublishModal(directory:Directory):string{
+ const structural=directory.draft?.changeType==='STRUCTURAL',review=directory.draft?.changeType==='REVIEW_REQUIRED';
+ return '<section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="axis-publish-title"><div class="modal-topbar"><h2 id="axis-publish-title">Publicar revisão '+(directory.revision+1)+'</h2><button class="secondary-button" data-admin-modal-close>Fechar</button></div>'+
+  '<form data-axis-publish-form><fieldset><p>'+ (structural?'O rascunho altera a identidade, a abrangência ou a composição dos eixos. Registre a decisão da Diretoria.':review?'Confira se a redação muda o significado, a abrangência ou os critérios de enquadramento.':'O Core classificou o rascunho como editorial.')+'</p>'+
+  (review?'<label>Natureza da alteração<select name="materiality" required><option value="">Selecione após conferir o texto</option><option value="STRUCTURAL">Altera o enquadramento ou o significado</option><option value="EDITORIAL">Apenas esclarece ou corrige a redação</option></select></label>':'')+
+  '<label>Fundamento da publicação<textarea name="basis" required maxlength="2000"></textarea></label>'+
+  '<label>Referência à ata'+(structural?'':review?' (obrigatória para alteração relevante)':' (opcional)')+'<input name="minutesRef" maxlength="300"'+(structural?' required':'')+'></label>'+
+  '<button class="primary-button" type="submit">Confirmar publicação</button><p data-feedback role="status"></p></fieldset></form></section>';
 }
 
-export function renderProposalBanner(prop:AxisProposal,currentVoterId?:string):string{
- const n=prop.electorate?.people?.length||0;
- const required=Math.floor(n/2)+1;
- const yesVotes=prop.votes.filter(v=>v.choice==='YES');
- const noVotes=prop.votes.filter(v=>v.choice==='NO');
- const abstainVotes=prop.votes.filter(v=>v.choice==='ABSTAIN');
- const myVote=currentVoterId?prop.votes.find(v=>v.personId===currentVoterId):undefined;
- const deadlineStr=new Date(prop.deadline).toLocaleDateString('pt-BR');
- 
- let statusBadge=badge('Em deliberação',false);
- if(prop.state==='APPROVED')statusBadge=badge('Aprovada pela maioria absoluta',true);
- if(prop.state==='REJECTED')statusBadge=badge('Rejeitada pela Diretoria',false);
- if(prop.state==='ENACTED')statusBadge=badge('Efetivada na Revisão '+(prop.enactedRevision||prop.targetRevision),true);
- 
- let actionsHtml='';
- if(prop.state==='OPEN'){
-  actionsHtml='<form class="geapa-axis-vote-form" data-axis-vote-form data-proposal-id="'+esc(prop.id)+'">'+
-   '<fieldset><legend>Manifestação de voto (Diretoria Vigente)</legend>'+
-   '<div class="geapa-radio-group">'+
-   '<label><input type="radio" name="choice" value="YES"'+(myVote?.choice==='YES'?' checked':'')+' required> Aprovar proposta</label>'+
-   '<label><input type="radio" name="choice" value="NO"'+(myVote?.choice==='NO'?' checked':'')+' required> Rejeitar proposta</label>'+
-   '<label><input type="radio" name="choice" value="ABSTAIN"'+(myVote?.choice==='ABSTAIN'?' checked':'')+' required> Abster-se</label>'+
-   '</div>'+
-   (myVote?'<small>Seu voto registrado: <strong>'+(myVote.choice==='YES'?'Aprovar':myVote.choice==='NO'?'Rejeitar':'Abstenção')+'</strong> (você pode alterar até o encerramento).</small>':'')+
-   '<div class="geapa-form-actions"><button type="submit" class="primary-button">Registrar voto</button></div>'+
-   '</fieldset></form>';
- }else if(prop.state==='APPROVED'){
-  actionsHtml='<div class="geapa-deliberation-outcome geapa-deliberation-outcome--approved">'+
-   '<p>A proposta obteve aprovação pela <strong>maioria absoluta</strong> ('+yesVotes.length+' votos favoráveis de '+n+' diretores) e está pronta para ser efetivada no catálogo oficial.</p>'+
-   '<button type="button" class="primary-button" data-axis-enact-proposal="'+esc(prop.id)+'">Efetivar e Publicar nova versão ('+prop.targetRevision+')</button>'+
-   '</div>';
- }else if(prop.state==='REJECTED'){
-  actionsHtml='<div class="geapa-deliberation-outcome geapa-deliberation-outcome--rejected">'+
-   '<p>A proposta foi <strong>rejeitada</strong> pela Diretoria e não atingiu a maioria absoluta necessária. Nenhuma alteração foi realizada nos eixos oficiais vigentes.</p>'+
-   '<button type="button" class="secondary-button" data-axis-archive-proposal="'+esc(prop.id)+'">Arquivar proposta rejeitada</button>'+
-   '</div>';
- }
- 
- return '<section class="geapa-record-card geapa-deliberation-banner" data-axis-proposal="'+esc(prop.id)+'">'+
-  '<div class="geapa-deliberation-header">'+
-   '<div class="geapa-deliberation-title"><h3>Deliberação da Diretoria · Alteração Estrutural de Eixos</h3>'+statusBadge+'</div>'+
-   '<small>Prazo de votação até: '+esc(deadlineStr)+' · Proponente: '+esc(prop.proposerName)+'</small>'+
-  '</div>'+
-  '<div class="geapa-deliberation-body">'+
-   '<p><strong>Objeto / Fundamento:</strong> '+esc(prop.basis)+'</p>'+
-   (prop.details&&prop.details.length?'<p><strong>Modificações estruturais:</strong> '+esc(prop.details.join('; '))+'</p>':'')+
-   detailFacts([
-    ['Quórum exigido','Maioria absoluta ('+required+' de '+n+' diretores)'],
-    ['Votos apurados',yesVotes.length+' Sim · '+noVotes.length+' Não · '+abstainVotes.length+' Abstenções ('+prop.votes.length+' de '+n+' manifestações)']
-   ])+
-  '</div>'+
-  actionsHtml+
-  '</section>';
-}
-
-export function renderPublishModal(directory:Directory,basisDefault='',nextItems?:Axis[]):string{
- const draft=directory.draft;
- const items=nextItems||draft?.items||directory.items;
- const activeCount=items.filter(i=>i.active).length;
- const inactiveCount=items.filter(i=>!i.active).length;
- const change=classifyChanges(directory.items,items);
- const isStructural=change.changeType==='STRUCTURAL';
- 
- return '<section class="modal-panel geapa-axis-publish-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-publish-title">'+
-  '<div class="modal-topbar">'+
-   '<h2 id="axis-publish-title">'+(isStructural?'Submeter Proposta de Alteração Estrutural':'Publicar Alterações Editoriais')+'</h2>'+
-   '<button type="button" class="secondary-button" data-admin-modal-close>Fechar</button>'+
-  '</div>'+
-  '<form data-axis-publish-form>'+
-   '<fieldset>'+
-    '<input type="hidden" name="changeType" value="'+change.changeType+'">'+
-    (isStructural?
-     '<p class="geapa-notice-warning"><strong>Atenção:</strong> As alterações detectadas são <strong>estruturais</strong> (criação, denominação, nome curto, desativação, reordenação ou exclusão de eixos). Por norma institucional, mudanças estruturais exigem <strong>apreciação e aprovação pela maioria absoluta da Diretoria</strong>.</p>'
-    :
-     '<p>Você está prestes a publicar alterações <strong>editoriais</strong> (redação, exemplos, disciplinas ou notas internas) diretamente no catálogo oficial de Eixos Temáticos.</p>'
-    )+
-    detailFacts([
-     ['Versão atual publicada',directory.revision],
-     ['Nova revisão a gerar',directory.revision+1],
-     ['Total de eixos',items.length],
-     ['Eixos ativos',activeCount],
-     ['Eixos inativos',inactiveCount],
-     ['Classificação da mudança',isStructural?'Estrutural (requer deliberação coletiva)':'Editorial (publicação administrativa direta)']
-    ])+
-    (isStructural&&change.details.length?
-     '<div class="geapa-details-summary"><h4>Modificações estruturais identificadas:</h4><ul>'+change.details.map(d=>'<li>'+esc(d)+'</li>').join('')+'</ul></div>'+
-     '<label>Prazo para deliberação da Diretoria<select name="days"><option value="5">5 dias</option><option value="7" selected>7 dias (padrão)</option><option value="10">10 dias</option><option value="15">15 dias</option></select></label>'
-    :'')+
-    '<label>'+(isStructural?'Justificativa / Objeto da proposta de deliberação':'Fundamentação administrativa / Motivo da publicação')+
-     '<textarea name="basis" rows="3" required minlength="10" maxlength="2000" placeholder="'+(isStructural?'Ex: Proposição formal de inclusão/alteração de eixos para deliberação da Diretoria':'Ex: Atualização dos exemplos e palavras-chave dos eixos temáticos')+'">'+esc(basisDefault||draft?.basis||'')+'</textarea>'+
-    '</label>'+
-    (isStructural?
-     '<p class="geapa-help-text">Ao submeter, a proposta será aberta para votação de todos os diretores vigentes pelo prazo selecionado. A nova versão só será publicada se aprovada pela maioria absoluta.</p>'
-    :
-     '<label class="geapa-checkbox-label"><input type="checkbox" name="confirmPublish" required> Declaro a conferência das correções editoriais e autorizo a publicação imediata na projeção pública oficial.</label>'
-    )+
-    '<p data-feedback role="status" tabindex="-1"></p>'+
-    '<div class="geapa-form-actions">'+
-     '<button type="submit" class="primary-button">'+(isStructural?'Submeter à Deliberação da Diretoria':'Confirmar e Publicar Alterações Editoriais')+'</button>'+
-     '<button type="button" class="secondary-button" data-admin-modal-close>Cancelar</button>'+
-    '</div>'+
-   '</fieldset>'+
-  '</form>'+
- '</section>';
-}
-
-export function renderHistoryModal(history:{revision:number;contentId:string;publishedAt?:string;publishedBy?:string;reason?:string;itemCount?:number}[]):string{
- return '<section class="modal-panel geapa-axis-history-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-history-title"><div class="modal-topbar"><h2 id="axis-history-title">Histórico de Versões dos Eixos</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div><div class="geapa-axis-history-list">'+(history.length?history.map(h=>'<article class="geapa-record-card"><h3>Revisão '+h.revision+' · '+esc(h.contentId)+'</h3>'+detailFacts([['Data de publicação',h.publishedAt||'Não informada'],['Publicado por',h.publishedBy||'Diretoria'],['Quantidade de eixos',h.itemCount||8],['Fundamentação',h.reason||'Registro institucional']])+'</article>').join(''):'<p>Nenhum histórico anterior arquivado nesta sessão.</p>')+'</div><div class="geapa-form-actions"><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div></section>';
+export function renderHistoryModal(history:{revision:number;contentId:string;publishedAt?:string;publishedBy?:string;minutesRef?:string;reason?:string;itemCount?:number}[]):string{
+ return '<section class="modal-panel geapa-axis-history-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-history-title"><div class="modal-topbar"><h2 id="axis-history-title">Histórico de Versões dos Eixos</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div><div class="geapa-axis-history-list">'+(history.length?history.map(h=>'<article class="geapa-record-card"><h3>Revisão '+h.revision+' · '+esc(h.contentId)+'</h3>'+detailFacts([['Data de publicação',h.publishedAt||'Não informada'],['Publicado por',h.publishedBy||'—'],['Quantidade de eixos',h.itemCount??'—'],['Fundamentação',h.reason||'—'],['Referência à ata',h.minutesRef||'—']])+'</article>').join(''):'<p>Nenhum histórico anterior arquivado nesta sessão.</p>')+'</div><div class="geapa-form-actions"><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div></section>';
 }
 
 export function buildOfficialAxisGuideDocument(directory:Directory):object{
  const items=directory.items;
  return {
   documentTitle:'Guia Oficial de Eixos Temáticos — GEAPA',
-  institutionalReference:'Grupo de Estudos em Agricultura de Precisão na Amazônia — GEAPA / UFMT',
+  institutionalReference:'Grupo de Estudos e Apoio à Produção Agrícola — GEAPA / UFMT',
   regimentReference:'Regimento Interno do GEAPA (2026)',
   revision:directory.revision,
   contentHash:directory.contentHash,
@@ -420,8 +251,9 @@ async function load(){
 function renderMainView(el:HTMLElement,admin:boolean){
  if(!current)return;
  const displayItems=workingDraftItems||current.items;
+ const manage=admin&&current.rights?.canManage===true;
  const isDraftActive=!!current.draft||(workingDraftItems&&JSON.stringify(workingDraftItems)!==JSON.stringify(current.items));
- const proposalHtml=(admin&&current.proposal&&current.proposal.state!=='ARCHIVED')?renderProposalBanner(current.proposal):'';
+ const dirty=!!workingDraftItems&&draftChanges(current.draft?.items||current.items,workingDraftItems).length>0;
  
  el.innerHTML=header(
   'Eixos temáticos',
@@ -438,114 +270,67 @@ function renderMainView(el:HTMLElement,admin:boolean){
     badge(displayItems.length+(displayItems.length===1?' eixo cadastrado':' eixos cadastrados'),true)+
    '</div>'+
    '<div class="geapa-axis-actions-row">'+
-    '<button type="button" class="primary-button" data-axis-new>+ Novo eixo</button>'+
-    '<button type="button" class="secondary-button" data-axis-save-draft>Salvar rascunho</button>'+
-    '<button type="button" class="primary-button" data-axis-publish-open>Publicar alterações</button>'+
-    (current.draft?'<button type="button" class="secondary-button" data-axis-discard-draft>Descartar rascunho</button>':'')+
+    (manage?'<button type="button" class="primary-button" data-axis-new>+ Novo eixo</button>'+
+    '<button type="button" class="secondary-button" data-axis-save-draft'+(dirty?'':' disabled')+'>Salvar rascunho</button>'+
+    '<button type="button" class="primary-button" data-axis-publish-open'+(dirty||!current.draft?' disabled':'')+'>Publicar alterações</button>'+
+    (current.draft?'<button type="button" class="secondary-button" data-axis-discard-draft>Descartar rascunho</button>':''):'')+
     '<button type="button" class="secondary-button" data-axis-history-open>Histórico</button>'+
    '</div>'+
-  '</div>'+
-  proposalHtml
+  '</div>'
  :
   '<p class="geapa-axis-notice">Guia orientativo, sem valor normativo. A consulta não altera classificações ou regras das apresentações.</p>'
  )+
  '<label class="geapa-axis-search"><span>Buscar eixos e assuntos</span><input type="search" data-axis-search placeholder="Nome, código, palavra-chave ou assunto"></label>'+
  '<p data-axis-count role="status">'+displayItems.length+' eixos · versão '+esc(current.revision)+'</p>'+
- '<div data-axis-results>'+renderAxes(displayItems,admin)+'</div>';
+ '<div data-axis-results>'+renderAxes(displayItems,manage)+'</div>';
 }
 
-function handleSaveDraft(basis='Ajustes no cadastro de eixos temáticos'){
+export function draftChanges(saved:Axis[],edited:Axis[]){
+ const byCode=new Map(saved.map(item=>[item.code,item]));
+ return edited.filter(item=>JSON.stringify(item)!==JSON.stringify(byCode.get(item.code))).map(({reference,documentedUpdatedAt,...item})=>item);
+}
+let pending=false;
+async function submitAction(payload:Record<string,unknown>,feedback:HTMLElement|null){
+ if(!current?.rights?.canManage||pending||route()!=='admin-eixos-tematicos')return;
+ const epoch=generation;
+ pending=true;
+ try{
+  const response=await (window as Host).PortalGeapaApi?.apiPost?.('/admin/eixos-tematicos/salvar',{payload:JSON.stringify({
+   ...payload,expectedRevision:current.revision,expectedDraftRevision:current.draftRevision
+  })});
+  if(!response?.ok)throw Error(response?.message||'Operação indisponível.');
+  if(epoch===generation)await load();
+ }catch(error){if(epoch===generation&&feedback)feedback.textContent=error instanceof Error?error.message:'Falha ao registrar.';}
+ finally{pending=false;}
+}
+function handleSaveDraft(){
  if(!current||!workingDraftItems)return;
- const host=window as Host;
- const send=host.PortalGeapaApi?.apiPost;
- if(!send)return;
- const feedback=document.querySelector<HTMLElement>('[data-axis-count]');
- if(feedback)feedback.textContent='Salvando rascunho…';
- void send('/admin/eixos-tematicos/salvar',{
-  action:'DRAFT_SAVE',
-  expectedRevision:current.revision,
-  basis,
-  items:workingDraftItems
- }).then(r=>{
-  if(r.ok){
-   void load();
-  }else{
-   if(feedback)feedback.textContent='Erro ao salvar rascunho: '+(r.message||'Tente novamente');
-  }
- });
+ const items=draftChanges(current.draft?.items||current.items,workingDraftItems);
+ if(items.length)void submitAction({action:'DRAFT_SAVE',items},document.querySelector('[data-axis-count]'));
 }
-
 function handleDiscardDraft(){
- if(!current)return;
- const host=window as Host;
- const send=host.PortalGeapaApi?.apiPost;
- if(!send)return;
- void send('/admin/eixos-tematicos/salvar',{action:'DISCARD_DRAFT'}).then(()=>load());
+ void submitAction({action:'DISCARD_DRAFT'},document.querySelector('[data-axis-count]'));
 }
-
 function handlePublish(form:HTMLFormElement){
- if(!current||!workingDraftItems)return;
- const host=window as Host;
- const send=host.PortalGeapaApi?.apiPost;
- if(!send)return;
+ if(!current?.draft)return;
  const fd=new FormData(form);
- const changeType=String(fd.get('changeType')||'EDITORIAL');
- const basis=String(fd.get('basis')||'').trim();
- const days=Number(fd.get('days')||7);
- const feedback=form.querySelector<HTMLElement>('[data-feedback]');
- if(!basis){if(feedback)feedback.textContent='Informe a fundamentação administrativa.';return;}
- form.setAttribute('aria-busy','true');
- if(feedback)feedback.textContent=changeType==='STRUCTURAL'?'Submetendo proposta à deliberação da Diretoria…':'Conferindo e publicando…';
- 
- if(changeType==='STRUCTURAL'){
-  void send('/admin/eixos-tematicos/salvar',{
-   action:'PROPOSE_STRUCTURAL_CHANGE',
-   expectedRevision:current.revision,
-   items:workingDraftItems,
-   basis,
-   days
-  }).then(r=>{
-   form.removeAttribute('aria-busy');
-   if(r.ok){
-    if(modal)closeDetailDialog(modal,true);
-    void load();
-   }else{
-    if(feedback)feedback.textContent='Erro ao submeter proposta: '+(r.message||'Tente novamente');
-   }
-  }).catch(e=>{
-   form.removeAttribute('aria-busy');
-   if(feedback)feedback.textContent=e instanceof Error?e.message:'Não foi possível submeter a proposta.';
-  });
- }else{
-  void send('/admin/eixos-tematicos/salvar',{
-   action:'PUBLISH',
-   expectedRevision:current.revision,
-   contentHash:current.draft?.contentHash||current.contentHash,
-   basis
-  }).then(r=>{
-   form.removeAttribute('aria-busy');
-   if(r.ok){
-    if(modal)closeDetailDialog(modal,true);
-    void load();
-   }else{
-    if(feedback)feedback.textContent='Erro ao publicar: '+(r.message||'Tente novamente');
-   }
-  }).catch(e=>{
-   form.removeAttribute('aria-busy');
-   if(feedback)feedback.textContent=e instanceof Error?e.message:'Não foi possível publicar.';
-  });
- }
+ void submitAction({action:'PUBLISH',basis:String(fd.get('basis')||'').trim(),minutesRef:String(fd.get('minutesRef')||'').trim(),materiality:String(fd.get('materiality')||current.draft.changeType),contentHash:current.draft.contentHash},form.querySelector('[data-feedback]'));
 }
 
 if(typeof document!=='undefined'){
  document.addEventListener('portal:navigationchange',()=>{generation++;clear();if(active())void load();});
  document.addEventListener('portal:act-session-cleared',()=>{if(route()==='admin-eixos-tematicos'){generation++;clear();document.getElementById('placeholder-content')?.replaceChildren();}});
  
+ document.addEventListener('change',e=>{
+  if(e.target instanceof HTMLSelectElement&&e.target.name==='materiality'){
+   const field=e.target.form?.elements.namedItem('minutesRef');if(field instanceof HTMLInputElement)field.required=e.target.value==='STRUCTURAL';
+  }
+ });
  document.addEventListener('input',e=>{
   if(!(e.target instanceof HTMLInputElement)||!e.target.matches('[data-axis-search]')||!current)return;
   const listToSearch=workingDraftItems||current.items;
   const items=filteredAxes(listToSearch,e.target.value),el=document.querySelector('[data-axis-results]'),count=document.querySelector('[data-axis-count]');
-  if(el)el.innerHTML=renderAxes(items,route()==='admin-eixos-tematicos');
+  if(el)el.innerHTML=renderAxes(items,route()==='admin-eixos-tematicos'&&current.rights?.canManage===true);
   if(count)count.textContent=items.length+(items.length===1?' eixo encontrado':' eixos encontrados');
  });
  
@@ -571,6 +356,8 @@ if(typeof document!=='undefined'){
    
    if(!workingDraftItems)workingDraftItems=current?.items.map(x=>({...x}))||[];
    const existingIndex=workingDraftItems.findIndex(x=>x.code===code);
+   if(existingIndex>=0&&e.target.dataset.new==='yes'){const field=e.target.elements.namedItem('code') as HTMLInputElement;field.setCustomValidity('Código já cadastrado.');field.reportValidity();field.oninput=()=>field.setCustomValidity('');return;}
+   const original=workingDraftItems[existingIndex];
    const updatedAxis:Axis={
     code,
     order,
@@ -581,14 +368,14 @@ if(typeof document!=='undefined'){
     summary,
     active:activeCheck,
     documentedUpdatedAt:new Date().toISOString().slice(0,10),
-    examples:examples.length?examples:['Exemplo geral'],
-    keywords:keywords.length?keywords:['geral'],
-    disciplines:disciplines.length?disciplines:['Agronomia'],
+    examples:original?.examples||examples,
+    keywords:original?.keywords||keywords,
+    disciplines:original?.disciplines||disciplines,
     guide:{
      scope,
-     examples:examples.length?examples:['Exemplo orientativo'],
-     keywords:keywords.length?keywords:['geral'],
-     disciplines:disciplines.length?disciplines:['Agronomia']
+     examples,
+     keywords,
+     disciplines
     },
     administrativeNotes,
     reference:{
@@ -615,96 +402,18 @@ if(typeof document!=='undefined'){
    return;
   }
   
-  if(e.target.matches('[data-axis-vote-form]')){
-   e.preventDefault();
-   const form=e.target;
-   const proposalId=form.dataset.proposalId;
-   const fd=new FormData(form);
-   const choice=String(fd.get('choice')||'');
-   if(!proposalId||!choice)return;
-   const host=window as Host;
-   const send=host.PortalGeapaApi?.apiPost;
-   if(!send)return;
-   form.setAttribute('aria-busy','true');
-   void send('/admin/eixos-tematicos/salvar',{
-    action:'PROPOSAL_VOTE',
-    proposalId,
-    choice
-   }).then(r=>{
-    form.removeAttribute('aria-busy');
-    if(r.ok){
-     void load();
-    }else{
-     alert(r.message||'Erro ao registrar voto');
-    }
-   }).catch(err=>{
-    form.removeAttribute('aria-busy');
-    alert(err instanceof Error?err.message:'Erro na comunicação');
-   });
-   return;
-  }
  });
- 
+
  document.addEventListener('click',e=>{
   if(!(e.target instanceof Element)||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
   if(e.target.closest('[data-axis-refresh]')){void load();return;}
   if(e.target.closest('[data-axis-save-draft]')){handleSaveDraft();return;}
   if(e.target.closest('[data-axis-discard-draft]')){handleDiscardDraft();return;}
-  if(e.target.closest('[data-axis-publish-open]')&&current){openModal(renderPublishModal(current,'',workingDraftItems||current.items));return;}
+  if(e.target.closest('[data-axis-publish-open]')&&current?.draft){openModal(renderPublishModal(current));return;}
   if(e.target.closest('[data-axis-history-open]')&&current){openModal(renderHistoryModal(current.history||[]));return;}
   
-  const enactBtn=e.target.closest<HTMLElement>('[data-axis-enact-proposal]');
-  if(enactBtn){
-   const proposalId=enactBtn.dataset.axisEnactProposal;
-   if(!proposalId)return;
-   const host=window as Host;
-   const send=host.PortalGeapaApi?.apiPost;
-   if(!send)return;
-   enactBtn.setAttribute('aria-busy','true');
-   void send('/admin/eixos-tematicos/salvar',{
-    action:'PROPOSAL_ENACT',
-    proposalId
-   }).then(r=>{
-    enactBtn.removeAttribute('aria-busy');
-    if(r.ok){
-     void load();
-    }else{
-     alert(r.message||'Erro ao efetivar proposta');
-    }
-   }).catch(err=>{
-    enactBtn.removeAttribute('aria-busy');
-    alert(err instanceof Error?err.message:'Erro na efetivação');
-   });
-   return;
-  }
-  
-  const archiveBtn=e.target.closest<HTMLElement>('[data-axis-archive-proposal]');
-  if(archiveBtn){
-   const proposalId=archiveBtn.dataset.axisArchiveProposal;
-   if(!proposalId)return;
-   const host=window as Host;
-   const send=host.PortalGeapaApi?.apiPost;
-   if(!send)return;
-   archiveBtn.setAttribute('aria-busy','true');
-   void send('/admin/eixos-tematicos/salvar',{
-    action:'PROPOSAL_ARCHIVE',
-    proposalId
-   }).then(r=>{
-    archiveBtn.removeAttribute('aria-busy');
-    if(r.ok){
-     void load();
-    }else{
-     alert(r.message||'Erro ao arquivar proposta');
-    }
-   }).catch(err=>{
-    archiveBtn.removeAttribute('aria-busy');
-    alert(err instanceof Error?err.message:'Erro no arquivamento');
-   });
-   return;
-  }
-  
   if(e.target.closest('[data-axis-new]')){
-   const nextOrder=(workingDraftItems?.length||current?.items.length||8)+1;
+   const nextOrder=1+Math.max(0,...(workingDraftItems||[]).map(item=>item.order));
    const newAxis:Axis={
     code:'EIXO_'+(nextOrder<10?'0'+nextOrder:nextOrder),
     order:nextOrder,

@@ -97,133 +97,15 @@ test('renderAxisEditModal escapes all inputs and prepares new vs edit state', as
  a(newHtml.includes('Cadastrar Novo Eixo Temático'));
 });
 
-test('classifyChanges distinguishes editorial vs structural alterations', async()=>{
+test('publication records the reason and minutes for the saved classification',async()=>{
  const m=await ui();
- const current=[item(1,true),item(2,true)];
- 
- // Editorial change: only summary and keywords updated
- const editorialItems=[item(1,true),item(2,true)];
- editorialItems[0].summary='Novo resumo';
- editorialItems[1].keywords=['novo'];
- const c1=m.classifyChanges(current,editorialItems);
- a.equal(c1.changeType,'EDITORIAL');
- a.equal(c1.details.length,0);
- 
- // Structural change: added 3rd axis
- const structuralItems=[item(1,true),item(2,true),item(3,true)];
- const c2=m.classifyChanges(current,structuralItems);
- a.equal(c2.changeType,'STRUCTURAL');
- a(c2.details.some(d=>d.includes('Quantidade')));
- 
- // Structural change: status toggled
- const toggledItems=[item(1,false),item(2,true)];
- const c3=m.classifyChanges(current,toggledItems);
- a.equal(c3.changeType,'STRUCTURAL');
- a(c3.details.some(d=>d.includes('Situação')));
- 
- // Structural change: name altered
- const nameItems=[item(1,true),item(2,true)];
- nameItems[0].name='Nova Denominação Oficial';
- const c4=m.classifyChanges(current,nameItems);
- a.equal(c4.changeType,'STRUCTURAL');
- a(c4.details.some(d=>d.includes('Denominação')));
- 
- // Structural change: shortName altered
- const shortNameItems=[item(1,true),item(2,true)];
- shortNameItems[0].shortName='Novo Curto';
- const c5=m.classifyChanges(current,shortNameItems);
- a.equal(c5.changeType,'STRUCTURAL');
- a(c5.details.some(d=>d.includes('Nome curto')));
-});
-
-test('renderProposalBanner displays deliberation states: OPEN, APPROVED, and REJECTED', async()=>{
- const m=await ui();
- const baseProp={
-  id:'PROP_01',
-  expectedRevision:1,
-  targetRevision:2,
-  proposer:'DIR_01',
-  proposerName:'Diretor Presidente',
-  title:'Proposta de Inclusão do Eixo IX',
-  basis:'Necessidade de contemplar Biotecnologia',
-  changeType:'STRUCTURAL',
-  details:['Novo eixo cadastrado (EIXO_09)'],
-  days:7,
-  createdAt:Date.now()-1000,
-  openedAt:Date.now()-1000,
-  deadline:Date.now()+6*86400000,
-  rule:'ABSOLUTE_MAJORITY',
-  electorate:{
-   people:[
-    {personId:'DIR_01',name:'Presidente'},
-    {personId:'DIR_02',name:'Secretária'},
-    {personId:'DIR_03',name:'Tesoureiro'}
-   ]
-  },
-  votes:[],
-  proposedItems:[item(1),item(2),item(3)],
-  contentHash:'a'.repeat(64)
- };
- 
- // 1. OPEN state: shows vote options and quorum
- const openHtml=m.renderProposalBanner({...baseProp,state:'OPEN'},'DIR_02');
- a(openHtml.includes('Em deliberação'));
- a(openHtml.includes('data-axis-vote-form'));
- a(openHtml.includes('value="YES"'));
- a(openHtml.includes('value="NO"'));
- a(openHtml.includes('value="ABSTAIN"'));
- a(openHtml.includes('Maioria absoluta (2 de 3 diretores)'));
- 
- // 2. APPROVED state: shows enactment button
- const approvedHtml=m.renderProposalBanner({
-  ...baseProp,
-  state:'APPROVED',
-  votes:[
-   {personId:'DIR_01',name:'Presidente',choice:'YES',at:1},
-   {personId:'DIR_02',name:'Secretária',choice:'YES',at:2}
-  ]
- });
- a(approvedHtml.includes('Aprovada pela maioria absoluta'));
- a(approvedHtml.includes('data-axis-enact-proposal="PROP_01"'));
- a(approvedHtml.includes('Efetivar e Publicar nova versão (2)'));
- 
- // 3. REJECTED state: shows archive button
- const rejectedHtml=m.renderProposalBanner({
-  ...baseProp,
-  state:'REJECTED',
-  votes:[
-   {personId:'DIR_01',name:'Presidente',choice:'NO',at:1},
-   {personId:'DIR_02',name:'Secretária',choice:'NO',at:2}
-  ]
- });
- a(rejectedHtml.includes('Rejeitada pela Diretoria'));
- a(rejectedHtml.includes('data-axis-archive-proposal="PROP_01"'));
- a(rejectedHtml.includes('Nenhuma alteração foi realizada nos eixos oficiais vigentes'));
-});
-
-test('renderPublishModal displays structural deliberation flow vs editorial direct flow', async()=>{
- const m=await ui();
- const dir={
-  schemaVersion:'axis-directory-v1',
-  revision:2,
-  contentHash:'b'.repeat(64),
-  items:[item(1,true),item(2,true)]
- };
- 
- // Editorial modal
- const editorialHtml=m.renderPublishModal(dir,'Ajuste de texto');
- a(editorialHtml.includes('Publicar Alterações Editoriais'));
- a(editorialHtml.includes('Editorial (publicação administrativa direta)'));
- a(editorialHtml.includes('confirmPublish'));
- 
- // Structural modal (added item 3)
- const structuralNext=[item(1,true),item(2,true),item(3,true)];
- const structuralHtml=m.renderPublishModal(dir,'Proposta de novo eixo',structuralNext);
- a(structuralHtml.includes('Submeter Proposta de Alteração Estrutural'));
- a(structuralHtml.includes('Estrutural (requer deliberação coletiva)'));
- a(structuralHtml.includes('Submeter à Deliberação da Diretoria'));
- a(structuralHtml.includes('name="days"')); // voting days selection
- a(structuralHtml.includes('Atenção:'));
+ const html=changeType=>m.renderPublishModal({revision:2,draft:{changeType}});
+ a.match(html('STRUCTURAL'),/name="minutesRef" maxlength="300" required/);
+ a.doesNotMatch(html('EDITORIAL'),/name="minutesRef" maxlength="300" required/);
+ const initial=item(1),next=item(1);next.guide.scope='Novo escopo';
+ a.deepEqual(m.draftChanges([initial],[initial]),[]);
+ const [patch]=m.draftChanges([initial],[next]);
+ a.equal(patch.guide.scope,'Novo escopo');a(!('reference' in patch));
 });
 
 test('renderHistoryModal lists prior publications accurately', async()=>{
