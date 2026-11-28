@@ -1,0 +1,11 @@
+// Local UI fixture only: no Firebase, credentials or remote writes.
+const ids=['ATIVIDADES_DESTACAR_PROXIMA','ATIVIDADES_PRELOAD_DETALHES','ATIVIDADES_PRELOAD_LIMITE'];
+const titles=['Destacar a próxima atividade','Pré-carregar detalhes','Limite de pré-carregamento'];
+let revision=1,value=true;
+window.PortalGeapaNavigation={getRotaAtual:()=> 'institutional-parameters'};
+window.PortalGeapaApi={
+ async apiGet(_route,args){return {ok:true,data:{schemaVersion:'institutional-consultation-v1',section:'parameters',revision,nature:'OPERATIONAL_ONLY',items:ids.map((id,i)=>({id,title:titles[i],kind:'Atividades',status:i?'NOT_INTEGRATED':'INTEGRATED',classification:i?'TECHNICAL_RESTRICTED':'CONFIGURABLE',fields:[],sources:[],issues:[],canonical:null,parameter:{id,title:titles[i],description:i?'Consulta antecipada de detalhes autorizados.':'Destaque visual da próxima atividade elegível, preservando a lista completa.',effect:'PORTAL',module:'Atividades',type:i===2?'INTEGER':'BOOLEAN',documentaryValue:i===2?'5':'SIM',value:i?null:value,revision:i?0:revision,mode:i?null:'DIRECT',consumer:i?'Agenda · preload':'Agenda · renderizarAtividades',limits:i?'Edição indisponível: orçamento e limites ainda não aprovados.':'SIM ou NAO; nenhum efeito sobre atividades ou frequência.',blockedReason:i?'Pré-carregamento tecnicamente bloqueado.':null,competentRoles:i?[]:['PRESIDENTE','DIRETOR_ADMINISTRATIVO'],actions:i?{}:{PROPOSE:true},proposals:[],history:[],updatedAt:null}})).filter(r=>!args.query||r.title.toLowerCase().includes(args.query.toLowerCase())),total:3,page:1,pages:1,kinds:['Atividades'],editingEnabled:false,validUntil:Date.now()+60000}};},
+ async apiPost(_route,args){const {phase,payload}=JSON.parse(args.payload);if(phase==='preview')return {ok:true,data:{request:payload,preview:{beforeValue:value,value:payload.value,reason:payload.reason,mode:'DIRECT'}}};if(phase==='execute'){value=payload.value;revision++;return {ok:true,data:{state:'COMPLETED',operationId:'SYNTHETIC_LOCAL_ONLY',proposalState:'ACTIVATED',activated:true}};}return {ok:true,data:{state:'NOT_ADMITTED'}};}
+};
+await import('/assets/act-ui/institutional-directory.mjs');
+document.dispatchEvent(new CustomEvent('portal:navigationchange'));
