@@ -27,6 +27,7 @@ export type Axis={
 };
 
 export type Directory={
+ proposal?:{id:string;effectiveState:string;contentHash:string;basis:string;deadline:number;electorate:{people:{personId:string;name:string}[]};votes:{personId:string;choice:string}[]}|null;
  schemaVersion:string;
  revision:number;
  contentHash:string;
@@ -61,6 +62,7 @@ export type Directory={
  rights?:{
   canManage:boolean;
   canPublish:boolean;
+  canVote?:boolean;
 
  };
  validUntil?:number;
@@ -128,11 +130,19 @@ export function renderAxisEditModal(x:Axis,isNew=false):string{
 export function renderPublishModal(directory:Directory):string{
  const structural=directory.draft?.changeType==='STRUCTURAL',review=directory.draft?.changeType==='REVIEW_REQUIRED';
  return '<section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="axis-publish-title"><div class="modal-topbar"><h2 id="axis-publish-title">Publicar revisão '+(directory.revision+1)+'</h2><button class="secondary-button" data-admin-modal-close>Fechar</button></div>'+
-  '<form data-axis-publish-form><fieldset><p>'+ (structural?'O rascunho altera a identidade, a abrangência ou a composição dos eixos. Registre a decisão da Diretoria.':review?'Confira se a redação muda o significado, a abrangência ou os critérios de enquadramento.':'O Core classificou o rascunho como editorial.')+'</p>'+
+  '<form data-axis-publish-form><fieldset><p>'+ (structural?'A alteração será submetida à votação eletrônica da Diretoria, por maioria absoluta.':review?'Confira se a redação muda o significado, a abrangência ou os critérios de enquadramento. Alterações estruturais exigem votação eletrônica por maioria absoluta.':'O Core classificou o rascunho como editorial.')+'</p>'+
   (review?'<label>Natureza da alteração<select name="materiality" required><option value="">Selecione após conferir o texto</option><option value="STRUCTURAL">Altera o enquadramento ou o significado</option><option value="EDITORIAL">Apenas esclarece ou corrige a redação</option></select></label>':'')+
   '<label>Fundamento da publicação<textarea name="basis" required maxlength="2000"></textarea></label>'+
-  '<label>Referência à ata'+(structural?'':review?' (obrigatória para alteração relevante)':' (opcional)')+'<input name="minutesRef" maxlength="300"'+(structural?' required':'')+'></label>'+
-  '<button class="primary-button" type="submit">Confirmar publicação</button><p data-feedback role="status"></p></fieldset></form></section>';
+  ((structural||review)?'<label>Prazo de votação, se estrutural<select name="days"><option value="7">7 dias</option><option value="5">5 dias</option><option value="10">10 dias</option><option value="15">15 dias</option></select></label>':'')+
+  '<button class="primary-button" type="submit">'+(structural?'Submeter à votação':review?'Confirmar classificação e encaminhar':'Publicar correção editorial')+'</button><p data-feedback role="status"></p></fieldset></form></section>';
+}
+
+export function renderAxisProposal(directory:Directory):string{
+ const p=directory.proposal;if(!p)return '';
+ const labels:Record<string,string>={OPEN:'Votação aberta',APPROVED:'Aprovada',REJECTED:'Rejeitada',INSUFFICIENT_MANIFESTATIONS:'Sem maioria absoluta',SUSPENDED_COMPOSITION:'Composição da Diretoria alterada'};
+ return '<section class="geapa-record-card" data-axis-proposal><h2>'+esc(labels[p.effectiveState]||p.effectiveState)+'</h2><p>'+esc(p.basis)+'</p><p>Maioria absoluta: '+(Math.floor(p.electorate.people.length/2)+1)+' de '+p.electorate.people.length+' integrantes. Favoráveis: '+p.votes.filter(v=>v.choice==='YES').length+'. Prazo: '+esc(new Date(p.deadline).toLocaleString('pt-BR'))+'.</p><p>A apuração ocorre no prazo final ou quando todos votarem. Mudanças na composição impedem a publicação.</p>'+
+ (p.effectiveState==='OPEN'&&directory.rights?.canVote?'<form data-axis-vote-form><label>Seu voto<select name="choice"><option value="YES">Aprovar</option><option value="NO">Rejeitar</option><option value="ABSTAIN">Abster-se</option></select></label><button type="submit">Registrar voto</button><p data-feedback role="status"></p></form>':'')+
+ (p.effectiveState==='APPROVED'&&directory.rights?.canPublish?'<button type="button" data-axis-enact>Publicar revisão aprovada</button>':'')+'</section>';
 }
 
 export function renderHistoryModal(history:{revision:number;contentId:string;publishedAt?:string;publishedBy?:string;minutesRef?:string;reason?:string;itemCount?:number}[]):string{
@@ -164,6 +174,41 @@ export function buildOfficialAxisGuideDocument(directory:Directory):object{
    disciplines:x.guide.disciplines
   }))
  };
+}
+
+export function renderOfficialAxisGuidePdf(directory:Directory,Pdf:typeof import('jspdf').jsPDF){
+ const pdf=new Pdf({unit:'mm',format:'a4'});let y=24;
+ const line=(text:string,size=11)=>{
+  pdf.setFontSize(size);
+  for(const row of pdf.splitTextToSize(text,170) as string[]){
+   if(y>275){pdf.addPage();y=24;}
+   pdf.text(row,20,y);y+=size*.48;
+  }
+  y+=3;
+ };
+ pdf.setProperties({title:'Guia Oficial de Eixos Temáticos — GEAPA',subject:'Versão publicada '+directory.revision,author:'GEAPA'});
+ line('GEAPA · Guia Oficial de Eixos Temáticos',19);
+ line('Versão publicada '+directory.revision+' · Conteúdo orientativo, sem valor normativo.');
+ line('Gerado do cadastro institucional. Não altera o enquadramento histórico das apresentações ou as configurações de ciclos anteriores.');
+ line('Hash de origem: '+directory.contentHash,9);
+ line('Índice',15);
+ for(const x of directory.items)line(x.roman+' — '+x.name+(x.active?'':' (inativo)'),10);
+ for(const x of directory.items){
+  pdf.addPage();y=24;line(x.roman+' — '+x.name,17);line(x.code+' · '+(x.active?'Ativo':'Inativo')+' · Atualização: '+x.documentedUpdatedAt,9);
+  line(x.summary);line('O que abrange',13);line(x.guide.scope);
+  for(const [title,values] of [['Exemplos', [...new Set([...x.guide.examples,...x.examples])]],['Palavras-chave',[...new Set([...x.guide.keywords,...x.keywords])]],['Disciplinas',[...new Set([...x.guide.disciplines,...x.disciplines])]]] as [string,string[]][]){line(title,13);for(const value of values)line('• '+value);}
+ }
+ const pages=pdf.getNumberOfPages();for(let i=1;i<=pages;i++){pdf.setPage(i);pdf.setFontSize(8);pdf.text('GEAPA · Revisão '+directory.revision+' · '+i+' / '+pages,20,289);}
+ return pdf;
+}
+async function downloadGuide(){
+ if(!current)return;const snapshot=current,epoch=generation;
+ try{
+  type PdfHost=Window&{jspdf?:{jsPDF:typeof import('jspdf').jsPDF}};
+  if(!(window as PdfHost).jspdf)await new Promise<void>((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/vendor/jspdf.umd.min.js';script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(Error('Não foi possível carregar a geração do PDF.'));};document.head.append(script);});
+  if(epoch!==generation||current!==snapshot||snapshot.validUntil&&snapshot.validUntil<=Date.now())return;
+  renderOfficialAxisGuidePdf(snapshot,(window as PdfHost).jspdf!.jsPDF).save('GEAPA-Eixos-Tematicos-v'+snapshot.revision+'.pdf');
+ }catch(e){const feedback=document.querySelector('[data-axis-count]');if(epoch===generation&&feedback)feedback.textContent=e instanceof Error?e.message:'Falha ao gerar o guia.';}
 }
 
 type Host=Window&{
@@ -251,7 +296,7 @@ async function load(){
 function renderMainView(el:HTMLElement,admin:boolean){
  if(!current)return;
  const displayItems=workingDraftItems||current.items;
- const manage=admin&&current.rights?.canManage===true;
+ const manage=admin&&current.rights?.canManage===true&&!current.proposal;
  const isDraftActive=!!current.draft||(workingDraftItems&&JSON.stringify(workingDraftItems)!==JSON.stringify(current.items));
  const dirty=!!workingDraftItems&&draftChanges(current.draft?.items||current.items,workingDraftItems).length>0;
  
@@ -274,12 +319,15 @@ function renderMainView(el:HTMLElement,admin:boolean){
     '<button type="button" class="secondary-button" data-axis-save-draft'+(dirty?'':' disabled')+'>Salvar rascunho</button>'+
     '<button type="button" class="primary-button" data-axis-publish-open'+(dirty||!current.draft||!current.rights?.canPublish?' disabled':'')+'>Publicar alterações</button>'+
     (current.draft?'<button type="button" class="secondary-button" data-axis-discard-draft>Descartar rascunho</button>':''):'')+
+    (admin&&current.proposal&&current.rights?.canManage&&!['OPEN','APPROVED'].includes(current.proposal.effectiveState)?'<button type="button" data-axis-discard-draft>Arquivar proposta e descartar rascunho</button>':'')+
     '<button type="button" class="secondary-button" data-axis-history-open>Histórico</button>'+
    '</div>'+
   '</div>'
  :
   '<p class="geapa-axis-notice">Guia orientativo, sem valor normativo. A consulta não altera classificações ou regras das apresentações.</p>'
  )+
+ (admin?renderAxisProposal(current):'')+
+ '<button type="button" class="secondary-button" data-axis-guide>Baixar Guia Oficial em PDF · versão publicada</button>'+
  '<label class="geapa-axis-search"><span>Buscar eixos e assuntos</span><input type="search" data-axis-search placeholder="Nome, código, palavra-chave ou assunto"></label>'+
  '<p data-axis-count role="status">'+displayItems.length+' eixos · versão '+esc(current.revision)+'</p>'+
  '<div data-axis-results>'+renderAxes(displayItems,manage)+'</div>';
@@ -291,7 +339,8 @@ export function draftChanges(saved:Axis[],edited:Axis[]){
 }
 let pending=false;
 async function submitAction(payload:Record<string,unknown>,feedback:HTMLElement|null){
- if(!current?.rights?.canManage||pending||route()!=='admin-eixos-tematicos')return;
+ if(!(payload.action==='VOTE'?current?.rights?.canVote:current?.rights?.canManage)||pending||route()!=='admin-eixos-tematicos')return;
+ if(!current)return;
  const epoch=generation;
  pending=true;
  try{
@@ -314,7 +363,8 @@ function handleDiscardDraft(){
 function handlePublish(form:HTMLFormElement){
  if(!current?.draft)return;
  const fd=new FormData(form);
- void submitAction({action:'PUBLISH',basis:String(fd.get('basis')||'').trim(),minutesRef:String(fd.get('minutesRef')||'').trim(),materiality:String(fd.get('materiality')||current.draft.changeType),contentHash:current.draft.contentHash},form.querySelector('[data-feedback]'));
+ const materiality=String(fd.get('materiality')||current.draft.changeType),structural=materiality==='STRUCTURAL';
+ void submitAction({action:structural?'PROPOSE':'PUBLISH',basis:String(fd.get('basis')||'').trim(),...(structural?{days:Number(fd.get('days'))}:{minutesRef:''}),materiality,contentHash:current.draft.contentHash},form.querySelector('[data-feedback]'));
 }
 
 if(typeof document!=='undefined'){
@@ -330,12 +380,13 @@ if(typeof document!=='undefined'){
   if(!(e.target instanceof HTMLInputElement)||!e.target.matches('[data-axis-search]')||!current)return;
   const listToSearch=workingDraftItems||current.items;
   const items=filteredAxes(listToSearch,e.target.value),el=document.querySelector('[data-axis-results]'),count=document.querySelector('[data-axis-count]');
-  if(el)el.innerHTML=renderAxes(items,route()==='admin-eixos-tematicos'&&current.rights?.canManage===true);
+  if(el)el.innerHTML=renderAxes(items,route()==='admin-eixos-tematicos'&&current.rights?.canManage===true&&!current.proposal);
   if(count)count.textContent=items.length+(items.length===1?' eixo encontrado':' eixos encontrados');
  });
  
  document.addEventListener('submit',e=>{
   if(!(e.target instanceof HTMLFormElement))return;
+  if(e.target.matches('[data-axis-vote-form]')){e.preventDefault();void submitAction({action:'VOTE',choice:String(new FormData(e.target).get('choice')),contentHash:current?.proposal?.contentHash},e.target.querySelector('[data-feedback]'));return;}
   if(e.target.matches('[data-axis-edit-form]')){
    e.preventDefault();
    const fd=new FormData(e.target);
@@ -407,6 +458,8 @@ if(typeof document!=='undefined'){
  document.addEventListener('click',e=>{
   if(!(e.target instanceof Element)||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.altKey||e.shiftKey)return;
   if(e.target.closest('[data-axis-refresh]')){void load();return;}
+  if(e.target.closest('[data-axis-guide]')){void downloadGuide();return;}
+  if(e.target.closest('[data-axis-enact]')&&current?.proposal){void submitAction({action:'PUBLISH',basis:current.proposal.basis,minutesRef:'',materiality:'STRUCTURAL',contentHash:current.proposal.contentHash},document.querySelector('[data-axis-count]'));return;}
   if(e.target.closest('[data-axis-save-draft]')){handleSaveDraft();return;}
   if(e.target.closest('[data-axis-discard-draft]')){handleDiscardDraft();return;}
   if(e.target.closest('[data-axis-publish-open]')&&current?.draft){openModal(renderPublishModal(current));return;}

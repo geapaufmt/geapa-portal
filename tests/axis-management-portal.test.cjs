@@ -1,6 +1,17 @@
 const {test}=require('node:test'),a=require('node:assert/strict');
 const ui=()=>import('../build/typescript/axis-directory.mjs');
 
+test('both release environments admit the three axis commands',async()=>{
+ const {ACT_TYPES}=await import('../src/services/command-contract.mjs');
+ for(const file of ['../src/services/act-flow-contracts.mjs','../config/variants/dev/src/services/act-flow-contracts.mjs']){
+  const {actFlowContracts}=await import(file);
+  for(const command of ['SAVE','VOTE','PUBLISH']){
+   a(ACT_TYPES.includes('ACT.AXIS_CONTENT_'+command));
+   a(actFlowContracts.types.includes('ACT.AXIS_CONTENT_'+command));
+  }
+ }
+});
+
 function item(i=1,active=true){
  return {
   code:'EIXO_0'+i,
@@ -97,11 +108,11 @@ test('renderAxisEditModal escapes all inputs and prepares new vs edit state', as
  a(newHtml.includes('Cadastrar Novo Eixo Temático'));
 });
 
-test('publication records the reason and minutes for the saved classification',async()=>{
+test('publication submits structural changes to electronic voting and keeps editorial changes simple',async()=>{
  const m=await ui();
  const html=changeType=>m.renderPublishModal({revision:2,draft:{changeType}});
- a.match(html('STRUCTURAL'),/name="minutesRef" maxlength="300" required/);
- a.doesNotMatch(html('EDITORIAL'),/name="minutesRef" maxlength="300" required/);
+ a.match(html('STRUCTURAL'),/maioria absoluta/);a.match(html('STRUCTURAL'),/name="days"/);
+ a.doesNotMatch(html('EDITORIAL'),/name="minutesRef"|name="days"/);
  const initial=item(1),next=item(1);next.guide.scope='Novo escopo';
  a.deepEqual(m.draftChanges([initial],[initial]),[]);
  const [patch]=m.draftChanges([initial],[next]);

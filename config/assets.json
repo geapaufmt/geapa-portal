@@ -1304,6 +1304,14 @@
         "dev"
       ],
       "generated": "build/typescript/theme-extraordinary.mjs"
+    },
+    {
+      "url": "/assets/vendor/jspdf.umd.min.js",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/vendor/jspdf.umd.min.js"
     }
   ]
 }
