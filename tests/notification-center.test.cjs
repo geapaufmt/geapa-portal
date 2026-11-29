@@ -201,3 +201,27 @@ test('the mounted bell uses the Core view and confirmed receipts and clears priv
  doc.dispatchEvent(new win.Event('portal:act-context-ready'));await bell.refresh();bell.open();a.equal(doc.activeElement,panel);
  doc.body.dispatchEvent(new win.Event('pointerdown',{bubbles:true}));a.equal(panel.hidden,true);
 });
+
+test('bell: REVISION_CONFLICT on MARK_ALL_READ reloads inbox instead of zeroing badge', async t => {
+ const dom=buildDOM(),win=dom.window,doc=win.document;
+ for(const [key,value] of Object.entries({window:win,document:doc,Node:win.Node})){
+  const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+  Object.defineProperty(globalThis,key,{value,configurable:true});
+  t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+ }
+ t.after(()=>win.close());
+ const {setupNotificationsBell}=await import(pathToFileURL(root+'/assets/act-ui/notifications-bell.mjs').href);
+ const row1=makeNotification('b'.repeat(32)),row2=makeNotification('c'.repeat(32));
+ let rev=1;
+ const api={
+  apiGet:async()=>({ok:true,data:{schemaVersion:'member-notification-view-v1',revision:rev,items:rev===1?[row1]:[row1,row2],unreadCount:rev===1?1:2}}),
+  apiPost:async()=>{rev=2;return {ok:false,errorCode:'REVISION_CONFLICT'};}
+ };
+ const bell=setupNotificationsBell({context:()=>({authenticated:true,identityScope:'SYN:C:1',act:{available:true}}),api});
+ await bell.refresh();
+ a.equal(bell.getUnreadCount(),1);
+ await bell.markAllRead();
+ a.equal(bell.getUnreadCount(),2);
+ a.equal(bell.getItems().length,2);
+ a.equal(doc.getElementById('notifications-badge').textContent,'2');
+});

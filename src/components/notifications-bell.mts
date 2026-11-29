@@ -196,9 +196,16 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     const restoreFocus = panel.contains(document.activeElement);
     list.querySelectorAll<HTMLButtonElement>('[data-mark-read]').forEach(b => b.disabled = true);
     if (markAllBtn) markAllBtn.disabled = true;
+    let reloadAfter = false;
     try {
-      const res = await getApi()?.apiPost?.('/meu-vinculo/notificacoes/leitura',params);
-      if (valid(ticket)) apply(res);
+      const res = await getApi()?.apiPost?.('/meu-vinculo/notificacoes/leitura',params) as ({ok: boolean; errorCode?: string; data?: unknown} | undefined);
+      if (valid(ticket)) {
+        if (!res?.ok && (res?.errorCode === 'REVISION_CONFLICT' || res?.errorCode === 'STALE_REVISION')) {
+          reloadAfter = true;
+        } else {
+          apply(res);
+        }
+      }
     } catch {
       if (valid(ticket)) unavailable('Leitura sem confirmação. Reabra o painel para consultar o estado atual.');
     } finally {
@@ -209,6 +216,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
           (panel.querySelector<HTMLElement>('button:not(:disabled)') || panel).focus();
       }
     }
+    if (reloadAfter && valid(ticket)) await refresh();
   };
   const markRead = async (id: string) => {
     if (items.some(i => i.id === id && !i.read)) await mark({action:'MARK_READ',notificationId:id});

@@ -27,7 +27,7 @@ export function createMemberOperations({request,execute,read,auth}){
  }
  function shown(id){const t=auth.capture(),v=revisions.get(id);if(!v||v.uid!==t.uid||v.generation!==t.generation)fail('STALE_REVISION');return v.revision;}
  async function post(route,payload){
-  need(memberWriteRoutes.includes(route));const ticket=auth.capture();let targetRoute,body,slot='members:',subject=null;
+  need(memberWriteRoutes.includes(route));if(route==='/meu-vinculo/notificacoes/leitura')fail('CONTRACT_NOT_AVAILABLE');const ticket=auth.capture();let targetRoute,body,slot='members:',subject=null;
   if(route==='/admin/frequencia-rh/providencia'){body={...payload};targetRoute=route;subject=payload.personId;slot+='attendance:'+payload.cycleId+':'+payload.personId;
   }else if(['/meu-perfil/correcoes/solicitar','/meu-perfil/correcoes/acao','/admin/correcoes-cadastrais/acao'].includes(route)){body={...payload};targetRoute=route;subject=payload.requestId||null;slot+='correction:'+(subject||payload.field);
   }else if(route==='/meu-perfil/salvar'||route==='/admin/membros/corrigir-perfil'){body={...payload};targetRoute=route;slot+='profile:'+ticket.uid+':'+(payload.personId||'SELF');
