@@ -6,8 +6,16 @@ $regionPath = "projects/$project/locations/southamerica-east1"
 $portal = Join-Path $Campanha 'src-portal'
 $compare = Join-Path $PSScriptRoot 'conferir-ambiente.ps1'
 $functionsApi = 'https://cloudfunctions.googleapis.com/v2'
-$n = 'C:\GEAPA-NOVO\repos\geapa-core\backend\functions-node\node_modules\node-win-x64\bin\node.exe'
-$firebase = 'C:\GEAPA-NOVO\repos\geapa-core\backend\functions-node\node_modules\firebase-tools\lib\bin\firebase.js'
+$coreCandidates = @(
+    $env:GEAPA_CORE_DIR,
+    (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'geapa-core'),
+    'C:\GEAPA-NOVO\repos\geapa-core'
+) | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'backend/functions-node/node_modules/node-win-x64/bin/node.exe')) }
+$coreRoot = $coreCandidates | Select-Object -First 1
+if (!$coreRoot) { throw 'Diretorio do geapa-core com Node 22 empacotado nao encontrado. Defina GEAPA_CORE_DIR.' }
+$n = Join-Path $coreRoot 'backend/functions-node/node_modules/node-win-x64/bin/node.exe'
+$firebase = Join-Path $coreRoot 'backend/functions-node/node_modules/firebase-tools/lib/bin/firebase.js'
+if (!(Test-Path -LiteralPath $firebase)) { throw 'firebase-tools local do geapa-core nao encontrado.' }
 $receipt = Join-Path $Campanha 'core-dev-publicado.json'
 $intent = Join-Path $Campanha 'core-dev-operacao.json'
 $zip = Join-Path $Campanha $spec.coreZip

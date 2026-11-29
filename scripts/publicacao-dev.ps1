@@ -17,7 +17,14 @@ $observed = & $runtime Conferir $root | Where-Object { $_ -is [System.Collection
 if (!$observed.release -or !$observed.version) { throw 'Recibo do canal live ausente.' }
 foreach ($key in $observed.Keys) { $result[$key]=$observed[$key] }
 $result.phase='HTTP'
-& node (Join-Path $PSScriptRoot 'verificar-entrega-dev.cjs') $manifest
+$coreCandidates = @(
+    $env:GEAPA_CORE_DIR,
+    (Join-Path (Split-Path -Parent (Split-Path -Parent $PSScriptRoot)) 'geapa-core'),
+    'C:\GEAPA-NOVO\repos\geapa-core'
+) | Where-Object { $_ -and (Test-Path -LiteralPath (Join-Path $_ 'backend/functions-node/node_modules/node-win-x64/bin/node.exe')) }
+$coreRoot = $coreCandidates | Select-Object -First 1
+$nodeBin = if ($coreRoot) { Join-Path $coreRoot 'backend/functions-node/node_modules/node-win-x64/bin/node.exe' } else { 'node' }
+& $nodeBin (Join-Path $PSScriptRoot 'verificar-entrega-dev.cjs') $manifest
 if ($LASTEXITCODE) { throw 'Entrega HTTP DEV pendente.' }
 $result.status='PUBLICACAO_VERIFICADA'
 $result.phase='Aceite funcional'

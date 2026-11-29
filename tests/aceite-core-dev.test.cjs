@@ -47,3 +47,31 @@ test('Hosting requires approval of all three checks for the same release and Cor
     fs.appendFileSync(path.join(dir,'core-dev-publicado.json'),' ');
     assert.throws(() => verify(dir,release));
 });
+
+test('Hosting supports campaign-defined acceptanceKeys in campanha-dev.json and fails on missing or unapproved custom keys', t => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'geapa-aceite-custom-'));
+    t.after(() => fs.rmSync(dir, {recursive:true, force:true}));
+    const receipt = '{"revision":"synthetic-v2"}';
+    fs.writeFileSync(path.join(dir,'core-dev-publicado.json'),receipt);
+    fs.writeFileSync(path.join(dir,'campanha-dev.json'),JSON.stringify({acceptanceKeys:['leitorNotificacoes','areaPublicaVigente']}));
+    const release = 'sites/geapa-convergencia-dev/channels/live/releases/456';
+    const approval = {
+        project:'geapa-convergencia-dev',
+        releaseAnterior:release,
+        decisao:'APROVADO',
+        responsavel:'teste',
+        sha256ReciboCore:crypto.createHash('sha256').update(receipt).digest('hex'),
+        verificacoes:{
+            leitorNotificacoes:{aprovado:true,evidencia:'recibo-notif'}
+        }
+    };
+    const save = () => fs.writeFileSync(path.join(dir,'aceite-intermediario-dev.json'),JSON.stringify(approval));
+    save();
+    assert.throws(() => verify(dir,release));
+    approval.verificacoes.areaPublicaVigente = {aprovado:false,evidencia:'pendente'};
+    save();
+    assert.throws(() => verify(dir,release));
+    approval.verificacoes.areaPublicaVigente = {aprovado:true,evidencia:'recibo-publica'};
+    save();
+    verify(dir,release);
+});
