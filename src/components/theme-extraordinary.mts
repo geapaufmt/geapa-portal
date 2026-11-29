@@ -27,7 +27,9 @@ export function selectSection(form:HTMLFormElement):void {
   }
 }
 export function receiptEvidence(data:FormData,now=Date.now()){
-  const reference=String(data.get('reference')||'').trim(),receivedAt=new Date(String(data.get('receivedAt')||'')).getTime();
+  const reference=String(data.get('reference')||'').trim(),raw=String(data.get('receivedAt')||'').trim();
+  const normalized=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(raw)?raw+':00-04:00':/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}$/.test(raw)?raw+'-04:00':raw;
+  const receivedAt=Date.parse(normalized);
   if(!reference||!Number.isSafeInteger(receivedAt)||receivedAt<=0||receivedAt>now)throw Error('Informe a procedência e uma data de recebimento até o momento atual.');
   return {reference,receivedAt};
 }

@@ -863,7 +863,7 @@
   function montarAcoesMinhasApresentacoes(item, id, acoesMembro) {
     var botoes = [];
     if(acoesMembro && acoesMembro.podeRegularizarTituloEixo === true)botoes.push(botaoAcao('regularizar-titulo-eixo',id,'Regularizar título/eixos','primary'));
-    if(item.registroPosteriorTema)botoes.push('<div data-theme-documentary-record><strong>Registro documental posterior — sem aprovação temática</strong><p>'+ui.escaparHtml(item.registroPosteriorTema.title)+'<br>'+ui.escaparHtml(item.registroPosteriorTema.summary)+'</p><small>'+ui.escaparHtml(new Date(item.registroPosteriorTema.recordedAt).toLocaleString('pt-BR'))+'</small></div>');
+    if(item.registroPosteriorTema)botoes.push('<div data-theme-documentary-record><strong>Registro documental posterior — sem aprovação temática</strong><p>'+ui.escaparHtml(item.registroPosteriorTema.title||'')+'<br>'+ui.escaparHtml(item.registroPosteriorTema.summary||'')+'</p><small>'+ui.escaparHtml(new Date(item.registroPosteriorTema.recordedAt).toLocaleString('pt-BR'))+'</small></div>');
     var temTituloOuEixo = Boolean(item.tema || item.titulo || item.eixoTematicoPrincipal || item.eixoTematicoSecundario);
     var acoes = acoesMembro || {};
 
@@ -920,7 +920,7 @@
 
           acoesGestao.podeRevogarRegularizacaoTema === true ? '<span class="status-pill">Regularização autorizada</span>'+botaoAcao('revogar-tema',id,'Revogar autorização','secondary') : '',
           acoesGestao.podeRegistrarRegularizacaoTema === true ? botaoAcao('registrar-tema',id,'Registro administrativo extraordinário','secondary') : '',
-          item.registroPosteriorTema ? '<p>Registro documental posterior: '+ui.escaparHtml(item.registroPosteriorTema.title)+' — sem aprovação temática.</p>' : '',
+          item.registroPosteriorTema ? '<p>Registro documental posterior: '+ui.escaparHtml(item.registroPosteriorTema.title||item.registroPosteriorTema.summary||'')+' — sem aprovação temática.</p>' : '',
           acoesGestao.podeAprovarTituloEixo === true && podeRevisarTitulo
             ? botaoAcao('revisar-titulo-aprovar', id, 'Aprovar titulo/eixos', 'primary')
             : '',

@@ -32,6 +32,13 @@ for(const env of ['dev','prod'])test(env+': only Core supplied actions show regu
  const granted={...item,acoesGestao:{podeRevogarRegularizacaoTema:true,podeRegistrarRegularizacaoTema:true}};
  const card=window.test.montarPendenciasApresentacoes([granted]);a(card.includes('revogar-tema'));a(card.includes('registrar-tema'));a(!card.includes('autorizar-tema'));
  const html=render({registroPosteriorTema:{title:'<script>bad</script>',summary:'Texto',recordedAt:'2026-11-20T12:00:00Z'}},'APU_SYN',{});a(!html.includes('<script>'));a(html.includes('sem aprovação temática'));
+ const partialHtml=render({registroPosteriorTema:{recordedAt:'2026-11-20T12:00:00Z'}},'APU_SYN',{});a(!partialHtml.includes('undefined'));
+ const partialCard=window.test.montarPendenciasApresentacoes([{...granted,registroPosteriorTema:{recordedAt:'2026-11-20T12:00:00Z'}}]);a(!partialCard.includes('undefined'));
+});
+test('receiptEvidence interprets datetime-local inputs in Cuiaba -04:00 regardless of host timezone',async()=>{
+ const m=await component(),fd=new (new JSDOM()).window.FormData();
+ fd.set('reference','Protocolo Cuiabá');fd.set('receivedAt','2026-11-26T10:00');
+ a.equal(m.receiptEvidence(fd,Date.parse('2026-11-26T14:00:01Z')).receivedAt,Date.parse('2026-11-26T14:00:00Z'));
 });
 test('all regularization routes retain the canonical executor and command contracts in both environments',async()=>{
  for(const env of ['dev','prod']){
