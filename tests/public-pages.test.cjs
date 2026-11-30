@@ -308,3 +308,25 @@ test('DEV and PROD HTML preserve Home fixed layout, include editorial scripts, a
     a(html.includes('/assets/act-ui/public-admin-editor.mjs'), rel);
   }
 });
+
+test('public-pages uses official GEAPA name and aligns imageUrl validation with Firebase Storage CSP', async () => {
+  const fs = require('fs');
+  const p = require('path');
+  const pagesSrc = fs.readFileSync(p.resolve(__dirname, '../src/components/public-pages.mts'), 'utf8');
+  const serviceSrc = fs.readFileSync(p.resolve(__dirname, '../src/services/public-pages.mjs'), 'utf8');
+  a(pagesSrc.includes('Grupo de Estudos e Apoio à Produção Agrícola da UFMT.'));
+  a(!pagesSrc.includes('Agroecologia e Produção Agroecológica'));
+  a(serviceSrc.includes('firebasestorage\\.googleapis\\.com'));
+  const {parsePublicSection, parseTimelineItem} = await loadUI();
+  const sec = parsePublicSection({
+    id: 'sec_img', type: 'IMAGE_TEXT', title: 'Teste', text: 'Texto',
+    imageUrl: 'https://example.org/blocked-by-csp.png', buttonUrl: 'https://example.org/ok', order: 1, published: true
+  });
+  a.equal(sec.imageUrl, '');
+  a.equal(sec.buttonUrl, 'https://example.org/ok');
+  const item = parseTimelineItem({
+    id: 'marco_csp', year: 2026, title: 'Marco', description: 'Desc',
+    imageUrl: 'https://firebasestorage.googleapis.com/v0/b/portal-geapa/o/ok.jpg', order: 1, published: true, sanitized: true, schemaVersion: 'geapa-public-v2.1'
+  });
+  a.equal(item.imageUrl, 'https://firebasestorage.googleapis.com/v0/b/portal-geapa/o/ok.jpg');
+});

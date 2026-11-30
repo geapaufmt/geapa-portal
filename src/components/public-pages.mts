@@ -72,6 +72,11 @@ function sanitizeUrl(v: unknown, imageOnly = false): string {
   const u = String(v ?? '').trim();
   if (/[\u0000-\u0020\u007f<>"'\\]/.test(u)) return '';
   if (!imageOnly && /^#\/[a-z0-9/-]+(?:\?[a-z0-9=&_-]+)?$/i.test(u)) return u;
+  if (imageOnly) {
+    return /^https:\/\/firebasestorage\.googleapis\.com(?::443)?(?:[/?#]|$)/i.test(u) && !/^https:\/\/[^/]*@/i.test(u)
+      ? u.slice(0, 2000)
+      : '';
+  }
   return /^https:\/\/[a-z0-9.-]+(?::443)?(?:[/?#]|$)/i.test(u) && !/^https:\/\/[^/]*@/i.test(u)
     ? u.slice(0, 2000)
     : '';
@@ -321,7 +326,7 @@ async function load(): Promise<void> {
         el.innerHTML =
           header(
             pageData.title || 'Sobre o GEAPA',
-            pageData.subtitle || 'Grupo de Estudos em Agroecologia e Produção Agroecológica da UFMT.',
+            pageData.subtitle || 'Grupo de Estudos e Apoio à Produção Agrícola da UFMT.',
             '<button type="button" data-public-refresh>Atualizar</button>',
             'sobre-heading',
             'Área Pública'
@@ -333,7 +338,7 @@ async function load(): Promise<void> {
         const code = (inner as {code?: string})?.code;
         if (code === 'PAGE_NOT_PUBLISHED') {
           el.innerHTML =
-            header('Sobre o GEAPA', 'Grupo de Estudos em Agroecologia e Produção Agroecológica da UFMT.', '<button type="button" data-public-refresh>Atualizar</button>', 'sobre-heading', 'Área Pública') +
+            header('Sobre o GEAPA', 'Grupo de Estudos e Apoio à Produção Agrícola da UFMT.', '<button type="button" data-public-refresh>Atualizar</button>', 'sobre-heading', 'Área Pública') +
             '<nav class="geapa-public-shortcuts" aria-label="Navegação rápida"><a href="#/historia">História / Linha do tempo</a> · <a href="#/eixos-tematicos">Eixos temáticos</a> · <a href="#/equipe">Equipe</a> · <a href="#/documentos">Documentos e normas</a></nav>' +
             '<p role="status" class="geapa-public-empty">Conteúdo institucional ainda não publicado nesta seção.</p>';
           return;

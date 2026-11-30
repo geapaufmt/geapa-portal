@@ -22,6 +22,10 @@ function sanitizeUrl(v, imageOnly = false) {
   const u = String(v ?? '').trim();
   if (/[\u0000-\u0020\u007f<>"'\\]/.test(u)) return '';
   if (!imageOnly && /^#\/[a-z0-9/-]+(?:\?[a-z0-9=&_-]+)?$/i.test(u)) return u;
+  if (imageOnly) {
+    return /^https:\/\/firebasestorage\.googleapis\.com(?::443)?(?:[/?#]|$)/i.test(u) && !/^https:\/\/[^/]*@/i.test(u)
+      ? u.slice(0, 2000) : '';
+  }
   return /^https:\/\/[a-z0-9.-]+(?::443)?(?:[/?#]|$)/i.test(u) && !/^https:\/\/[^/]*@/i.test(u)
     ? u.slice(0, 2000) : '';
 }
