@@ -128,7 +128,16 @@ test('AUD-M03, AUD-M05, AUD-M11, AUD-L04: REVISION_CONFLICT cleanup, DATA_ENVIRO
   const actSessionSrc = fs.readFileSync(path.resolve('src/session/act-session.mjs'), 'utf8');
   a(actSessionSrc.includes("REVISION_CONFLICT:'"));
   a(actSessionSrc.includes("PILOT_LIMIT_REACHED:'"));
-  a(actSessionSrc.includes("db?.app?.options?.projectId==='portal-geapa'?'PROD':'DEV'"));
+  a(actSessionSrc.includes("db?.app?.options?.projectId==='portal-geapa'?'PROD':db?.app?.options?.projectId==='geapa-convergencia-dev'?'DEV':'INVALID'"));
+  const m = actSessionSrc.match(/DATA_ENVIRONMENT:(db\?\.app\?\.options\?\.projectId===[^,]+),READ_ONLY_MODE/);
+  a.ok(m, 'DATA_ENVIRONMENT expression must be present in act-session.mjs');
+  const evalDataEnv = new Function('db', 'return (' + m[1] + ');');
+  a.equal(evalDataEnv({ app: { options: { projectId: 'portal-geapa' } } }), 'PROD');
+  a.equal(evalDataEnv({ app: { options: { projectId: 'geapa-convergencia-dev' } } }), 'DEV');
+  a.equal(evalDataEnv({ app: { options: { projectId: 'geapa-dev' } } }), 'INVALID');
+  a.equal(evalDataEnv({ app: { options: { projectId: '' } } }), 'INVALID');
+  a.equal(evalDataEnv({ app: { options: {} } }), 'INVALID');
+  a.equal(evalDataEnv(null), 'INVALID');
 
   const { createInstitutionalEditor } = await import(pathToFileURL(path.resolve('build/typescript/institutional-editor-client.mjs')).href);
   const store = new Map();
