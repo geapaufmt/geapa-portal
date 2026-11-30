@@ -32,7 +32,12 @@ export function createInstitutionalEditor({auth,storage,config,projectId,endpoin
    const r=payload as Request;if(!r||!/^[a-f0-9]{32}$/.test(r.operationId)||!/^[a-f0-9]{64}$/.test(r.digest)||r.validUntil<=Date.now())fail('STALE_REVISION');
    // Persist only the opaque selector before any admission can be committed.
    storage.setItem(name,JSON.stringify({operationId:r.operationId,digest:r.digest}));auth.assert(t);
-   const answer=await call(prefix+'Execute',r,t);if(answer.state==='COMPLETED'){(auth.assertIdentity||auth.assert).call(auth,t);storage.setItem(name+'.last',JSON.stringify({operationId:r.operationId,digest:r.digest}));storage.removeItem(name);}return answer;});
+   try{
+    const answer=await call(prefix+'Execute',r,t);if(answer.state==='COMPLETED'){(auth.assertIdentity||auth.assert).call(auth,t);storage.setItem(name+'.last',JSON.stringify({operationId:r.operationId,digest:r.digest}));storage.removeItem(name);}return answer;
+   }catch(e:any){
+    if(e?.code==='REVISION_CONFLICT'){const s=await call(prefix+'Status',{operationId:r.operationId,digest:r.digest},t).catch(()=>null);if(s?.state==='NOT_ADMITTED')storage.removeItem(name);}
+    throw e;
+   }});
   }finally{busy=false;}
  }
  return {run};

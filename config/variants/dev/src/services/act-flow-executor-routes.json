@@ -34,6 +34,7 @@
     "/admin/atividades/cancelar",
     "/admin/atividades/reabrir",
     "/admin/atividades/realizacao",
+    "/admin/atividades/configuracoes/salvar",
     "/v2/apresentacoes/material/iniciar",
     "/v2/apresentacoes/material/submeter",
     "/v2/apresentacoes/material/revisar",

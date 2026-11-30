@@ -148,6 +148,11 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   const renderList = () => {
     feedback.textContent = warning;
     feedback.hidden = !warning;
+    if (loading && items.length === 0) {
+      list.innerHTML = warning ? '' : '<p class="notifications-empty">Carregando notificações…</p>';
+      if (markAllBtn) markAllBtn.disabled = true;
+      return;
+    }
     if (items.length === 0) {
       list.innerHTML = warning ? '' : '<p class="notifications-empty">Nenhuma notificação no momento.</p>';
       if (markAllBtn) markAllBtn.disabled = true;
@@ -157,6 +162,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     if (markAllBtn) markAllBtn.disabled = writing || unreadCount === 0;
   };
 
+  let loading = false;
   const getApi = () => options.api || (window as unknown as { PortalGeapaApi?: typeof options.api }).PortalGeapaApi;
 
   const valid = (ticket: number) => ticket === version && !!scope && scope === currentScope();
@@ -170,23 +176,33 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     revision = data.revision;
     items = data.items;
     warning = '';
+    loading = false;
     updateBadge(data.unreadCount);
     renderList();
   };
   const unavailable = (message: string) => {
     items = [];
     warning = message;
+    loading = false;
     updateBadge(0);
     renderList();
   };
   const refresh = async () => {
     if (!scope || writing || scope !== currentScope()) return;
     const ticket = ++version;
+    loading = true;
+    list.setAttribute('aria-busy', 'true');
+    if (items.length === 0) renderList();
     try {
       const res = await getApi()?.apiGet('/meu-vinculo/notificacoes', {});
       if (valid(ticket)) apply(res);
     } catch {
       if (valid(ticket)) unavailable('Não foi possível consultar as notificações. Reabra o painel para tentar novamente.');
+    } finally {
+      if (valid(ticket)) {
+        loading = false;
+        list.removeAttribute('aria-busy');
+      }
     }
   };
   const mark = async (params: Record<string,unknown>) => {

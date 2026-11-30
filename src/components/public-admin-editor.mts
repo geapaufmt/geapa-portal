@@ -205,10 +205,10 @@ function renderAccessGate(target: HTMLElement | null): void {
     '<button class="secondary-button" type="button" data-route-target="inicio">Ir para o início</button></div>';
 }
 
-function defaultPageDraft(pageId: PageId): EditablePageDraft {
+export function defaultPageDraft(pageId: PageId): EditablePageDraft {
   return {
     title: pageId === 'home' ? 'Destaques do GEAPA' : 'Sobre o GEAPA',
-    subtitle: pageId === 'home' ? 'Atividades, estudos e projetos em agroecologia.' : 'Grupo de Estudos em Agroecologia e Produção Agroecológica da UFMT.',
+    subtitle: pageId === 'home' ? 'Atividades, estudos e projetos em produção agrícola.' : 'Grupo de Estudos e Apoio à Produção Agrícola da UFMT.',
     sections: [
       {
         id: 'sec_principal',

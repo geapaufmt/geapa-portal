@@ -187,7 +187,8 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
   if (record['schemaVersion'] !== PUBLIC_DOCUMENT_SCHEMA_VERSION) throw Error('SCHEMA_VERSION_MISMATCH');
   if (record['published'] !== true || record['sanitized'] !== true || record['status'] !== 'VIGENTE') return null;
   const id = sanitizeText(record['id'], 100);
-  const publicUrl = sanitizeUrl(record['publicUrl'], true);
+  const candidateUrl = sanitizeUrl(record['publicUrl'], false);
+  const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
   if (!id || !publicUrl) return null;
   const year = Number(record['year']);
   if (!Number.isInteger(year) || year < 1900 || year > 2200) return null;

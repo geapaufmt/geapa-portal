@@ -151,7 +151,9 @@
   function mostrarErro(message) { if (global.PortalGeapaUi) global.PortalGeapaUi.mostrarToast({ type: 'error', title: 'Não foi possível concluir', message: message, persistent: true }); }
 
   document.addEventListener('portal:members-session-ready', function(){ if(global.PortalGeapaNavigation?.getRotaAtual()==='minha-situacao')carregarForcado(); });
-  document.addEventListener('portal:act-session-cleared', function(){ estado.epoch++;estado.carregando=false;estado.opcoes=null;estado.itens=[];if(raiz()){raiz().hidden=true;raiz().textContent='';}fechar(true); });
+  function clearVinculoSolicitacoes(){ estado.epoch++;estado.carregando=false;estado.opcoes=null;estado.itens=[];if(raiz()){raiz().hidden=true;raiz().textContent='';}fechar(true); }
+  document.addEventListener('portal:act-session-cleared', clearVinculoSolicitacoes);
+  document.addEventListener('portal:act-session-suspended', clearVinculoSolicitacoes);
   document.addEventListener('portal:navigationchange', function(event) { if (event.detail && event.detail.rota && event.detail.rota.id === 'minha-situacao') carregarForcado(); });
   document.addEventListener('click', function(event) {
     var button = event.target.closest('[data-vinculo-new],[data-vinculo-refresh],[data-vinculo-cancel],[data-vinculo-close]');

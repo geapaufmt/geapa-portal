@@ -131,7 +131,8 @@ export function normalizePublicDocument(raw) {
   if (raw.schemaVersion !== PUBLIC_DOCUMENT_SCHEMA_VERSION) throw Error('SCHEMA_VERSION_MISMATCH');
   if (raw.published !== true || raw.sanitized !== true || raw.status !== 'VIGENTE') return null;
   const id = sanitizeText(raw.id, 100);
-  const publicUrl = sanitizeUrl(raw.publicUrl, true);
+  const candidateUrl = sanitizeUrl(raw.publicUrl, false);
+  const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
   if (!id || !publicUrl) return null;
   const year = Number(raw.year);
   if (!Number.isInteger(year) || year < 1900 || year > 2200) return null;

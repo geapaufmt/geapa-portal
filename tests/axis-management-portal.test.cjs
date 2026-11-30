@@ -110,9 +110,9 @@ test('renderAxisEditModal escapes all inputs and prepares new vs edit state', as
 
 test('publication submits structural changes to electronic voting and keeps editorial changes simple',async()=>{
  const m=await ui();
- const html=(changeType,rights)=>m.renderPublishModal({revision:2,draft:{changeType},...(rights?{rights}:{})});
+ const html=(changeType,rights={canManage:true,canPublish:true,canPropose:true})=>m.renderPublishModal({revision:2,draft:{changeType},...(rights?{rights}:{})});
  a.match(html('STRUCTURAL'),/maioria absoluta/);a.match(html('STRUCTURAL'),/name="days"/);
- a.match(html('STRUCTURAL'),/minlength="10"/);a.match(html('REVIEW_REQUIRED'),/minlength="10"/);
+ a.match(html('STRUCTURAL'),/minlength="10"/);a.doesNotMatch(html('REVIEW_REQUIRED'),/minlength="10"/);
  a.match(html('REVIEW_REQUIRED',{canManage:true,canPublish:false}),/<option value="EDITORIAL" disabled>/);
  a.doesNotMatch(html('EDITORIAL'),/name="minutesRef"|name="days"/);
  const initial=item(1),next=item(1);next.guide.scope='Novo escopo';

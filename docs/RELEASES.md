@@ -18,7 +18,7 @@ node scripts/verify-published.cjs dev
 node scripts/verify-published.cjs prod
 ```
 
-Os manifestos públicos contêm hashes e IDs de release, não o overlay. Sem acesso autorizado ao overlay, o código e a prévia são reproduzíveis, mas os arquivos nominais não podem ser idênticos à publicação. Isso é uma separação deliberada de configuração privada, não uma fonte de código ausente.
+Os manifestos públicos contêm hashes e IDs de release, não o overlay. Sem acesso autorizado ao overlay, o código e a prévia são reproduzíveis, mas os arquivos nominais não podem ser idênticos à publicação. Isso é uma separação deliberada de configuração privada, não uma fonte de código ausente. O replay de referência (`published-*-20261101.json` / `releases/20261120`) verifica exclusivamente o snapshot histórico correspondente; para validar um candidato posterior sem alterar o registro histórico, informe `--manifest` / `--reference` com o manifesto do candidato. Documentação antiga referente a Apps Script e planilhas nesta árvore tem caráter meramente histórico e está superada pelo executor canônico em Node/Cloud Run.
 
 Após qualquer alteração legítima de fontes, criar novo manifesto; não alterar o registro histórico para fazer uma comparação passar. A cadeia é: commit de fonte + lockfile + configuração privada identificada + manifesto de hashes → release Firebase.
 

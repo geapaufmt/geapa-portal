@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>GEAPA · Validação visual de convergência</title>
+  <link rel="stylesheet" href="/style.9ae9da92320b5588.css">
+  <link rel="stylesheet" href="/assets/act-ui/design-system.css">
+  <link rel="stylesheet" href="/assets/act-ui/member-flows.css">
+</head>
+<body class="portal-frame">
+  <header class="portal-header">
+    <div class="portal-brand"><strong>GEAPA · Convergência</strong></div>
+    <div class="header-session">
+      <div id="notifications-menu" class="notifications-menu">
+        <button id="notifications-toggle" class="notifications-toggle" type="button" aria-haspopup="true" aria-expanded="false" aria-label="Notificações">
+          <span class="notifications-icon" aria-hidden="true">🔔</span>
+          <span id="notifications-badge" class="notifications-badge" data-notifications-badge>1</span>
+        </button>
+        <div id="notifications-panel" class="notifications-panel" hidden>
+          <div class="notifications-header">
+            <span class="notifications-title">Notificações</span>
+            <button id="notifications-mark-all" class="notifications-action-btn" type="button" disabled>Marcar todas como lidas</button>
+          </div>
+          <div id="notifications-list" class="notifications-list" role="list"></div>
+        </div>
+      </div>
+      <div class="personal-menu">
+        <button id="personal-toggle" type="button" aria-expanded="false">Conta Sintética</button>
+      </div>
+    </div>
+  </header>
+  <nav class="preview-nav" style="padding:12px 24px;background:#fff;border-bottom:2px solid #167d0a;display:flex;gap:12px;flex-wrap:wrap;align-items:center">
+    <strong>Telas da Convergência</strong>
+    <button type="button" class="secondary-button" data-preview-route="notificacoes">Notificações V1</button>
+    <button type="button" class="secondary-button" data-preview-route="area-publica">Área Pública V2</button>
+    <button type="button" class="secondary-button" data-preview-route="editorial">Editor Editorial V2</button>
+    <button type="button" class="secondary-button" data-preview-route="eixos">Eixos Temáticos V1</button>
+    <button type="button" class="secondary-button" data-preview-route="registro-administrativo">Registro Administrativo</button>
+  </nav>
+  <main class="portal-body" style="max-width:1120px;margin:24px auto;padding:0 16px">
+    <div id="placeholder-content"></div>
+  </main>
+  <script type="module" src="/convergencia-preview.mjs"></script>
+</body>
+</html>

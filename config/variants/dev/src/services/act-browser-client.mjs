@@ -27,7 +27,6 @@ import {createDirectReaders} from './direct-readers.mjs';
 import {createActivityReader} from './activity-reader.mjs';
 
 const PROJECT='geapa-convergencia-dev',ROOT='';
-const ENDPOINT='https://script.google.com/macros/s/AKfycbzYMS3ZpS38--VgUNh8vlC56688Lc9Dd1do8OMDBMRMu7W5AJjUunLWAaf6EZEL1YxA/exec';
 const hash=async value=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(x=>x.toString(16).padStart(2,'0')).join('');
 const proofMimeTypes={pdf:'application/pdf',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',doc:'application/msword',docx:'application/vnd.openxmlformats-officedocument.wordprocessingml.document'};
 const operation=()=>crypto.randomUUID().replaceAll('-','');
@@ -40,7 +39,8 @@ export function actDomainFailure(error){return {ok:false,errorCode:error?.code||
 export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enabled=false}){
  need(db.app.options.projectId===PROJECT);const active=new Set(),generations=new Map(),presentationGenerations=new Map(),materialGenerations=new Map();
  async function http(action,request,token){
-  if(!enabled)fail('CONTRACT_NOT_AVAILABLE');const controller=new AbortController(),timeout=['core.admit.v13','core.act.portal-prepare.v13','core.act.material-review.v13','core.act.workspace-upload.v13','core.act.workspace-reconcile.v13','core.members.enrollment.open.v13','core.members.enrollment.read.v13','core.act.portal-read.v13','core.members.portal-read.v13'].includes(action)?120000:55000,timer=setTimeout(()=>controller.abort(),timeout);auth.pending?.add(controller);
+  fail('CONTRACT_NOT_AVAILABLE');
+  const controller=new AbortController(),timeout=55000,timer=setTimeout(()=>controller.abort(),timeout);auth.pending?.add(controller);
   let stage='FETCH',status=null;const started=Date.now();
   try{const response=await fetchImpl(ENDPOINT,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify({action,idToken:token,request}),credentials:'omit',redirect:'follow',cache:'no-store',signal:controller.signal});
    stage='HTTP';status=Number.isInteger(response.status)?response.status:null;

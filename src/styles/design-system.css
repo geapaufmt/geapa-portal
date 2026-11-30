@@ -157,7 +157,7 @@
 /* Notifications bell — Central de Notificações V1 */
 .notifications-menu{position:relative}.notifications-menu[hidden]{display:none!important}.notifications-panel[hidden]{display:none!important}
 .notifications-toggle{display:flex;align-items:center;justify-content:center;position:relative;background:transparent;border:1px solid #ffffff55;border-radius:50%;width:44px;height:44px;padding:0;color:white;box-shadow:none;cursor:pointer}
-.notifications-toggle:hover,.notifications-toggle:focus-visible{background:rgba(255,255,255,0.15);outline:2px solid #5C371A;outline-offset:2px}
+.notifications-toggle:hover,.notifications-toggle:focus-visible{background:rgba(255,255,255,0.15);outline:2px solid #FFFFFF;outline-offset:2px}
 .notifications-icon{font-size:1.2rem;line-height:1}
 .notifications-badge{position:absolute;top:4px;right:4px;background:#5C371A;color:white;font-size:.65rem;font-weight:700;border-radius:10px;min-width:16px;height:16px;line-height:16px;padding:0 4px;text-align:center;pointer-events:none}
 .notifications-badge[hidden]{display:none!important}
@@ -191,7 +191,7 @@
 @media(max-width:599px){.portal-header{padding:9px 12px;gap:10px;min-height:68px}.portal-logo{width:36px;height:36px}.portal-brand{gap:8px}.portal-brand strong{font-size:.95rem}.personal-greeting{display:none}#personal-toggle{padding:3px;gap:4px;border:0}#personal-toggle>span:last-child{display:none}.personal-panel{position:fixed;right:12px;top:calc(var(--portal-header-height) + 8px)}.portal-body{width:calc(100% - 24px);padding-top:16px}#tela-situacao .situation-card,#tela-meu-perfil .situation-card{padding:14px}.header-session [data-route-target=interesse]{display:none}}
 @media(prefers-reduced-motion:reduce){.nav-button,.portal-sidebar{transition:none;transform:none}.portal-sidebar{transform:translateX(-102%)}.portal-frame.sidebar-open .portal-sidebar{transform:none}}
 /* Personal content grows with its data, never with legacy placeholder heights. */
-#tela-situacao .situation-card,#tela-meu-perfil .situation-card{min-height:0;height:auto}#tela-situacao .situation-topbar,#tela-meu-perfil .situation-topbar{margin-bottom:16px}#tela-situacao .member-header{padding-bottom:8px;margin-bottom:8px}.geapa-personal-history{margin-top:20px;border-top:1px solid #e2e5df;padding-top:16px}.geapa-personal-history>summary{cursor:pointer;font-weight:650;color:#5C371A;padding:8px 0}.personal-menu :is(button,a):focus-visible,.portal-sidebar :is(button,a,summary):focus-visible{outline:3px solid #5C371A;outline-offset:3px}
+#tela-situacao .situation-card,#tela-meu-perfil .situation-card{min-height:0;height:auto}#tela-situacao .situation-topbar,#tela-meu-perfil .situation-topbar{margin-bottom:16px}#tela-situacao .member-header{padding-bottom:8px;margin-bottom:8px}.geapa-personal-history{margin-top:20px;border-top:1px solid #e2e5df;padding-top:16px}.geapa-personal-history>summary{cursor:pointer;font-weight:650;color:#5C371A;padding:8px 0}#personal-toggle:focus-visible{outline:2px solid #FFFFFF;outline-offset:3px}.personal-menu :is(button,a):focus-visible,.portal-sidebar :is(button,a,summary):focus-visible{outline:3px solid #5C371A;outline-offset:3px}
 .portal-header .header-session:not([hidden]){display:flex}.portal-header .header-session button{width:auto;white-space:nowrap}
 
 /* Orientative thematic axes: shared public/admin, no operational state styling. */
@@ -200,7 +200,27 @@
 @media(prefers-reduced-motion:reduce){.geapa-axis-card{transition:none}.geapa-axis-card:hover{transform:none}}
 
 body:has([data-axis-public]) #estado-acesso,body:has([data-axis-public]) #session-retry{display:none}
-.geapa-axis-card{min-width:0}.geapa-axis-card h2 button{white-space:normal;overflow-wrap:anywhere;max-width:100%}@media(max-width:650px){.geapa-axis-grid{grid-template-columns:minmax(0,1fr)}}
+.geapa-axis-card{min-width:0}.geapa-axis-card h2 button{white-space:normal;overflow-wrap:anywhere;max-width:100%}
+.geapa-axis-admin-toolbar{display:grid;gap:.85rem;padding:1rem 1.25rem;margin:1rem 0 1.25rem;background:#fff;border:1px solid #deded7;border-radius:14px}
+.geapa-axis-status-badges{display:flex;flex-wrap:wrap;gap:.5rem;align-items:center}
+.geapa-axis-actions-row{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center}
+.geapa-axis-admin-actions{display:flex;flex-wrap:wrap;gap:.45rem;margin-top:.85rem}
+.geapa-axis-admin-actions button{width:auto;min-width:40px;padding:.45rem .75rem}
+.geapa-axis-card--inactive{opacity:.78;border-style:dashed;background:#fafaf8}
+.geapa-axis-edit-dialog{width:min(760px,calc(100vw - 2rem));max-height:90dvh;overflow:auto}
+.geapa-axis-edit-dialog form,.geapa-axis-edit-dialog fieldset{display:grid;gap:.85rem;border:0;margin:0;padding:0}
+.geapa-axis-edit-dialog label{display:grid;gap:.35rem;font-weight:600;color:#163226}
+.geapa-form-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.85rem}
+.geapa-checkbox-label{display:flex!important;align-items:center;gap:.55rem;font-weight:500!important}
+.geapa-checkbox-label input{width:auto}
+.geapa-form-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:.65rem;margin-top:1rem}
+.primary-button{background:#167D0A;color:#fff;border:1px solid #167D0A;border-radius:9px;padding:.55rem 1rem;font-weight:600;cursor:pointer}
+.primary-button:hover:not([disabled]){background:#126408}
+.primary-button[disabled]{opacity:.55;cursor:not-allowed}
+.primary-button:focus-visible{outline:2px solid #5C371A;outline-offset:2px}
+.geapa-axis-history-dialog{width:min(720px,calc(100vw - 2rem));max-height:90dvh;overflow:auto}
+.geapa-axis-history-list{display:grid;gap:.85rem;margin:.75rem 0}
+@media(max-width:650px){.geapa-axis-grid{grid-template-columns:minmax(0,1fr)}.geapa-form-row{grid-template-columns:1fr}.geapa-axis-actions-row button,.geapa-axis-admin-actions button,.geapa-form-actions button{width:auto;min-height:42px}}
 /* Shared administrative section links and discoverable, non-operational controls. */
 #geapa-module-navigation{width:100%;min-width:0;margin-bottom:1rem}.geapa-module-tabs{display:flex;gap:.45rem;overflow-x:auto;max-width:100%;padding:.4rem .15rem .75rem;scrollbar-width:thin;align-items:stretch}.geapa-module-tabs>:is(a,button){flex:0 0 auto;max-width:20rem;white-space:normal;text-decoration:none;border-radius:8px;padding:.65rem .85rem;color:#5C371A;border-bottom:3px solid transparent;transition:background 200ms,border-color 200ms}.geapa-module-tabs>:is(a,button)[aria-current=page]{color:#167D0A;font-weight:700;background:#f2f6ef;border-color:#167D0A}.geapa-module-tabs>:is(a,button):hover{background:#f5f2ed}.geapa-module-tabs :is(a,button):focus-visible,.geapa-restriction-info:focus-visible{outline:2px solid #5C371A;outline-offset:3px}.geapa-restricted{display:inline-flex;align-items:center;gap:.15rem;min-width:0;max-width:100%}.geapa-restricted>button[disabled]{color:#5c6058!important;background:#f4f4f0!important;opacity:1!important;cursor:not-allowed;border:0!important;padding:.65rem .6rem!important;white-space:normal!important}.geapa-restriction-info{border:0;background:transparent;color:#5C371A;min-width:38px;min-height:42px;cursor:pointer;font-size:1.1rem}.geapa-module-tabs>.geapa-restricted{flex:0 0 auto;max-width:21rem}.geapa-page-options-panel>.geapa-restricted{display:flex;width:100%}.geapa-page-options-panel>.geapa-restricted>button[disabled]{flex:1;text-align:left}.geapa-permission-dialog{max-width:540px}.geapa-permission-dialog p{line-height:1.6}.nav-group-items>.geapa-restricted{display:flex}.nav-group-items>.geapa-restricted>button[disabled]{flex:1;text-align:left}.record-actions .geapa-restricted{display:flex}
 /* Keep route navigation horizontal despite legacy nav wrapping rules. */
