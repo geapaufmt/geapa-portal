@@ -128,11 +128,11 @@ export function renderAxisEditModal(x:Axis,isNew=false):string{
 }
 
 export function renderPublishModal(directory:Directory):string{
- const structural=directory.draft?.changeType==='STRUCTURAL',review=directory.draft?.changeType==='REVIEW_REQUIRED';
+ const structural=directory.draft?.changeType==='STRUCTURAL',review=directory.draft?.changeType==='REVIEW_REQUIRED',canPublish=directory.rights?.canPublish!==false;
  return '<section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="axis-publish-title"><div class="modal-topbar"><h2 id="axis-publish-title">Publicar revisão '+(directory.revision+1)+'</h2><button class="secondary-button" data-admin-modal-close>Fechar</button></div>'+
   '<form data-axis-publish-form><fieldset><p>'+ (structural?'A alteração será submetida à votação eletrônica da Diretoria, por maioria absoluta.':review?'Confira se a redação muda o significado, a abrangência ou os critérios de enquadramento. Alterações estruturais exigem votação eletrônica por maioria absoluta.':'O Core classificou o rascunho como editorial.')+'</p>'+
-  (review?'<label>Natureza da alteração<select name="materiality" required><option value="">Selecione após conferir o texto</option><option value="STRUCTURAL">Altera o enquadramento ou o significado</option><option value="EDITORIAL">Apenas esclarece ou corrige a redação</option></select></label>':'')+
-  '<label>Fundamento da publicação<textarea name="basis" required maxlength="2000"></textarea></label>'+
+  (review?'<label>Natureza da alteração<select name="materiality" required><option value="">Selecione após conferir o texto</option><option value="STRUCTURAL">Altera o enquadramento ou o significado</option><option value="EDITORIAL"'+(canPublish?'':' disabled')+'>Apenas esclarece ou corrige a redação</option></select></label>':'')+
+  '<label>Fundamento da publicação<textarea name="basis" required'+(structural||review?' minlength="10"':'')+' maxlength="2000"></textarea></label>'+
   ((structural||review)?'<label>Prazo de votação, se estrutural<select name="days"><option value="7">7 dias</option><option value="5">5 dias</option><option value="10">10 dias</option><option value="15">15 dias</option></select></label>':'')+
   '<button class="primary-button" type="submit">'+(structural?'Submeter à votação':review?'Confirmar classificação e encaminhar':'Publicar correção editorial')+'</button><p data-feedback role="status"></p></fieldset></form></section>';
 }
@@ -299,6 +299,7 @@ function renderMainView(el:HTMLElement,admin:boolean){
  const manage=admin&&current.rights?.canManage===true&&!current.proposal;
  const isDraftActive=!!current.draft||(workingDraftItems&&JSON.stringify(workingDraftItems)!==JSON.stringify(current.items));
  const dirty=!!workingDraftItems&&draftChanges(current.draft?.items||current.items,workingDraftItems).length>0;
+ const canSubmitDraft=current.draft?.changeType==='EDITORIAL'?current.rights?.canPublish===true:current.draft?.changeType==='STRUCTURAL'?current.rights?.canManage===true:(current.rights?.canManage===true||current.rights?.canPublish===true);
  
  el.innerHTML=header(
   'Eixos temáticos',
@@ -317,7 +318,7 @@ function renderMainView(el:HTMLElement,admin:boolean){
    '<div class="geapa-axis-actions-row">'+
     (manage?'<button type="button" class="primary-button" data-axis-new>+ Novo eixo</button>'+
     '<button type="button" class="secondary-button" data-axis-save-draft'+(dirty?'':' disabled')+'>Salvar rascunho</button>'+
-    '<button type="button" class="primary-button" data-axis-publish-open'+(dirty||!current.draft||!current.rights?.canPublish?' disabled':'')+'>Publicar alterações</button>'+
+    '<button type="button" class="primary-button" data-axis-publish-open'+(dirty||!current.draft||!canSubmitDraft?' disabled':'')+'>Publicar alterações</button>'+
     (current.draft?'<button type="button" class="secondary-button" data-axis-discard-draft>Descartar rascunho</button>':''):'')+
     (admin&&current.proposal&&current.rights?.canManage&&!['OPEN','APPROVED'].includes(current.proposal.effectiveState)?'<button type="button" data-axis-discard-draft>Arquivar proposta e descartar rascunho</button>':'')+
     '<button type="button" class="secondary-button" data-axis-history-open>Histórico</button>'+
@@ -339,7 +340,8 @@ export function draftChanges(saved:Axis[],edited:Axis[]){
 }
 let pending=false;
 async function submitAction(payload:Record<string,unknown>,feedback:HTMLElement|null){
- if(!(payload.action==='VOTE'?current?.rights?.canVote:current?.rights?.canManage)||pending||route()!=='admin-eixos-tematicos')return;
+ const allowed=payload.action==='VOTE'?current?.rights?.canVote:payload.action==='PUBLISH'?current?.rights?.canPublish:current?.rights?.canManage;
+ if(!allowed||pending||route()!=='admin-eixos-tematicos')return;
  if(!current)return;
  const epoch=generation;
  pending=true;
@@ -363,19 +365,14 @@ function handleDiscardDraft(){
 function handlePublish(form:HTMLFormElement){
  if(!current?.draft)return;
  const fd=new FormData(form);
- const materiality=String(fd.get('materiality')||current.draft.changeType),structural=materiality==='STRUCTURAL';
- void submitAction({action:structural?'PROPOSE':'PUBLISH',basis:String(fd.get('basis')||'').trim(),...(structural?{days:Number(fd.get('days'))}:{minutesRef:''}),materiality,contentHash:current.draft.contentHash},form.querySelector('[data-feedback]'));
+ const materiality=String(fd.get('materiality')||current.draft.changeType),structural=materiality==='STRUCTURAL',basis=String(fd.get('basis')||'').trim();
+ if(structural&&basis.length<10){const feedback=form.querySelector('[data-feedback]');if(feedback)feedback.textContent='Informe o fundamento com pelo menos 10 caracteres.';return;}
+ void submitAction({action:structural?'PROPOSE':'PUBLISH',basis,...(structural?{days:Number(fd.get('days'))}:{minutesRef:''}),materiality,contentHash:current.draft.contentHash},form.querySelector('[data-feedback]'));
 }
 
 if(typeof document!=='undefined'){
  document.addEventListener('portal:navigationchange',()=>{generation++;clear();if(active())void load();});
- document.addEventListener('portal:act-session-cleared',()=>{if(route()==='admin-eixos-tematicos'){generation++;clear();document.getElementById('placeholder-content')?.replaceChildren();}});
- 
- document.addEventListener('change',e=>{
-  if(e.target instanceof HTMLSelectElement&&e.target.name==='materiality'){
-   const field=e.target.form?.elements.namedItem('minutesRef');if(field instanceof HTMLInputElement)field.required=e.target.value==='STRUCTURAL';
-  }
- });
+ for(const event of ['portal:act-session-cleared','portal:act-session-suspended','portal:navigationdenied'])document.addEventListener(event,()=>{if(route()==='admin-eixos-tematicos'){generation++;clear();document.getElementById('placeholder-content')?.replaceChildren();}});
  document.addEventListener('input',e=>{
   if(!(e.target instanceof HTMLInputElement)||!e.target.matches('[data-axis-search]')||!current)return;
   const listToSearch=workingDraftItems||current.items;
