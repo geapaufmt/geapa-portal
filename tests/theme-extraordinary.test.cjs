@@ -51,5 +51,8 @@ test('all regularization routes retain the canonical executor and command contra
  a.equal(input(request).commandType,request.commandType);
  a.throws(()=>input({...request,commandType:'ACT.UNKNOWN'}));
  }
+ const clientCode=fs.readFileSync(root+'/dist/'+env+'/assets/act-command/act-browser-client.mjs','utf8');
+ a(clientCode.includes("need(provider==='GOOGLE_CLOUD_STORAGE')"));
+ a(!/uploadFile:\(provider,effectRef\)=>[^}]+presentationIds/.test(clientCode));
  }
 });

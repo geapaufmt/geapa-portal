@@ -225,7 +225,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
     uploadFile:(provider,effectRef)=>{
      auth.assert(t);
      if(provider==='GOOGLE_DRIVE_V3')return request('core.act.workspace-upload.v13',{effectRef,contentBase64:arquivo.conteudoBase64});
-     need(provider==='GOOGLE_CLOUD_STORAGE'&&storageFiles.scope('presentationIds',id));
+     need(provider==='GOOGLE_CLOUD_STORAGE');
      return storageFiles.upload(effectRef,bytes);
     }});
    return legacyResult(answer);
