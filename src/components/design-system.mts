@@ -151,20 +151,38 @@ export function openDetailDialog(modal:HTMLElement,onClose:()=>void=()=>{}):void
     if(!panel.contains(document.activeElement)||(e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last)){e.preventDefault();(e.shiftKey?last:first)?.focus();}
   };
   const click=(e:MouseEvent)=>{const target=e.target instanceof Element?e.target:null;if(e.target===modal||target?.closest('[data-vinculo-close],[data-profile-correction-close],[data-admin-modal-close],[data-admin-vinculo-close],[data-member-registration-close],[data-admin-correction-close],[data-admin-member-close],#fechar-atividade-modal,[data-portal-v2-action="fechar-modal"]')){e.preventDefault();e.stopImmediatePropagation();closeDetailDialog(modal);}};
-  const observer=new MutationObserver(records=>{if(modal.hidden){finishDialog(modal);return;}const state=dialogs.get(modal);if(state&&modal.dataset.geapaDirty!=='true'&&records.some(r=>r.type==='childList'))state.baseline=draftSnapshot(modal);});
-  dialogs.set(modal,{origin,onClose,observer,key,click,baseline:draftSnapshot(modal)});observer.observe(modal,{attributes:true,attributeFilter:['hidden'],childList:true,subtree:true});
+  const observer=new MutationObserver(records=>{if(modal.hidden){finishDialog(modal);return;}syncSuspendedButtonMutations(modal,records);const state=dialogs.get(modal);if(state&&modal.dataset.geapaDirty!=='true'&&records.some(r=>r.type==='childList'))state.baseline=draftSnapshot(modal);});
+  dialogs.set(modal,{origin,onClose,observer,key,click,baseline:draftSnapshot(modal)});observer.observe(modal,{attributes:true,attributeFilter:['hidden','disabled'],childList:true,subtree:true});
   document.addEventListener('keydown',key,true);modal.addEventListener('click',click,true);
   modal.hidden=false;document.body.classList.add('modal-open');panel.tabIndex=-1;
   (panel.querySelector<HTMLElement>('.modal-topbar button')??panel).focus();
 }
+let syncingSessionControls=false;
+function syncSuspendedButtonMutations(modal:HTMLElement,records:MutationRecord[]):void {
+ if(syncingSessionControls||modal.dataset.geapaSuspended!=='true')return;
+ for(const record of records){
+  if(record.type!=='attributes'||record.attributeName!=='disabled'||!(record.target instanceof HTMLButtonElement))continue;
+  const b=record.target;
+  if(b.matches('[data-admin-modal-close],[data-keep-draft],[data-discard-draft]')||!b.hasAttribute('data-session-disabled'))continue;
+  b.dataset.sessionDisabled=String(b.disabled);
+  if(!b.disabled){syncingSessionControls=true;try{b.disabled=true;dialogs.get(modal)?.observer.takeRecords();}finally{syncingSessionControls=false;}}
+ }
+}
 /** A suspended proof blocks actions, not the user's own unsaved text. */
-export function suspendProtectedDialogs(suspended:boolean,message='Acesso em revalidação. Seu texto está preservado nesta aba.',contextOnly=false):void {
- for(const modal of dialogs.keys()){
-  if(contextOnly&&modal.matches('[data-minutes-dialog],[data-institutional-dialog],[data-governance-dialog]'))continue;
+export function suspendProtectedDialogs(suspended:boolean,message='Acesso em revalidação. Seu texto está preservado nesta aba.',contextOnly=false,selector?:string):void {
+ for(const [modal,entry] of dialogs.entries()){
+  if(selector&&!modal.matches(selector))continue;
+  if(contextOnly&&modal.matches('[data-minutes-dialog],[data-institutional-dialog],[data-governance-dialog],[data-members-dialog]'))continue;
   if(!modal.hasAttribute('data-geapa-protect-draft')){if(suspended)closeDetailDialog(modal,true);continue;}
+  syncSuspendedButtonMutations(modal,entry.observer.takeRecords());
   if(suspended){modal.dataset.geapaSuspended='true';let notice=modal.querySelector<HTMLElement>('[data-session-notice]');if(!notice){notice=document.createElement('p');notice.dataset.sessionNotice='';notice.setAttribute('role','status');modal.querySelector('.modal-topbar')?.after(notice);}notice.textContent=message;}
   else{delete modal.dataset.geapaSuspended;modal.querySelector('[data-session-notice]')?.remove();}
-  modal.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{if(b.matches('[data-admin-modal-close],[data-keep-draft],[data-discard-draft]'))return;if(suspended){if(!b.hasAttribute('data-session-disabled'))b.dataset.sessionDisabled=String(b.disabled);b.disabled=true;}else if(b.hasAttribute('data-session-disabled')){b.disabled=b.dataset.sessionDisabled==='true';delete b.dataset.sessionDisabled;}});
+  syncingSessionControls=true;
+  try{
+   modal.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{if(b.matches('[data-admin-modal-close],[data-keep-draft],[data-discard-draft]'))return;if(suspended){if(!b.hasAttribute('data-session-disabled'))b.dataset.sessionDisabled=String(b.disabled);b.disabled=true;}else if(b.hasAttribute('data-session-disabled')){b.disabled=modal.getAttribute('aria-busy')==='true'||b.dataset.sessionDisabled==='true';delete b.dataset.sessionDisabled;}});
+   entry.observer.takeRecords();
+  }finally{syncingSessionControls=false;}
+  modal.dispatchEvent(new CustomEvent('portal:dialog-session-state',{bubbles:true,detail:{suspended,message:suspended?message:''}}));
  }
 }
 export function install():void {
@@ -172,6 +190,8 @@ export function install():void {
   document.addEventListener('submit',block,true);document.addEventListener('click',block,true);
   document.addEventListener('portal:act-session-suspended',()=>suspendProtectedDialogs(true));
   document.addEventListener('portal:act-context-ready',()=>suspendProtectedDialogs(false,undefined,true));
+  document.addEventListener('portal:members-session-ready',()=>suspendProtectedDialogs(false,undefined,false,'[data-members-dialog]'));
+  document.addEventListener('portal:members-session-unavailable',()=>suspendProtectedDialogs(true,'Serviço temporariamente indisponível. Seu texto está preservado nesta aba.',false,'[data-members-dialog]'));
   window.addEventListener('beforeunload',e=>{if(document.querySelector('[data-geapa-protect-draft][data-geapa-dirty="true"]')){e.preventDefault();e.returnValue='';}});
   const dirty=(e:Event)=>{if(!(e.target instanceof Element))return;const modal=e.target.closest<HTMLElement>('[data-geapa-protect-draft]');if(!modal)return;const state=dialogs.get(modal);if(state&&draftSnapshot(modal)===state.baseline)modal.removeAttribute('data-geapa-dirty');else modal.setAttribute('data-geapa-dirty','true');};document.addEventListener('input',dirty);document.addEventListener('change',dirty);
   if(!document.querySelector('link[data-geapa-design]')){const css=document.createElement('link');css.rel='stylesheet';css.href='/assets/act-ui/design-system.css';css.dataset.geapaDesign='';document.head.append(css);}
