@@ -16,12 +16,27 @@ export interface NotificationItem {
   metadata?: Record<string, unknown>;
 }
 
+export interface PendingNormNotice {
+  noticeId: string;
+  instrumentId: string;
+  instrumentTitle: string;
+  versionId: string;
+  versionLabel: string;
+  summary: string;
+  approvedOn: string | null;
+  effectiveFrom: string;
+  publishedAt: number;
+  publicUrl: string;
+  disclaimer: string;
+}
+
 export interface NotificationsData {
   personId?: string;
   unreadCount: number;
   schemaVersion: string;
   revision: number;
   items: NotificationItem[];
+  pendingNormNotices?: PendingNormNotice[];
 }
 
 export interface NotificationsBellOptions {
@@ -48,6 +63,24 @@ export function formatNotificationDate(isoString: number | string): string {
   } catch {
     return '';
   }
+}
+
+export function renderNormAwarenessBanner(notice: PendingNormNotice): string {
+  const linkHtml = notice.publicUrl && /^https:\/\//.test(notice.publicUrl)
+    ? `<a class="secondary-button" href="${esc(notice.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar norma atualizada</a>`
+    : '<button type="button" class="secondary-button" data-route-target="normas">Consultar em Documentos e normas</button>';
+  return `<aside id="norm-awareness-banner" class="geapa-board-notice norm-awareness-banner" role="region" aria-label="Comunicação normativa" data-norm-notice-id="${esc(notice.noticeId)}">` +
+    `<div class="norm-awareness-body">` +
+      `<strong>Atualização normativa publicada: ${esc(notice.instrumentTitle)} (${esc(notice.versionLabel)})</strong>` +
+      `<p>${esc(notice.summary)}</p>` +
+      `<small>${esc(notice.disclaimer)}</small>` +
+    `</div>` +
+    `<div class="norm-awareness-actions">` +
+      linkHtml +
+      `<button type="button" data-norm-acknowledge="${esc(notice.noticeId)}">Tomei ciência</button>` +
+      `<button type="button" class="secondary-button" data-norm-dismiss="${esc(notice.noticeId)}">Ver depois</button>` +
+    `</div>` +
+  `</aside>`;
 }
 
 export function renderNotificationItem(item: NotificationItem): string {
@@ -97,12 +130,30 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   }
 
   let items: NotificationItem[] = [];
+  let pendingNotices: PendingNormNotice[] = [];
+  const dismissedNotices = new Set<string>();
   let unreadCount = 0;
   let revision = 0;
   let version = 0;
   let scope = '';
   let writing = false;
   let warning = '';
+
+  const renderNormBanner = () => {
+    const existing = document.getElementById('norm-awareness-banner');
+    const next = pendingNotices.find(n => !dismissedNotices.has(n.noticeId));
+    if (!next || !scope) {
+      existing?.remove();
+      return;
+    }
+    const anchor = document.getElementById('portal-app') || document.querySelector('main') || document.body;
+    const html = renderNormAwarenessBanner(next);
+    if (existing) {
+      existing.outerHTML = html;
+    } else {
+      anchor.insertAdjacentHTML('afterbegin', html);
+    }
+  };
   const feedback = document.createElement('p');
   feedback.setAttribute('role','status');
   feedback.hidden = true;
@@ -175,17 +226,21 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
         data.unreadCount !== data.items.filter(i => !i.read).length) throw Error('Invalid notification response');
     revision = data.revision;
     items = data.items;
+    pendingNotices = Array.isArray(data.pendingNormNotices) ? data.pendingNormNotices : [];
     warning = '';
     loading = false;
     updateBadge(data.unreadCount);
     renderList();
+    renderNormBanner();
   };
   const unavailable = (message: string) => {
     items = [];
+    pendingNotices = [];
     warning = message;
     loading = false;
     updateBadge(0);
     renderList();
+    renderNormBanner();
   };
   const refresh = async () => {
     if (!scope || writing || scope !== currentScope()) return;
@@ -240,10 +295,15 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   const markAllRead = async () => {
     if (unreadCount) await mark({action:'MARK_ALL_READ',expectedRevision:revision});
   };
+  const acknowledgeNorm = async (noticeId: string) => {
+    if (!noticeId || !scope || scope !== currentScope() || writing) return;
+    await mark({action:'ACKNOWLEDGE_NORM',noticeId});
+  };
   const clear = () => {
     ++version;
     scope = '';
     writing = false;
+    dismissedNotices.clear();
     unavailable('');
     close(false);
     host.hidden = true;
@@ -275,6 +335,22 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     const routeBtn = target.closest<HTMLButtonElement>('[data-route-target]');
     if (routeBtn) {
       close();
+      if (routeBtn.dataset.routeTarget) options.nav?.irPara?.(routeBtn.dataset.routeTarget);
+    }
+  });
+
+  document.addEventListener('click', (e) => {
+    const target = e.target as HTMLElement | null;
+    if (!target) return;
+    const ackBtn = target.closest<HTMLButtonElement>('[data-norm-acknowledge]');
+    if (ackBtn && ackBtn.dataset.normAcknowledge) {
+      void acknowledgeNorm(ackBtn.dataset.normAcknowledge);
+      return;
+    }
+    const dismissBtn = target.closest<HTMLButtonElement>('[data-norm-dismiss]');
+    if (dismissBtn && dismissBtn.dataset.normDismiss) {
+      dismissedNotices.add(dismissBtn.dataset.normDismiss);
+      renderNormBanner();
     }
   });
 

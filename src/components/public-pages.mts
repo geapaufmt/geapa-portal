@@ -45,6 +45,18 @@ export interface TimelineItem {
   sourceHash: string;
 }
 
+export interface PublicDocumentVersion {
+  versionId: string;
+  versionLabel: string;
+  editorialRevision: number;
+  approvedOn: string;
+  effectiveFrom: string;
+  publishedAt: number;
+  summary: string;
+  publicUrl: string;
+  status: 'VIGENCIA_FUTURA' | 'HISTORICA';
+}
+
 export interface PublicDocumentItem {
   id: string;
   schemaVersion: string;
@@ -57,6 +69,13 @@ export interface PublicDocumentItem {
   year: number;
   publicUrl: string;
   order: number;
+  versionLabel?: string;
+  editorialRevision?: number;
+  approvedOn?: string;
+  effectiveFrom?: string;
+  publishedAt?: number;
+  upcomingVersion?: PublicDocumentVersion | null;
+  historicalVersions?: PublicDocumentVersion[];
 }
 
 function sanitizeText(v: unknown, max = 8000): string {
@@ -181,11 +200,32 @@ export function parseTimelineItem(raw: unknown): TimelineItem | null {
   });
 }
 
+function parsePublicDocumentVersion(raw: unknown): PublicDocumentVersion | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const versionId = sanitizeText(record['versionId'], 80);
+  const candidateUrl = sanitizeUrl(record['publicUrl'], false);
+  const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
+  if (!versionId || !publicUrl) return null;
+  return Object.freeze({
+    versionId,
+    versionLabel: sanitizeText(record['versionLabel'], 40),
+    editorialRevision: Number.isInteger(Number(record['editorialRevision'])) && Number(record['editorialRevision']) > 0 ? Number(record['editorialRevision']) : 1,
+    approvedOn: sanitizeCivilDate(record['approvedOn']),
+    effectiveFrom: sanitizeCivilDate(record['effectiveFrom']),
+    publishedAt: Number.isSafeInteger(Number(record['publishedAt'])) ? Number(record['publishedAt']) : 0,
+    summary: sanitizeText(record['summary'], 2000),
+    publicUrl,
+    status: record['status'] === 'VIGENCIA_FUTURA' ? 'VIGENCIA_FUTURA' : 'HISTORICA'
+  });
+}
+
 export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('PUBLIC_DOCUMENT_INVALID');
   const record = raw as Record<string, unknown>;
   if (record['schemaVersion'] !== PUBLIC_DOCUMENT_SCHEMA_VERSION) throw Error('SCHEMA_VERSION_MISMATCH');
-  if (record['published'] !== true || record['sanitized'] !== true || record['status'] !== 'VIGENTE') return null;
+  const rawStatus = String(record['status'] || '');
+  if (record['published'] !== true || record['sanitized'] !== true || !['VIGENTE', 'VIGENCIA_FUTURA'].includes(rawStatus)) return null;
   const id = sanitizeText(record['id'], 100);
   const candidateUrl = sanitizeUrl(record['publicUrl'], false);
   const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
@@ -194,6 +234,10 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
   if (!Number.isInteger(year) || year < 1900 || year > 2200) return null;
   const order = Number(record['order']);
   if (!Number.isFinite(order)) return null;
+  const upcomingVersion = record['upcomingVersion'] ? parsePublicDocumentVersion(record['upcomingVersion']) : null;
+  const historicalVersions = Array.isArray(record['historicalVersions'])
+    ? record['historicalVersions'].slice(0, 30).map(parsePublicDocumentVersion).filter((v): v is PublicDocumentVersion => v !== null)
+    : [];
 
   return Object.freeze({
     id,
@@ -203,10 +247,17 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
     type: sanitizeText(record['type'], 100),
     title: sanitizeText(record['title'], 240),
     summary: sanitizeText(record['summary'], 2000),
-    status: 'VIGENTE',
+    status: rawStatus,
     year,
     publicUrl,
-    order
+    order,
+    versionLabel: sanitizeText(record['versionLabel'] || '', 40),
+    editorialRevision: Number.isInteger(Number(record['editorialRevision'])) && Number(record['editorialRevision']) > 0 ? Number(record['editorialRevision']) : 1,
+    approvedOn: sanitizeCivilDate(record['approvedOn']),
+    effectiveFrom: sanitizeCivilDate(record['effectiveFrom']),
+    publishedAt: Number.isSafeInteger(Number(record['publishedAt'])) ? Number(record['publishedAt']) : 0,
+    upcomingVersion,
+    historicalVersions
   });
 }
 
@@ -256,14 +307,32 @@ export function renderTimelineHtml(items: TimelineItem[]): string {
   return `<div class="geapa-timeline-grid">${cards}</div>`;
 }
 
+function formatBrDate(iso?: string): string {
+  if (!iso) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+
 export function renderPublicDocumentsHtml(items: PublicDocumentItem[]): string {
   if (!items.length) {
     return '<p role="status" class="geapa-public-empty">Nenhum documento normativo público vigente está disponível no momento.</p>';
   }
 
-  const cards = items.map(item =>
-    `<article class="geapa-record geapa-document-card" data-document-id="${esc(item.id)}"><div class="geapa-timeline-badge">${badge(item.status, true)}<small>${esc(item.type)} · ${esc(item.year)}</small></div><h3>${esc(item.title)}</h3>${item.summary ? `<p class="geapa-record-text">${esc(item.summary)}</p>` : ''}<div class="geapa-record-actions"><a class="secondary-button" href="${esc(item.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir documento público</a></div></article>`
-  ).join('');
+  const cards = items.map(item => {
+    const statusLabel = item.status === 'VIGENCIA_FUTURA' ? 'Publicada · Vigência futura' : 'Vigente';
+    const metaParts = [
+      item.versionLabel ? `Versão ${item.versionLabel}${item.editorialRevision && item.editorialRevision > 1 ? ` (rev. ${item.editorialRevision})` : ''}` : '',
+      item.approvedOn ? `Aprovação: ${formatBrDate(item.approvedOn)}` : '',
+      item.effectiveFrom ? `Vigência: ${formatBrDate(item.effectiveFrom)}` : ''
+    ].filter(Boolean);
+    const upcomingHtml = item.upcomingVersion
+      ? `<div class="geapa-board-notice" data-document-upcoming><strong>Nova versão publicada com vigência futura (${esc(item.upcomingVersion.versionLabel)}):</strong> início da vigência em ${esc(formatBrDate(item.upcomingVersion.effectiveFrom))}. ${item.upcomingVersion.summary ? esc(item.upcomingVersion.summary) + ' ' : ''}<a href="${esc(item.upcomingVersion.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar versão futura</a></div>`
+      : '';
+    const historyHtml = item.historicalVersions && item.historicalVersions.length
+      ? `<details class="geapa-document-history" data-document-history><summary>Versões históricas anteriores (${item.historicalVersions.length})</summary><ul>${item.historicalVersions.map(h => `<li><strong>${esc(h.versionLabel || h.versionId)}</strong> · Histórica${h.effectiveFrom ? ` · Vigência: ${esc(formatBrDate(h.effectiveFrom))}` : ''}${h.summary ? ` — ${esc(h.summary)}` : ''} · <a href="${esc(h.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir versão histórica</a></li>`).join('')}</ul></details>`
+      : '';
+    return `<article class="geapa-record geapa-document-card" data-document-id="${esc(item.id)}" data-document-status="${esc(item.status)}"><div class="geapa-timeline-badge">${badge(statusLabel, item.status === 'VIGENCIA_FUTURA')}<small>${esc(item.type)} · ${esc(item.year)}</small></div><h3>${esc(item.title)}</h3>${metaParts.length ? `<p class="geapa-eyebrow">${esc(metaParts.join(' · '))}</p>` : ''}${item.summary ? `<p class="geapa-record-text">${esc(item.summary)}</p>` : ''}<div class="geapa-record-actions"><a class="secondary-button" href="${esc(item.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir documento público</a></div>${upcomingHtml}${historyHtml}</article>`;
+  }).join('');
 
   return `<div class="geapa-record-grid">${cards}</div>`;
 }

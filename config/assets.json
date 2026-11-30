@@ -1193,6 +1193,14 @@
       "generated": "build/typescript/institutional-norms.mjs"
     },
     {
+      "url": "/assets/act-ui/institutional-norm-updates.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/institutional-norm-updates.mjs"
+    },
+    {
       "url": "/assets/act-ui/institutional-parameters.mjs",
       "environments": [
         "dev",
