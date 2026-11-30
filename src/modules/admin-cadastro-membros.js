@@ -1,12 +1,63 @@
 /** Pré-cadastro administrativo: rascunho sem vínculo ou aprovação prévia. */
 (function configurarCadastroMembros(global) {
   'use strict';
-  var api = global.PortalGeapaApi; var ui = global.PortalGeapaUi; var busy = false; var invitations = []; var invitationCursor = null; var mode = "registration"; var viewEpoch = 0; var refreshInvitationsWhenReady = false;
+  var api = global.PortalGeapaApi; var ui = global.PortalGeapaUi; var busy = false; var invitations = []; var invitationCursor = null; var mode = "registration"; var viewEpoch = 0; var refreshInvitationsWhenReady = false; var sessionSuspended = false; var membersUnavailable = false; var pendingReconciliation = false;
 
 
   function enabled() {
     return !!(global.PortalGeapaConfig && global.PortalGeapaConfig.ENABLE_MEMBER_REGISTRATION === true &&
       global.PortalGeapaAuth && global.PortalGeapaAuth.hasPermissao('membros:cadastrar_novos_membros'));
+  }
+
+  function registrationAvailability() {
+    if (busy) return { canSubmit: false, reason: 'BUSY', message: 'Operação em processamento. Aguarde a confirmação do pré-cadastro.' };
+    var node = modal();
+    var suspendedNow = sessionSuspended || !!(node && node.dataset && node.dataset.geapaSuspended === 'true');
+    if (membersUnavailable) return { canSubmit: false, reason: 'UNAVAILABLE', message: 'Serviço temporariamente indisponível. Seus dados foram preservados nesta aba. Tente novamente em instantes.' };
+    if (suspendedNow) return { canSubmit: false, reason: 'REVALIDATING', message: 'Acesso em revalidação. Seus dados foram preservados nesta aba; aguarde a confirmação da sessão.' };
+    if (!enabled()) {
+      var devCtx = global.PortalDevContext;
+      if (devCtx && devCtx.act && devCtx.act.available === true && devCtx.members == null) {
+        return { canSubmit: false, reason: 'REVALIDATING', message: 'Acesso em revalidação. Aguardando confirmação das permissões de membros; seus dados estão preservados.' };
+      }
+      return { canSubmit: false, reason: 'UNAUTHORIZED', message: 'Sua autorização não permite pré-cadastrar membros. Nenhuma nova operação foi confirmada.' };
+    }
+    if (pendingReconciliation) {
+      return { canSubmit: true, reason: 'PENDING_RECONCILIATION', message: 'Operação anterior pendente de confirmação. Seus dados foram preservados. Tente salvar novamente para recuperar o mesmo envio, sem criar outro cadastro.' };
+    }
+    return { canSubmit: true, reason: 'READY', message: '' };
+  }
+
+  function setFeedback(form, message, tone, kind) {
+    var feedback = form && form.querySelector('[data-member-registration-feedback]');
+    if (!feedback) return;
+    feedback.textContent = message || '';
+    feedback.className = 'member-registration-feedback' + (tone === 'error' ? ' is-error' : tone === 'status' ? ' is-status' : '');
+    if (kind) feedback.dataset.feedbackKind = kind; else delete feedback.dataset.feedbackKind;
+  }
+
+  function syncRegistrationState() {
+    var node = modal();
+    if (!node || node.hidden || mode !== 'registration') return;
+    var form = node.querySelector('[data-member-registration-form]');
+    if (!form) return;
+    var state = registrationAvailability();
+    var button = form.querySelector('[data-member-registration-submit]');
+    if (button) {
+      button.disabled = !state.canSubmit;
+      button.textContent = busy ? 'Cadastrando...' : 'Salvar pré-cadastro';
+    }
+    var feedback = form.querySelector('[data-member-registration-feedback]');
+    if (!feedback) return;
+    if (state.reason === 'REVALIDATING') {
+      setFeedback(form, state.message, 'status', 'session');
+    } else if (state.reason === 'UNAVAILABLE' || state.reason === 'UNAUTHORIZED') {
+      setFeedback(form, state.message, 'error', 'session');
+    } else if (state.reason === 'PENDING_RECONCILIATION') {
+      if (feedback.dataset.feedbackKind !== 'reconciliation') setFeedback(form, state.message, 'error', 'reconciliation');
+    } else if (state.reason === 'READY' && (feedback.dataset.feedbackKind === 'session' || feedback.dataset.feedbackKind === 'busy')) {
+      setFeedback(form, '', '', '');
+    }
   }
 
   function canSeeInvitations(){return enabled()||global.PortalGeapaConfig?.ENABLE_MEMBER_REGISTRATION===true&&global.PortalGeapaAuth?.hasPermissao('membros:supervisionar_ingressos');}
@@ -21,19 +72,22 @@
     if (modal()) return modal();
     var node = document.createElement('div'); node.id = 'member-registration-modal'; node.className = 'modal-backdrop member-registration-modal'; node.hidden = true;
     node.innerHTML = '<section class="modal-panel member-registration-card" role="dialog" aria-modal="true" aria-labelledby="member-registration-title"><header class="modal-topbar"><div><p class="eyebrow">Cadastro inicial</p><h2 id="member-registration-title">Pré-cadastrar membro</h2></div><button type="button" class="icon-button" data-member-registration-close aria-label="Fechar">&times;</button></header><div data-member-registration-content></div></section>';
-    node.setAttribute('data-geapa-protect-draft','');document.body.appendChild(node); return node;
+    node.setAttribute('data-geapa-protect-draft','');node.setAttribute('data-members-dialog','');document.body.appendChild(node); return node;
   }
 
   function open() {
-    if (busy) return;
-    if (!enabled()) return toast('error', 'O cadastro de membros nao esta disponivel para esta sessao.');
-    mode='registration';var epoch=++viewEpoch;var node = ensureModal();node.querySelector('#member-registration-title').textContent='Pré-cadastrar membro'; show(node);
+    if (busy) return toast('error', 'Operação em processamento. Aguarde a conclusão antes de abrir outro pré-cadastro.');
+    if (!enabled()) {
+      var availability = registrationAvailability();
+      return toast('error', availability.message || 'O cadastro de membros não está disponível para esta sessão.');
+    }
+    mode='registration';pendingReconciliation=false;var epoch=++viewEpoch;var node = ensureModal();node.querySelector('#member-registration-title').textContent='Pré-cadastrar membro'; show(node);
     renderForm();
   }
 
   // Invitation commands must retain their view epoch while the session proof renews.
   // The shared dialog controller suspends actions; hard revocation still closes it.
-  function show(node){node.setAttribute('data-geapa-protect-draft','');node.removeAttribute('data-geapa-dirty');global.PortalDesign.openDetailDialog(node,function(){viewEpoch++;invitations=[];invitationCursor=null;node.querySelector('[data-member-registration-content]').replaceChildren();});}
+  function show(node){node.setAttribute('data-geapa-protect-draft','');node.setAttribute('data-members-dialog','');node.removeAttribute('data-geapa-dirty');global.PortalDesign.openDetailDialog(node,function(){viewEpoch++;pendingReconciliation=false;invitations=[];invitationCursor=null;node.querySelector('[data-member-registration-content]').replaceChildren();});}
   function close() { if (busy) return; global.PortalDesign.closeDetailDialog(modal()); }
   function openInvitations(more) {
     if (!canSeeInvitations() || busy) return;
@@ -126,6 +180,11 @@
       '</form>'
     ].join('');
     var form = content().querySelector('form');
+    form.addEventListener('input', function() {
+      var feedback = form.querySelector('[data-member-registration-feedback]');
+      if (feedback && feedback.dataset.feedbackKind === 'validation') setFeedback(form, '', '', '');
+    });
+    syncRegistrationState();
     form.elements.nomeCompleto.focus();
   }
 
@@ -143,30 +202,50 @@
     var code=error?.errorCode||error?.code;
     if(['ADMISSION_APPROVAL_REQUIRED','HUMAN_DECISION_REQUIRED','ADMISSION_APPROVAL_INACTIVE','ADMISSION_APPROVAL_AMBIGUOUS','ADMISSION_CATEGORY_INVALID'].includes(code))return 'Não foi possível confirmar este pré-cadastro. Seus dados foram preservados; atualize o acesso e tente novamente.';
     if(code==='REGISTRATION_IDENTITY_CONFLICT')return 'O e-mail e o RGA apresentam uma divergência de identidade cadastral. Confira os dados; nenhum novo cadastro será criado enquanto a divergência persistir.';
-    if(['RECONCILIATION_REQUIRED','COMMAND_RECONCILIATION_REQUIRED','REQUEST_TIMEOUT','COMMAND_PENDING'].includes(code))return 'Não foi possível confirmar o pré-cadastro. Seus dados foram preservados. Tente salvar novamente para recuperar o mesmo envio, sem criar outro cadastro.';
+    if(['RECONCILIATION_REQUIRED','COMMAND_RECONCILIATION_REQUIRED','REQUEST_TIMEOUT','COMMAND_PENDING'].includes(code))return 'Operação anterior pendente de confirmação. Seus dados foram preservados. Tente salvar novamente para recuperar o mesmo envio, sem criar outro cadastro.';
+    if(['SERVICE_UNAVAILABLE','OFFLINE_NOT_ALLOWED','APP_CHECK_UNAVAILABLE'].includes(code))return 'Serviço temporariamente indisponível. Seus dados foram preservados. Tente novamente em instantes.';
+    if(['AUTH_REFRESH_REQUIRED','AUTH_BINDING_INVALID','STALE_AUTHORIZATION'].includes(code))return 'Acesso em revalidação. Seus dados foram preservados; aguarde a confirmação da sessão e tente novamente.';
     if(code==='OPERATION_CONFLICT')return 'Há um cadastro ou envio anterior que precisa ser conferido. Consulte os convites de ingresso antes de tentar cadastrar novamente.';
     if(['AUTHORIZATION_DENIED','ACCESS_REVOKED','M13_AUTHZ_DENIED','FORBIDDEN'].includes(code))return 'Sua autorização não permite este pré-cadastro. Nenhuma nova operação foi confirmada.';
     return error?.message||'Não foi possível confirmar o pré-cadastro. Seus dados foram preservados.';
   }
   function submit(form) {
-    if (busy || !enabled()) return; if (!form.reportValidity()) return;
+    var state = registrationAvailability();
+    if (!state.canSubmit) {
+      setFeedback(form, state.message, state.reason === 'BUSY' || state.reason === 'REVALIDATING' ? 'status' : 'error', state.reason === 'BUSY' ? 'busy' : 'session');
+      syncRegistrationState();
+      return;
+    }
+    if (!form.reportValidity()) {
+      setFeedback(form, 'Confira os campos obrigatórios: informe nome completo, e-mail principal válido, telefone e RGA.', 'error', 'validation');
+      return;
+    }
 
-    var epoch=viewEpoch;busy = true;modal().setAttribute('aria-busy','true'); var button = form.querySelector('[data-member-registration-submit]'); button.disabled = true; button.textContent = 'Cadastrando...';
+    var epoch=viewEpoch;busy = true;modal().setAttribute('aria-busy','true');
+    setFeedback(form, 'Operação em processamento. Aguarde a confirmação do pré-cadastro.', 'status', 'busy');
+    syncRegistrationState();
     api.apiPost('/admin/ingressos-membros/cadastrar', { payload: JSON.stringify(payload(form)) }).then(function(response) {
-      if(epoch!==viewEpoch||!enabled())return;if (!response || response.ok !== true) throw response || new Error('Nao foi possivel cadastrar.');
+      if(epoch!==viewEpoch)return;if (!response || response.ok !== true) throw response || new Error('Nao foi possivel cadastrar.');
+      pendingReconciliation = false;
       modal().removeAttribute('data-geapa-dirty');content().innerHTML = '<div class="member-registration-success"><strong>Pré-cadastro registrado</strong><p>' + esc(response.message || 'O vínculo será ativado somente após o aceite e a conclusão cadastral.') + '</p><dl><dt>Protocolo do ingresso</dt><dd>' + esc(response.data && response.data.idIngresso || '') + '</dd><dt>Status</dt><dd>Aguardando convite e conclusão</dd></dl><p>O cadastro ainda não gera presenças, faltas ou obrigações.</p><button type="button" class="primary-button" data-member-registration-close>Concluir</button></div>';
       toast('success', 'Pré-cadastro salvo. Vínculo ainda não ativado.');
       document.dispatchEvent(new CustomEvent('portal:memberregistered'));
     }).catch(function(error) {
-      if(epoch!==viewEpoch||!enabled())return;var feedback = form.querySelector('[data-member-registration-feedback]'); feedback.textContent = registrationError(error); feedback.className = 'member-registration-feedback is-error';
-    }).then(function() { if(epoch===viewEpoch){busy=false;modal()?.removeAttribute('aria-busy');} if (button && button.isConnected) { button.disabled = !enabled(); button.textContent = 'Salvar pré-cadastro'; } });
+      if(epoch!==viewEpoch)return;
+      var code = error && (error.errorCode || error.code);
+      if (['RECONCILIATION_REQUIRED','COMMAND_RECONCILIATION_REQUIRED','REQUEST_TIMEOUT','COMMAND_PENDING'].includes(code)) pendingReconciliation = true;
+      setFeedback(form, registrationError(error), 'error', pendingReconciliation ? 'reconciliation' : 'error');
+    }).then(function() { if(epoch===viewEpoch){busy=false;modal()?.removeAttribute('aria-busy');syncRegistrationState();} });
   }
 
   function toast(type, message) { if (ui && ui.mostrarToast) ui.mostrarToast({ type: type, title: 'Cadastro de membro', message: message, persistent: type === 'error' }); }
   document.addEventListener('click', function(event) { var target = event.target.closest('[data-member-registration-open],[data-member-registration-close],[data-member-registration-retry],[data-member-invitations-open],[data-member-invitations-more],[data-invitation-action]'); if (!target) return; if(target.hasAttribute('data-invitation-action'))invitationAction(target);else if(target.hasAttribute('data-member-invitations-open'))openInvitations(false);else if(target.hasAttribute('data-member-invitations-more'))openInvitations(true);else if (target.hasAttribute('data-member-registration-open')) { ensureModal().querySelector('#member-registration-title').textContent='Pré-cadastrar membro';open(); } else if (target.hasAttribute('data-member-registration-retry')) {if(mode==='invitations')openInvitations(false);else open();} else close(); });
   document.addEventListener('submit', function(event) { var form = event.target.closest('[data-member-registration-form]'); if (!form) return; event.preventDefault(); submit(form); });
-  document.addEventListener('portal:members-session-ready',function(){if(refreshInvitationsWhenReady&&canSeeInvitations()&&!busy){refreshInvitationsWhenReady=false;var node=modal();if(node&&!node.hidden&&mode==='invitations')openInvitations(false);}});
-  document.addEventListener('portal:act-session-cleared',function(){viewEpoch++;busy=false;refreshInvitationsWhenReady=false;invitations=[];invitationCursor=null;var node=modal();if(node){global.PortalDesign.closeDetailDialog(node,true);node.removeAttribute('aria-busy');node.querySelector('[data-member-registration-content]').replaceChildren();}document.body.classList.remove('modal-open');});
+  document.addEventListener('portal:act-session-suspended',function(){sessionSuspended=true;syncRegistrationState();});
+  document.addEventListener('portal:members-session-unavailable',function(){membersUnavailable=true;syncRegistrationState();});
+  document.addEventListener('portal:members-session-ready',function(){sessionSuspended=false;membersUnavailable=false;syncRegistrationState();if(refreshInvitationsWhenReady&&canSeeInvitations()&&!busy){refreshInvitationsWhenReady=false;var node=modal();if(node&&!node.hidden&&mode==='invitations')openInvitations(false);}});
+  document.addEventListener('portal:dialog-session-state',function(event){if(event.target===modal())syncRegistrationState();});
+  document.addEventListener('portal:act-session-cleared',function(){viewEpoch++;busy=false;sessionSuspended=false;membersUnavailable=false;pendingReconciliation=false;refreshInvitationsWhenReady=false;invitations=[];invitationCursor=null;var node=modal();if(node){global.PortalDesign.closeDetailDialog(node,true);node.removeAttribute('aria-busy');node.querySelector('[data-member-registration-content]').replaceChildren();}document.body.classList.remove('modal-open');});
   document.addEventListener('portal:navigationchange',function(){if(modal()&&!modal().hidden)global.PortalDesign.closeDetailDialog(modal(),true);});
   global.PortalGeapaMemberRegistration = Object.freeze({ renderAction: renderAction, open: open });
 })(window);
