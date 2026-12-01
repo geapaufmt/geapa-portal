@@ -184,3 +184,22 @@ test('Member awareness banner renders all 5 mandatory fields (denomination, summ
  a.deepEqual(posts,[{action:'ACKNOWLEDGE_NORM',noticeId:'NNOT_1'}]);
  a.equal(document.getElementById('norm-awareness-banner'),null);
 });
+
+test('Revoke modal and complementary instrument replacement selector render accurately',async()=>{
+ const mod=await loadUpdates();
+ const compA={...sampleManagement.instruments[0],id:'NC_A',kind:'NORMA_COMPLEMENTAR',code:'NC-01',title:'Norma Complementar A',activeUpdateId:null};
+ const compB={...sampleManagement.instruments[0],id:'NC_B',kind:'NORMA_COMPLEMENTAR',code:'NC-02',title:'Norma Complementar B',activeUpdateId:null};
+ const mgmt={...sampleManagement,instruments:[sampleManagement.instruments[0],compA,compB]};
+ const revHtml=mod.renderRevokeModal(mgmt,compA);
+ a(revHtml.includes('data-norm-revoke-form'));
+ a(revHtml.includes('EXISTING_GOVERNANCE_RECORD'));
+ a(revHtml.includes('UPLOADED_ATTACHMENT'));
+ a(revHtml.includes('Submeter revogação à conferência'));
+ a(revHtml.includes('Comunicação obrigatória aos membros'));
+ const updCompHtml=mod.renderUpdateModal(mgmt,compA);
+ a(updCompHtml.includes('name="replacementTargetId"'));
+ a(updCompHtml.includes('value="NC_B"'));
+ a(!updCompHtml.includes('value="REGIMENTO_GEAPA"'));
+ const updRegHtml=mod.renderUpdateModal(mgmt,{...sampleManagement.instruments[0],activeUpdateId:null});
+ a(!updRegHtml.includes('name="replacementTargetId"'));
+});

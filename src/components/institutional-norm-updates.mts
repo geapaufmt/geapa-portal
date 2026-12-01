@@ -426,6 +426,9 @@ export function renderUpdateModal(m: NormManagementView, inst: NormInstrumentVie
   value: `${rec.governanceRecordId}|${rec.governanceRecordRevision}|${f.fileId}`,
   label: `${rec.title}${rec.meetingDate ? ` (${fmtDate(rec.meetingDate)})` : ''} — ${f.name}`
  })));
+ const replaceableTargets = inst.kind !== 'REGIMENTO'
+  ? m.instruments.filter(i => i.id !== inst.id && i.lifecycleState === 'ACTIVE' && !i.activeUpdateId && i.kind !== 'REGIMENTO')
+  : [];
 
  return `<section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="norm-update-title">
   <header class="modal-topbar">
@@ -490,6 +493,7 @@ export function renderUpdateModal(m: NormManagementView, inst: NormInstrumentVie
      </label>
     </div>
     ${minuteOpts.length ? `<div data-norm-minutes-existing hidden><label>Ata já registrada<select name="existingMinute">${minuteOpts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select></label></div>` : ''}
+    ${replaceableTargets.length ? `<label>Substituir instrumento complementar anterior (opcional)<select name="replacementTargetId"><option value="">Não substituir outro instrumento (atualização normativa do próprio instrumento)</option>${replaceableTargets.map(t => `<option value="${esc(t.id)}">${esc(t.title)} (${esc(t.code)})</option>`).join('')}</select></label>` : ''}
     <p class="geapa-detail-note" data-norm-mandatory-notice><strong>Comunicação obrigatória aos membros:</strong> toda atualização normativa material gera comunicação institucional após publicação (com resumo, data de vigência, acesso ao documento e opção não bloqueante “Tomei ciência”), definida automaticamente pelo Core.</p>
    </fieldset>
    <label>Link público oficial opcional (HTTPS — informe somente a URL correspondente a este novo PDF; não reutilize URL de arquivo anterior)
@@ -525,6 +529,46 @@ export function renderRegisterModal(m: NormManagementView): string {
    <p class="geapa-detail-note" data-norm-mandatory-notice><strong>Comunicação obrigatória aos membros:</strong> o registro inicial de norma material gera automaticamente comunicação institucional aos membros após publicação, com opção não bloqueante “Tomei ciência”.</p>
    <div data-norm-form-feedback role="status" aria-live="polite"></div>
    <button type="submit">Submeter à conferência</button>
+  </form>
+ </section>`;
+}
+
+export function renderRevokeModal(m: NormManagementView, inst: NormInstrumentView): string {
+ const base = inst.versions.find(v => v.id === inst.latestPublishedVersionId) || inst.versions[0] || null;
+ const minuteOpts = m.availableMinutes.flatMap(rec => rec.files.map(f => ({
+  value: `${rec.governanceRecordId}|${rec.governanceRecordRevision}|${f.fileId}`,
+  label: `${rec.title}${rec.meetingDate ? ` (${fmtDate(rec.meetingDate)})` : ''} — ${f.name}`
+ })));
+
+ return `<section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="norm-revoke-title">
+  <header class="modal-topbar">
+   <h2 id="norm-revoke-title">Revogar instrumento — ${esc(inst.title)}</h2>
+   <button type="button" data-admin-modal-close aria-label="Fechar formulário">×</button>
+  </header>
+  <p class="geapa-board-notice">A revogação integral preserva todo o histórico e os arquivos anteriores, passando pela conferência administrativa de ${m.conferenceBusinessDays} dias úteis (${esc(m.timezone)}).</p>
+  ${detailFacts([
+   ['Instrumento normativo', `${inst.title} (${inst.code})`],
+   ['Versão de referência', base ? `${base.officialDenomination || base.version}` : '—'],
+   ['Fundamento documental', minutesBasisText(inst.kind)]
+  ])}
+  <form data-norm-revoke-form data-instrument-id="${esc(inst.id)}" data-instrument-rev="${inst.revision}">
+   <label>Data de aprovação institucional<input type="date" name="approvedOn" required></label>
+   <label>Data de início da vigência da revogação<input type="date" name="effectiveFrom" required></label>
+   <label>Resumo e fundamento da revogação<textarea name="summary" minlength="10" maxlength="2000" required placeholder="Informe o motivo e o alcance da revogação integral."></textarea></label>
+   <label>Origem da ata comprobatória
+    <select name="minutesMode" data-norm-minutes-mode>
+     <option value="UPLOADED_ATTACHMENT">Anexar arquivo PDF da ata agora</option>
+     ${minuteOpts.length ? '<option value="EXISTING_GOVERNANCE_RECORD">Selecionar ata já registrada no sistema</option>' : ''}
+    </select>
+   </label>
+   <div data-norm-minutes-upload>
+    <label>Arquivo PDF da ata comprobatória (máx. 3 MiB)<input type="file" name="minutesPdf" accept="application/pdf" data-norm-pdf-input="minutes"><small data-norm-pdf-hash="minutes"></small></label>
+    <label>Nível de acesso da ata<select name="minutesAccess"><option value="BOARD_RESTRICTED">Restrito à Diretoria (padrão — sem divulgação pública)</option><option value="MEMBERS_RESTRICTED">Restrito aos membros autenticados</option></select></label>
+   </div>
+   ${minuteOpts.length ? `<div data-norm-minutes-existing hidden><label>Ata já registrada<select name="existingMinute">${minuteOpts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select></label></div>` : ''}
+   <p class="geapa-detail-note" data-norm-mandatory-notice><strong>Comunicação obrigatória aos membros:</strong> toda revogação material gera comunicação institucional após publicação, com opção não bloqueante “Tomei ciência”.</p>
+   <div data-norm-form-feedback role="status" aria-live="polite"></div>
+   <button type="submit">Submeter revogação à conferência</button>
   </form>
  </section>`;
 }
@@ -731,13 +775,14 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
        minutesEvidence = {mode: 'UPLOADED_ATTACHMENT', file: uploadedFiles.minutes, accessLevel: val('minutesAccess') || 'BOARD_RESTRICTED'};
       }
      }
+     const replacementTargetId = nature === 'NORMATIVE' ? val('replacementTargetId') : '';
      void runCommand('preview', {
       action: 'NORM_UPDATE_SUBMIT',
       boardId: m.boardId,
       instrumentId: e.target.dataset.instrumentId,
       expectedInstrumentRevision: Number(e.target.dataset.instrumentRev),
       nature,
-      operationKind: nature === 'EDITORIAL' ? 'EDITORIAL_UPDATE' : 'NORMATIVE_UPDATE',
+      operationKind: nature === 'EDITORIAL' ? 'EDITORIAL_UPDATE' : replacementTargetId ? 'REPLACEMENT' : 'NORMATIVE_UPDATE',
       baseVersionId: e.target.dataset.baseVersion,
       targetVersionLabel: nature === 'EDITORIAL' ? '' : val('targetVersionLabel'),
       ...(nature === 'NORMATIVE' && val('officialDenomination') ? {officialDenomination: val('officialDenomination')} : {}),
@@ -747,7 +792,30 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
       officialPdf: uploadedFiles.official,
       minutesEvidence,
       publicUrl: val('publicUrl'),
-      requiresMemberAcknowledgment: nature === 'NORMATIVE'
+      requiresMemberAcknowledgment: nature === 'NORMATIVE',
+      ...(replacementTargetId ? {replacementTargetId} : {})
+     }, modal);
+    } else if (e.target.matches('[data-norm-revoke-form]')) {
+     const mode = val('minutesMode');
+     let minutesEvidence: unknown;
+     if (mode === 'EXISTING_GOVERNANCE_RECORD') {
+      const [governanceRecordId, revStr, fileId] = val('existingMinute').split('|');
+      if (!governanceRecordId || !fileId) throw Error('Selecione uma ata registrada.');
+      minutesEvidence = {mode: 'EXISTING_GOVERNANCE_RECORD', governanceRecordId, governanceRecordRevision: Number(revStr), fileId};
+     } else {
+      if (!uploadedFiles.minutes) throw Error('Anexe o arquivo PDF da ata comprobatória da revogação.');
+      minutesEvidence = {mode: 'UPLOADED_ATTACHMENT', file: uploadedFiles.minutes, accessLevel: val('minutesAccess') || 'BOARD_RESTRICTED'};
+     }
+     void runCommand('preview', {
+      action: 'NORM_INSTRUMENT_REVOKE',
+      boardId: m.boardId,
+      instrumentId: e.target.dataset.instrumentId,
+      expectedInstrumentRevision: Number(e.target.dataset.instrumentRev),
+      summary: val('summary'),
+      approvedOn: val('approvedOn'),
+      effectiveFrom: val('effectiveFrom'),
+      minutesEvidence,
+      requiresMemberAcknowledgment: true
      }, modal);
     } else if (e.target.matches('[data-norm-register-form]')) {
      if (!uploadedFiles.official || !uploadedFiles.minutes) throw Error('Anexe o PDF da norma e o PDF da ata comprobatória.');
@@ -855,6 +923,9 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
   } else if (kind === 'update') {
    const inst = m.instruments.find(i => i.id === act.dataset.normInstrument);
    if (inst) openModal(renderUpdateModal(m, inst));
+  } else if (kind === 'revoke') {
+   const inst = m.instruments.find(i => i.id === act.dataset.normInstrument);
+   if (inst && inst.kind !== 'REGIMENTO') openModal(renderRevokeModal(m, inst));
   } else if (kind === 'contest') {
    const upd = m.instruments.flatMap(i => i.updates).find(u => u.id === act.dataset.normUpdate);
    if (upd) openModal(renderContestModal(upd));
