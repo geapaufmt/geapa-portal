@@ -172,7 +172,7 @@ function syncSuspendedButtonMutations(modal:HTMLElement,records:MutationRecord[]
 export function suspendProtectedDialogs(suspended:boolean,message='Acesso em revalidação. Seu texto está preservado nesta aba.',contextOnly=false,selector?:string):void {
  for(const [modal,entry] of dialogs.entries()){
   if(selector&&!modal.matches(selector))continue;
-  if(contextOnly&&modal.matches('[data-minutes-dialog],[data-institutional-dialog],[data-governance-dialog],[data-members-dialog]'))continue;
+  if(contextOnly&&modal.matches('[data-minutes-dialog],[data-institutional-dialog],[data-governance-dialog],[data-norm-dialog],[data-members-dialog]'))continue;
   if(!modal.hasAttribute('data-geapa-protect-draft')){if(suspended)closeDetailDialog(modal,true);continue;}
   syncSuspendedButtonMutations(modal,entry.observer.takeRecords());
   if(suspended){modal.dataset.geapaSuspended='true';let notice=modal.querySelector<HTMLElement>('[data-session-notice]');if(!notice){notice=document.createElement('p');notice.dataset.sessionNotice='';notice.setAttribute('role','status');modal.querySelector('.modal-topbar')?.after(notice);}notice.textContent=message;}
