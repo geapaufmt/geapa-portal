@@ -42,3 +42,18 @@ test('late listing recovery cannot reveal a disposed identity',async()=>{
  release({ok:true,data:{schemaVersion:'institutional-instruments-view-v1',validUntil:60000}});await flush();
  a.equal(f.el.hidden,true);a.equal(vm.runInContext('current',f.context),undefined);
 });
+
+test('archive renewal retains the consultation-only controls',async()=>{
+ const f=fixture();
+ vm.runInContext("governanceTab='archive'",f.context);
+ const data={validUntil:120000,governance:{canEdit:true,canCreateMinute:true,procedureTypes:[{id:'SYN'}],records:[{id:'SYN',actions:['EDIT']}]}};
+ f.win.PortalGeapaApi.apiGet=async()=>({ok:true,data});
+ let refreshed;
+ f.context.document.dispatchEvent=e=>{refreshed=e.detail.governance;};
+ await f.advance(30000);
+ a.equal(refreshed.canEdit,false);
+ a.equal(refreshed.canCreateMinute,false);
+ a.equal(refreshed.procedureTypes.length,0);
+ a.equal(refreshed.records[0].actions.length,0);
+ a.equal(data.governance.records[0].actions.length,1);
+});

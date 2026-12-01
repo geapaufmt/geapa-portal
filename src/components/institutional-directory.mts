@@ -4,16 +4,17 @@ import {mountProcedures} from './board-procedures.mjs';
 import {mountMinutes} from './institutional-minutes.mjs';
 import {governanceSections,archiveCollections,governanceNavigation,scopedQuery,mountGovernanceSearch,emptyGovernanceQuery,type GovernanceQuery,type GovernanceSection,type ArchiveCollection} from './institutional-governance-search.mjs';
 import {mountGovernance,type Governance} from './institutional-governance.mjs';
-import {parameterCards,parameterDetail,parameterForm,parameterEvidenceDetail,type Parameter} from './institutional-parameters.mjs';
+import {parameterCards,parameterDetail,parameterForm,parameterEvidenceDetail,type Parameter,type ParameterCategory} from './institutional-parameters.mjs';
 import {renderNormView,normDetail,visibilityForm,type NormRecord,type NormView} from './institutional-norms.mjs';
+import {mountNormManagement,type NormManagementView} from './institutional-norm-updates.mjs';
 import {suspendProtectedDialogs,esc,header,badge,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
 export type InstitutionalRecord={parameter?:Parameter;parameterEvidence?:unknown;id:string;title:string;kind:string;status:string;classification:string;fields:{label:string;value:string}[];sources:{document:string;sheet:string;row:number;hash:string}[];issues:string[];canonical:null|{path:string;status:string;evidence:string}};
-export type InstitutionalDirectory={schemaVersion:'institutional-consultation-v1'|'institutional-instruments-view-v1';governance?:Governance;section:string;revision:number;nature:string;sourceHash:string;items:InstitutionalRecord[];total:number;page:number;pages:number;kinds:string[];editingEnabled:boolean;editableFields?:string[];validUntil:number};
+export type InstitutionalDirectory={schemaVersion:'institutional-consultation-v1'|'institutional-instruments-view-v1';governance?:Governance;normManagement?:NormManagementView|null;section:string;revision:number;nature:string;sourceHash:string;items:InstitutionalRecord[];total:number;page:number;pages:number;kinds:string[];editingEnabled:boolean;editableFields?:string[];validUntil:number};
 export const institutionalSections=[['identity','Identidade e contatos'],['parameters','Parâmetros operacionais'],['norms','Normas e documentos'],['governance','Governança e deliberações']] as const;
 const classifications:Record<string,string>={EDITORIAL:'Editorial',CONFIGURABLE:'Operacional configurável',NORMATIVE_CONDITIONAL:'Normativamente condicionado',TECHNICAL_RESTRICTED:'Técnico / restrito'};
 export function renderInstitutionalDirectory(v:InstitutionalDirectory,query='',kind=''):string{
  if(v.section==='parameters'&&v.items.some(r=>!r.parameter))return header('Parâmetros operacionais','Atualize a consulta após a atualização compatível do Core.')+'<p>Os parâmetros documentais continuam vinculados a Normas e documentos.</p>';
- if(v.section==='parameters')return parameterCards(v.items as (InstitutionalRecord&{parameter:Parameter})[],query,kind,parameterFilters);
+ if(v.section==='parameters')return parameterCards(v.items as (InstitutionalRecord&{parameter:Parameter})[],query,kind,parameterFilters,parameterTab);
  const title=institutionalSections.find(([id])=>id===v.section)?.[1]||'Gestão Institucional';
  return header(title,'Gestão Institucional · consulta documental e referências canônicas.','<button type="button" data-institutional-refresh>Atualizar consulta</button>'+ (v.section==='identity'?'<button type="button" data-institutional-recover>Consultar último envio</button>':''))+
  '<p class="geapa-board-notice">Um registro documental não altera regras nem comprova aprovação por si só. Edição e publicação dependem de competência e autorização específicas.</p>'+
@@ -33,6 +34,12 @@ export function renderInstitutionalDetail(r:InstitutionalRecord,editable=false):
 }
 type Host=Window&{PortalGeapaApi?:{apiPost:(route:string,params:{payload:string})=>Promise<{ok:boolean;data:any;message?:string}>;apiGet:(route:string,params:Record<string,string|number>)=>Promise<{ok:boolean;data:InstitutionalDirectory;code?:string;message?:string}>};PortalGeapaNavigation?:{getRotaAtual:()=>string}};
 let instrument='',visibility='VISIBLE',parameterFilters={type:'',status:'',competence:''};
+let parameterTab:ParameterCategory='GEAPA';
+function navigateParameters(tab:ParameterCategory){
+ if(section()!=='parameters'||tab===parameterTab)return;
+ parameterTab=tab;query='';kind='';parameterFilters={type:'',status:'',competence:''};page=1;
+ void load().then(()=>document.querySelector<HTMLElement>('[data-parameter-tab][aria-selected="true"]')?.focus());
+}
 let governanceSession=0;
 let governanceTab:GovernanceSection='procedures',archiveCollection:ArchiveCollection='completed';
 const governanceFilters=new Map<string,GovernanceQuery>();
@@ -83,13 +90,14 @@ function navigateGovernance(tab:GovernanceSection,collection:ArchiveCollection,r
  document.querySelector<HTMLElement>(tab==='archive'&&focusCollection?'[data-governance-collection]':'[data-governance-tab][aria-current="page"]')?.focus();
 }
 let governanceCleanup:(()=>void)|undefined;
+let normManagementCleanup:(()=>void)|undefined;
 let generation=0,current:InstitutionalDirectory|undefined,timer:ReturnType<typeof setTimeout>|undefined,dialog:HTMLElement|undefined,query='',kind='',page=1,editing:InstitutionalRecord|undefined,prepared:any,busy=false;
 let loading=false,accessNotice:HTMLElement|undefined;
 let expiryTimer:ReturnType<typeof setTimeout>|undefined,renewing:Promise<void>|undefined;
 const section=()=>{const id=(window as Host).PortalGeapaNavigation?.getRotaAtual();return institutionalSections.find(([s])=>id==='institutional-'+s)?.[0];};
 let proofDownloads:(()=>void)[]=[];
  function close(){proofDownloads.forEach(f=>f());proofDownloads=[];const opened=dialog;if(opened){dialog=undefined;closeDetailDialog(opened,true);opened.remove();}}
-function clear(){accessNotice?.remove();accessNotice=undefined;loading=false;governanceCleanup?.();governanceCleanup=undefined;generation++;current=undefined;editing=undefined;prepared=undefined;clearTimeout(timer);clearTimeout(expiryTimer);renewing=undefined;close();}
+function clear(){accessNotice?.remove();accessNotice=undefined;loading=false;governanceCleanup?.();governanceCleanup=undefined;normManagementCleanup?.();normManagementCleanup=undefined;generation++;current=undefined;editing=undefined;prepared=undefined;clearTimeout(timer);clearTimeout(expiryTimer);renewing=undefined;close();}
 function expired(_el:HTMLElement,reason='PROOF_EXPIRED'){
  _el.hidden=true;
  if(section()==='governance'&&_el.after){
@@ -128,7 +136,7 @@ function scheduleExpiry(el:HTMLElement,epoch:number){
  timer=setTimeout(()=>{if(epoch===generation)void renew(el,epoch);},Math.max(0,remaining-Math.min(30000,remaining/2)));
 }
 async function load(){const s=section(),el=document.getElementById('placeholder-content');if(!s||!el)return;if(document.querySelector('[data-geapa-protect-draft][data-geapa-dirty="true"]')){await renew(el,generation);return;}clear();loading=true;el.hidden=false;const epoch=generation;el.classList.add('geapa-admin');const panel=s==='governance'?governanceShell(el):el;panel.textContent='Consultando informações institucionais…';
- try{const r=await (window as Host).PortalGeapaApi?.apiGet('/admin/gestao-institucional',readerParams());if(epoch!==generation||section()!==s)return;if(!r?.ok)throw Error(['AUTHORIZATION_DENIED','ACCESS_REVOKED','M13_AUTHZ_DENIED','PERMISSION_DENIED'].includes(r?.code||'')?'Conteúdo não autorizado para esta sessão.':['FEATURE_DISABLED','PILOT_DISABLED','PROJECTION_NOT_READY'].includes(r?.code||'')?'A consulta aguarda a aprovação de sua base documental e do escopo de acesso.':r?.message||'Consulta institucional indisponível.');if(!['institutional-consultation-v1','institutional-instruments-view-v1'].includes(r.data.schemaVersion)||r.data.validUntil<=Date.now())throw Error('A autorização da consulta expirou.');current=r.data;el.hidden=false;suspendProtectedDialogs(false);if(s==='governance')paintGovernance(panel,current);else el.innerHTML=current.schemaVersion==='institutional-instruments-view-v1'?renderNormView(current as unknown as NormView,query,visibility):renderInstitutionalDirectory(current,query,kind);scheduleExpiry(el,epoch);}
+ try{const r=await (window as Host).PortalGeapaApi?.apiGet('/admin/gestao-institucional',readerParams());if(epoch!==generation||section()!==s)return;if(!r?.ok)throw Error(['AUTHORIZATION_DENIED','ACCESS_REVOKED','M13_AUTHZ_DENIED','PERMISSION_DENIED'].includes(r?.code||'')?'Conteúdo não autorizado para esta sessão.':['FEATURE_DISABLED','PILOT_DISABLED','PROJECTION_NOT_READY'].includes(r?.code||'')?'A consulta aguarda a aprovação de sua base documental e do escopo de acesso.':r?.message||'Consulta institucional indisponível.');if(!['institutional-consultation-v1','institutional-instruments-view-v1'].includes(r.data.schemaVersion)||r.data.validUntil<=Date.now())throw Error('A autorização da consulta expirou.');current=r.data;el.hidden=false;suspendProtectedDialogs(false);if(s==='governance')paintGovernance(panel,current);else{el.innerHTML=current.schemaVersion==='institutional-instruments-view-v1'?renderNormView(current as unknown as NormView,query,visibility):renderInstitutionalDirectory(current,query,kind);if(s==='norms'&&current.normManagement){normManagementCleanup?.();normManagementCleanup=mountNormManagement(el,current.normManagement,async(nextInst)=>{if(typeof nextInst==='string'){instrument=nextInst;page=1;}await load();});}}scheduleExpiry(el,epoch);}
  catch(e){if(epoch===generation){el.hidden=false;panel.replaceChildren();const message=document.createElement('p');message.setAttribute('role','alert');message.textContent=e instanceof Error?e.message:'Consulta indisponível.';const button=document.createElement('button');button.type='button';button.dataset.institutionalRefresh='';button.textContent='Atualizar';panel.append(message,button);}}finally{if(epoch===generation)loading=false;}
 }
 export function renderInstitutionalEdit(r:InstitutionalRecord,revision:number):string{
@@ -145,6 +153,14 @@ async function editAction(phase:'preview'|'execute'|'status',payload:unknown){
  finally{busy=false;opened?.removeAttribute('aria-busy');buttons.forEach(b=>b.disabled=false);}
 }
 if(typeof document!=='undefined'){
+ document.addEventListener('click',e=>{
+  const tab=e.target instanceof Element?e.target.closest<HTMLElement>('[data-parameter-tab]')?.dataset.parameterTab:null;
+  if(tab==='GEAPA'||tab==='PORTAL')navigateParameters(tab);
+ });
+ document.addEventListener('keydown',e=>{
+  if(!(e.target instanceof HTMLElement)||!e.target.matches('[data-parameter-tab]'))return;
+  if(['Home','End','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();navigateParameters(e.key==='Home'?'GEAPA':e.key==='End'?'PORTAL':parameterTab==='GEAPA'?'PORTAL':'GEAPA');}
+ });
  document.addEventListener('portal:institutional-dialog-opened',()=>{const el=document.getElementById('placeholder-content');if(el&&current&&['governance','norms'].includes(section()||'')){if(current.validUntil<=Date.now())expired(el);else scheduleExpiry(el,generation);}});
  document.addEventListener('click',e=>{if(!(e.target instanceof Element))return;const button=e.target.closest<HTMLElement>('[data-parameter-action]');if(!button||!editing?.parameter||!current||current.validUntil<=Date.now())return;prepared=undefined;close();dialog=document.createElement('div');dialog.className='modal-backdrop';dialog.dataset.institutionalDialog='';dialog.hidden=true;dialog.setAttribute('data-geapa-protect-draft','');dialog.innerHTML=parameterForm(editing.parameter,button.dataset.parameterAction||'',button.dataset.parameterProposal||'');document.body.append(dialog);const opened=dialog;openDetailDialog(opened,()=>{opened.remove();if(dialog===opened)dialog=undefined;});});
  document.addEventListener('submit',e=>{if(!(e.target instanceof HTMLFormElement)||!e.target.matches('[data-parameter-form]'))return;e.preventDefault();const p=editing?.parameter;if(!p||!current||current.validUntil<=Date.now())return;void editAction('preview',{parameterId:p.id,action:e.target.dataset.action,proposalId:e.target.dataset.proposal||'',expectedRevision:p.revision,expectedProposalRevision:Number(e.target.dataset.proposalRevision),value:e.target.querySelector<HTMLSelectElement>('[name=value]')?.value==='true',reason:String(new FormData(e.target).get('reason')||'').trim()});});
@@ -179,7 +195,7 @@ if(typeof document!=='undefined'){
  document.addEventListener('visibilitychange',()=>{const el=section()?document.getElementById('placeholder-content'):null;if(!document.hidden&&el&&current)void renew(el,generation);});
  document.addEventListener('portal:act-context-ready',()=>{const el=section()?document.getElementById('placeholder-content'):null;if(el){if(current)void renew(el,generation);else if(!loading)void load();}});
  document.addEventListener('portal:act-session-suspended',()=>{const el=section()?document.getElementById('placeholder-content'):null;if(el)expired(el);});
- document.addEventListener('portal:act-session-cleared',()=>{governanceSession++;resetGovernance();const el=section()?document.getElementById('placeholder-content'):null;clear();query='';kind='';instrument='';visibility='VISIBLE';page=1;if(el)el.replaceChildren();});
+ document.addEventListener('portal:act-session-cleared',()=>{governanceSession++;resetGovernance();parameterTab='GEAPA';parameterFilters={type:'',status:'',competence:''};const el=section()?document.getElementById('placeholder-content'):null;clear();query='';kind='';instrument='';visibility='VISIBLE';page=1;if(el)el.replaceChildren();});
  document.addEventListener('submit',e=>{if(!(e.target instanceof HTMLFormElement)||!e.target.matches('[data-institutional-search]'))return;e.preventDefault();const data=new FormData(e.target);query=String(data.get('query')||'');kind=String(data.get('kind')||'');parameterFilters={type:String(data.get('parameterType')||''),status:String(data.get('parameterStatus')||''),competence:String(data.get('parameterCompetence')||'')};instrument=String(data.get('instrument')||'');visibility=String(data.get('visibility')||'VISIBLE');page=1;void load();});
  document.addEventListener('click',e=>{if(!section()||!(e.target instanceof Element)||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey)return;if(e.target.closest('[data-institutional-refresh]')){void load();return;}const pg=e.target.closest<HTMLElement>('[data-institutional-page]');if(pg){page=pg.dataset.institutionalPage==='prev'?Math.max(1,page-1):pg.dataset.institutionalPage==='next'?page+1:Number(pg.dataset.institutionalPage);void load();return;}const button=e.target.closest<HTMLElement>('[data-institutional-detail]'),card=e.target.closest<HTMLElement>('[data-institutional-card]');if(!card||(!button&&(e.target.closest('button,a,input,select')||window.getSelection()?.toString())))return;
   if(!current||current.validUntil<=Date.now()){void load();return;}const r=current.items[Number(button?.dataset.institutionalDetail??card.dataset.institutionalCard)];if(!r)return;close();if(!button)card.querySelector<HTMLElement>('button')?.focus();dialog=document.createElement('div');dialog.className='modal-backdrop';dialog.dataset.institutionalDialog='';dialog.hidden=true;editing=r;dialog.innerHTML=renderInstitutionalDetail(r,current.editingEnabled===true&&current.editableFields?.includes(r.id)===true);if(current.schemaVersion==='institutional-instruments-view-v1')dialog.querySelector('.modal-panel')?.insertAdjacentHTML('beforeend',normDetail(r as NormRecord));document.body.append(dialog);proofDownloads.push(mountDocumentManagement(dialog,r as NormRecord,load));for(const proof of (r as NormRecord).documentaryProofs||[]){const root=dialog.querySelector<HTMLElement>('[data-norm-proof="'+proof.id+'"]');if(root)proofDownloads.push(mountFileDownloads(root,proof,async(phase,payload)=>{const answer=await (window as Host).PortalGeapaApi?.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase,payload})});if(!answer?.ok)throw Error(answer?.message||'Arquivo indisponível.');return answer.data;}));}const opened=dialog;openDetailDialog(opened,()=>{proofDownloads.forEach(f=>f());proofDownloads=[];opened.remove();if(dialog===opened)dialog=undefined;});document.dispatchEvent(new CustomEvent('portal:institutional-dialog-opened'));

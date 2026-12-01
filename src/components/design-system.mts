@@ -151,20 +151,39 @@ export function openDetailDialog(modal:HTMLElement,onClose:()=>void=()=>{}):void
     if(!panel.contains(document.activeElement)||(e.shiftKey&&document.activeElement===first)||(!e.shiftKey&&document.activeElement===last)){e.preventDefault();(e.shiftKey?last:first)?.focus();}
   };
   const click=(e:MouseEvent)=>{const target=e.target instanceof Element?e.target:null;if(e.target===modal||target?.closest('[data-vinculo-close],[data-profile-correction-close],[data-admin-modal-close],[data-admin-vinculo-close],[data-member-registration-close],[data-admin-correction-close],[data-admin-member-close],#fechar-atividade-modal,[data-portal-v2-action="fechar-modal"]')){e.preventDefault();e.stopImmediatePropagation();closeDetailDialog(modal);}};
-  const observer=new MutationObserver(records=>{if(modal.hidden){finishDialog(modal);return;}const state=dialogs.get(modal);if(state&&modal.dataset.geapaDirty!=='true'&&records.some(r=>r.type==='childList'))state.baseline=draftSnapshot(modal);});
-  dialogs.set(modal,{origin,onClose,observer,key,click,baseline:draftSnapshot(modal)});observer.observe(modal,{attributes:true,attributeFilter:['hidden'],childList:true,subtree:true});
+  const observerCtor=modal.ownerDocument?.defaultView?.MutationObserver??MutationObserver;
+  const observer=new observerCtor(records=>{if(modal.hidden){finishDialog(modal);return;}syncSuspendedButtonMutations(modal,records);const state=dialogs.get(modal);if(state&&modal.dataset.geapaDirty!=='true'&&records.some(r=>r.type==='childList'))state.baseline=draftSnapshot(modal);});
+  dialogs.set(modal,{origin,onClose,observer,key,click,baseline:draftSnapshot(modal)});observer.observe(modal,{attributes:true,attributeFilter:['hidden','disabled'],childList:true,subtree:true});
   document.addEventListener('keydown',key,true);modal.addEventListener('click',click,true);
   modal.hidden=false;document.body.classList.add('modal-open');panel.tabIndex=-1;
   (panel.querySelector<HTMLElement>('.modal-topbar button')??panel).focus();
 }
+let syncingSessionControls=false;
+function syncSuspendedButtonMutations(modal:HTMLElement,records:MutationRecord[]):void {
+ if(syncingSessionControls||modal.dataset.geapaSuspended!=='true')return;
+ for(const record of records){
+  if(record.type!=='attributes'||record.attributeName!=='disabled'||!(record.target instanceof HTMLButtonElement))continue;
+  const b=record.target;
+  if(b.matches('[data-admin-modal-close],[data-keep-draft],[data-discard-draft]')||!b.hasAttribute('data-session-disabled'))continue;
+  b.dataset.sessionDisabled=String(b.disabled);
+  if(!b.disabled){syncingSessionControls=true;try{b.disabled=true;dialogs.get(modal)?.observer.takeRecords();}finally{syncingSessionControls=false;}}
+ }
+}
 /** A suspended proof blocks actions, not the user's own unsaved text. */
-export function suspendProtectedDialogs(suspended:boolean,message='Acesso em revalidação. Seu texto está preservado nesta aba.',contextOnly=false):void {
- for(const modal of dialogs.keys()){
-  if(contextOnly&&modal.matches('[data-minutes-dialog],[data-institutional-dialog],[data-governance-dialog]'))continue;
+export function suspendProtectedDialogs(suspended:boolean,message='Acesso em revalidação. Seu texto está preservado nesta aba.',contextOnly=false,selector?:string):void {
+ for(const [modal,entry] of dialogs.entries()){
+  if(selector&&!modal.matches(selector))continue;
+  if(contextOnly&&modal.matches('[data-minutes-dialog],[data-institutional-dialog],[data-governance-dialog],[data-norm-dialog],[data-members-dialog]'))continue;
   if(!modal.hasAttribute('data-geapa-protect-draft')){if(suspended)closeDetailDialog(modal,true);continue;}
+  syncSuspendedButtonMutations(modal,entry.observer.takeRecords());
   if(suspended){modal.dataset.geapaSuspended='true';let notice=modal.querySelector<HTMLElement>('[data-session-notice]');if(!notice){notice=document.createElement('p');notice.dataset.sessionNotice='';notice.setAttribute('role','status');modal.querySelector('.modal-topbar')?.after(notice);}notice.textContent=message;}
   else{delete modal.dataset.geapaSuspended;modal.querySelector('[data-session-notice]')?.remove();}
-  modal.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{if(b.matches('[data-admin-modal-close],[data-keep-draft],[data-discard-draft]'))return;if(suspended){if(!b.hasAttribute('data-session-disabled'))b.dataset.sessionDisabled=String(b.disabled);b.disabled=true;}else if(b.hasAttribute('data-session-disabled')){b.disabled=b.dataset.sessionDisabled==='true';delete b.dataset.sessionDisabled;}});
+  syncingSessionControls=true;
+  try{
+   modal.querySelectorAll<HTMLButtonElement>('button').forEach(b=>{if(b.matches('[data-admin-modal-close],[data-keep-draft],[data-discard-draft]'))return;if(suspended){if(!b.hasAttribute('data-session-disabled'))b.dataset.sessionDisabled=String(b.disabled);b.disabled=true;}else if(b.hasAttribute('data-session-disabled')){b.disabled=modal.getAttribute('aria-busy')==='true'||b.dataset.sessionDisabled==='true';delete b.dataset.sessionDisabled;}});
+   entry.observer.takeRecords();
+  }finally{syncingSessionControls=false;}
+  modal.dispatchEvent(new CustomEvent('portal:dialog-session-state',{bubbles:true,detail:{suspended,message:suspended?message:''}}));
  }
 }
 export function install():void {
@@ -172,6 +191,8 @@ export function install():void {
   document.addEventListener('submit',block,true);document.addEventListener('click',block,true);
   document.addEventListener('portal:act-session-suspended',()=>suspendProtectedDialogs(true));
   document.addEventListener('portal:act-context-ready',()=>suspendProtectedDialogs(false,undefined,true));
+  document.addEventListener('portal:members-session-ready',()=>suspendProtectedDialogs(false,undefined,false,'[data-members-dialog]'));
+  document.addEventListener('portal:members-session-unavailable',()=>suspendProtectedDialogs(true,'Serviço temporariamente indisponível. Seu texto está preservado nesta aba.',false,'[data-members-dialog]'));
   window.addEventListener('beforeunload',e=>{if(document.querySelector('[data-geapa-protect-draft][data-geapa-dirty="true"]')){e.preventDefault();e.returnValue='';}});
   const dirty=(e:Event)=>{if(!(e.target instanceof Element))return;const modal=e.target.closest<HTMLElement>('[data-geapa-protect-draft]');if(!modal)return;const state=dialogs.get(modal);if(state&&draftSnapshot(modal)===state.baseline)modal.removeAttribute('data-geapa-dirty');else modal.setAttribute('data-geapa-dirty','true');};document.addEventListener('input',dirty);document.addEventListener('change',dirty);
   if(!document.querySelector('link[data-geapa-design]')){const css=document.createElement('link');css.rel='stylesheet';css.href='/assets/act-ui/design-system.css';css.dataset.geapaDesign='';document.head.append(css);}
@@ -180,5 +201,61 @@ export function install():void {
   document.addEventListener('keydown',event=>{if(event.key!=='Escape')return;document.querySelectorAll<HTMLDetailsElement>('[data-geapa-options][open]').forEach(el=>{el.open=false;el.querySelector<HTMLElement>('summary')?.focus();});});
   document.addEventListener('portal:act-session-cleared',()=>{close();for(const modal of [...dialogs.keys()])closeDetailDialog(modal,true);});
 }
-declare global {interface Window {PortalDesign: {confirmAdministrative:typeof confirmAdministrative;academicSemesterLabel:typeof academicSemesterLabel;header:typeof header;filters:typeof filters;sortField:typeof sortField;summary:typeof summary;pagination:typeof pagination;ordered:typeof ordered;pageOf:typeof pageOf;badge:typeof badge;fact:typeof fact;card:typeof card;activeFilters:typeof activeFilters;actionDisclosure:typeof actionDisclosure;metrics:typeof metrics;collectionSearch:typeof collectionSearch;mountCollectionSearch:typeof mountCollectionSearch;detailFacts:typeof detailFacts;detailSection:typeof detailSection;detailHeader:typeof detailHeader;openDetailDialog:typeof openDetailDialog;closeDetailDialog:typeof closeDetailDialog};}}
-if(typeof window!=='undefined'&&typeof document!=='undefined'){install();window.PortalDesign=Object.freeze({confirmAdministrative,academicSemesterLabel,header,filters,sortField,summary,pagination,ordered,pageOf,badge,fact,card,activeFilters,actionDisclosure,metrics,collectionSearch,mountCollectionSearch,detailFacts,detailSection,detailHeader,openDetailDialog,closeDetailDialog});}
+export interface PriorityNoticeAction {
+ label:string;
+ href?:string;
+ routeTarget?:string;
+ dataAttr?:readonly [string,string];
+}
+export interface PriorityNoticeDialogOptions {
+ id?:string;
+ category:string;
+ noticeId:string;
+ eyebrow:string;
+ title:string;
+ subtitle?:string;
+ badges?:readonly {label:string;secondary?:boolean}[];
+ facts?:readonly (readonly [string,unknown])[];
+ summary:string;
+ documentAction?:PriorityNoticeAction;
+ disclaimer?:string;
+ primaryAction:PriorityNoticeAction;
+ deferAction:PriorityNoticeAction;
+}
+function dataAttrHtml(attr?:readonly [string,string]):string {
+ if(!attr||!/^data-[a-z0-9-]+$/.test(attr[0]))return '';
+ return ` ${attr[0]}="${esc(attr[1])}"`;
+}
+export function hasOpenDialog(exclude?:HTMLElement|null):boolean {
+ for(const modal of dialogs.keys())if(modal!==exclude&&!modal.hidden)return true;
+ if(typeof document==='undefined')return false;
+ return [...document.querySelectorAll<HTMLElement>('.modal-backdrop:not([hidden]),dialog[open]')].some(el=>el!==exclude);
+}
+/** Shared priority notice dialog pattern. Does not track business state or grant permissions. */
+export function renderPriorityNoticeDialog(options:PriorityNoticeDialogOptions):string {
+ const safeBase=(options.id||'priority-notice-dialog').replace(/[^A-Za-z0-9_-]/g,'')||'priority-notice-dialog';
+ const titleId=`${safeBase}-title`,descId=`${safeBase}-summary`;
+ const badgesHtml=(options.badges??[]).map(b=>badge(b.label,Boolean(b.secondary))).join('');
+ const factsHtml=detailFacts(options.facts??[]);
+ const docHtml=options.documentAction
+  ?(options.documentAction.href&&/^https:\/\//.test(options.documentAction.href)
+   ?`<div class="geapa-priority-notice-document"><a class="secondary-button geapa-priority-notice-link" href="${esc(options.documentAction.href)}" target="_blank" rel="noopener noreferrer">${esc(options.documentAction.label)}</a></div>`
+   :options.documentAction.routeTarget
+    ?`<div class="geapa-priority-notice-document"><button type="button" class="secondary-button" data-route-target="${esc(options.documentAction.routeTarget)}">${esc(options.documentAction.label)}</button></div>`
+    :'')
+  :'';
+ return `<section class="modal-panel geapa-priority-notice-panel" role="dialog" aria-modal="true" aria-labelledby="${esc(titleId)}" aria-describedby="${esc(descId)}" data-priority-notice-category="${esc(options.category)}" data-priority-notice-id="${esc(options.noticeId)}"><header class="modal-topbar"><div><p class="geapa-eyebrow">${esc(options.eyebrow)}</p><h2 id="${esc(titleId)}">${esc(options.title)}</h2></div><button type="button" data-admin-modal-close aria-label="Fechar aviso">×</button></header>${(badgesHtml||options.subtitle)?`<div class="geapa-priority-notice-lead">${badgesHtml?`<div class="geapa-record-status">${badgesHtml}</div>`:''}${options.subtitle?`<p class="geapa-priority-notice-subtitle">${esc(options.subtitle)}</p>`:''}</div>`:''}${factsHtml}${options.summary?`<div id="${esc(descId)}" class="geapa-priority-notice-summary"><p>${esc(options.summary)}</p></div>`:`<div id="${esc(descId)}"></div>`}${docHtml}${options.disclaimer?`<p class="geapa-detail-note">${esc(options.disclaimer)}</p>`:''}<p class="geapa-priority-notice-feedback" data-priority-notice-feedback role="status" aria-live="polite" hidden></p><div class="geapa-priority-notice-actions"><button type="button" class="secondary-button"${dataAttrHtml(options.deferAction.dataAttr)}>${esc(options.deferAction.label)}</button><button type="button" class="primary-button"${dataAttrHtml(options.primaryAction.dataAttr)}>${esc(options.primaryAction.label)}</button></div></section>`;
+}
+export function openPriorityNoticeDialog(options:PriorityNoticeDialogOptions,onClose:()=>void=()=>{}):HTMLElement {
+ const overlay=document.createElement('div');
+ if(options.id)overlay.id=options.id;
+ overlay.className='modal-backdrop geapa-priority-notice-modal';
+ overlay.dataset.priorityNoticeDialog=options.category;
+ overlay.hidden=true;
+ overlay.innerHTML=renderPriorityNoticeDialog(options);
+ document.body.append(overlay);
+ openDetailDialog(overlay,()=>{overlay.remove();onClose();});
+ return overlay;
+}
+declare global {interface Window {PortalDesign: {confirmAdministrative:typeof confirmAdministrative;academicSemesterLabel:typeof academicSemesterLabel;header:typeof header;filters:typeof filters;sortField:typeof sortField;summary:typeof summary;pagination:typeof pagination;ordered:typeof ordered;pageOf:typeof pageOf;badge:typeof badge;fact:typeof fact;card:typeof card;activeFilters:typeof activeFilters;actionDisclosure:typeof actionDisclosure;metrics:typeof metrics;collectionSearch:typeof collectionSearch;mountCollectionSearch:typeof mountCollectionSearch;detailFacts:typeof detailFacts;detailSection:typeof detailSection;detailHeader:typeof detailHeader;openDetailDialog:typeof openDetailDialog;closeDetailDialog:typeof closeDetailDialog;hasOpenDialog:typeof hasOpenDialog;renderPriorityNoticeDialog:typeof renderPriorityNoticeDialog;openPriorityNoticeDialog:typeof openPriorityNoticeDialog};}}
+if(typeof window!=='undefined'&&typeof document!=='undefined'){install();window.PortalDesign=Object.freeze({confirmAdministrative,academicSemesterLabel,header,filters,sortField,summary,pagination,ordered,pageOf,badge,fact,card,activeFilters,actionDisclosure,metrics,collectionSearch,mountCollectionSearch,detailFacts,detailSection,detailHeader,openDetailDialog,closeDetailDialog,hasOpenDialog,renderPriorityNoticeDialog,openPriorityNoticeDialog});}

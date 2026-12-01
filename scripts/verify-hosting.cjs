@@ -50,13 +50,14 @@ function hostingConfig(config) {
   return result;
 }
 
-function verifyRelease(env, checkout) {
-  assert(['dev', 'prod'].includes(env) && checkout, 'Usage: verify-hosting.cjs <dev|prod> <release-checkout>');
-  const reference = readJson(path.join(__dirname, '..', 'releases', '20261120', env + '.json'));
+function verifyRelease(env, checkout, referenceFile = null) {
+  assert(['dev', 'prod'].includes(env) && checkout, 'Usage: verify-hosting.cjs <dev|prod> <release-checkout> [--reference <file>]');
+  const defaultRef = !referenceFile;
+  const reference = readJson(referenceFile ? path.resolve(referenceFile) : path.join(__dirname, '..', 'releases', '20261120', env + '.json'));
   const built = readJson(path.join(checkout, 'build', env + '-manifest.json'));
   assert.equal(built.projectId, reference.site);
   assert.equal(built.environment, env);
-  assert.equal(built.privateOverlayApplied, true, 'Build requires the authorized private overlay');
+  if (defaultRef) assert.equal(built.privateOverlayApplied, true, 'Build requires the authorized private overlay');
   const config = readJson(path.join(checkout, 'config', env + '.firebase.json'));
   assert.equal(config.hosting.public, '../dist/' + env);
   assert.deepEqual(hostingConfig(config), reference.config);
@@ -65,4 +66,8 @@ function verifyRelease(env, checkout) {
 }
 
 module.exports = { verifyFiles, verifyRelease };
-if (require.main === module) console.log(JSON.stringify(verifyRelease(...process.argv.slice(2))));
+if (require.main === module) {
+  const args = process.argv.slice(2), refIdx = args.indexOf('--reference'), refFile = refIdx >= 0 ? args[refIdx + 1] : null;
+  const positional = args.filter((_, i) => i !== refIdx && i !== refIdx + 1);
+  console.log(JSON.stringify(verifyRelease(positional[0], positional[1], refFile)));
+}

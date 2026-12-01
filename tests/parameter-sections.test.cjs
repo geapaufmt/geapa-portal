@@ -1,0 +1,31 @@
+const {test,after}=require('node:test'),a=require('node:assert/strict'),{JSDOM}=require('jsdom'),{pathToFileURL}=require('node:url'),{resolve}=require('node:path');
+const dom=new JSDOM('<main id="placeholder-content"></main>',{url:'http://localhost/#/admin/gestao-institucional/parameters',pretendToBeVisual:true}),w=dom.window,d=w.document;
+for(const k of ['window','location','document','Element','HTMLElement','HTMLFormElement','HTMLInputElement','HTMLSelectElement','HTMLButtonElement','CustomEvent','FormData','Event','MutationObserver','KeyboardEvent'])global[k]=w[k];
+w.HTMLElement.prototype.getClientRects=()=>[{}];
+const ids=['ATIVIDADES_DESTACAR_PROXIMA','ATIVIDADES_PRELOAD_DETALHES','ATIVIDADES_PRELOAD_LIMITE'];
+const items=ids.map((id,i)=>({id,title:id,kind:'Atividades',status:i?'NOT_INTEGRATED':'INTEGRATED',classification:i?'TECHNICAL_RESTRICTED':'CONFIGURABLE',fields:[],sources:[],issues:[],canonical:null,parameter:{id,title:id,description:'Preferência sintética',module:'Atividades',effect:'PORTAL',type:i===2?'INTEGER':'BOOLEAN',documentaryValue:'SIM',value:i?null:true,revision:i?0:1,mode:i?null:'DIRECT',limits:'Limites sintéticos',consumer:'Agenda',actions:i?{}:{PROPOSE:true},blockedReason:i?'Pré-carregamento tecnicamente bloqueado.':null,history:[],proposals:[],competentRoles:['PRESIDENTE','DIRETOR_ADMINISTRATIVO'],updatedAt:null}}));
+let canEdit=true;const posts=[],reads=[];
+w.PortalGeapaNavigation={getRotaAtual:()=> 'institutional-parameters'};
+w.PortalGeapaApi={apiGet:async(route,params)=>{reads.push(params);return {ok:true,data:{schemaVersion:'institutional-consultation-v1',section:'parameters',revision:1,items:items.map(r=>({...r,parameter:{...r.parameter,actions:canEdit?r.parameter.actions:{}}})).filter(r=>!params.query||r.id.includes(params.query)),total:3,page:1,pages:1,kinds:['Atividades'],editingEnabled:false,validUntil:Date.now()+60000}};},apiPost:async(route,args)=>{posts.push({route,...JSON.parse(args.payload)});return {ok:true,data:{preview:{beforeValue:true,value:false,reason:'Motivo sintético',mode:'DIRECT'},request:{operationId:'a'.repeat(32)}}};}};
+const event=name=>d.dispatchEvent(new w.CustomEvent(name)),tick=()=>new Promise(r=>setImmediate(r)),tab=id=>d.querySelector('[data-parameter-tab="'+id+'"]');
+after(()=>{event('portal:act-session-cleared');w.close();});
+test('GEAPA empty, Portal catalog, keyboard, filters and original modal indices',async()=>{
+ await import(pathToFileURL(resolve('dist/dev/assets/act-ui/institutional-directory.mjs')));event('portal:navigationchange');await tick();
+ a.deepEqual([...d.querySelectorAll('[role=tab]')].map(x=>x.textContent),['GEAPA','Portal']);a.match(d.getElementById('parameter-panel').textContent,/Nenhum parâmetro operacional institucional cadastrado/);a.equal(d.querySelectorAll('[data-institutional-card]').length,0);
+ tab('GEAPA').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));await tick();a.equal(tab('PORTAL').getAttribute('aria-selected'),'true');a.equal(d.querySelectorAll('[data-institutional-card]').length,3);
+ const form=d.querySelector('[data-institutional-search]');form.querySelector('[name=parameterType]').value='INTEGER';form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();
+ a.equal(d.querySelectorAll('[data-institutional-card]').length,1);a.equal(d.querySelector('[data-institutional-detail]').dataset.institutionalDetail,'2');d.querySelector('[data-institutional-detail]').click();
+ a.match(d.querySelector('[role=dialog]').textContent,/ATIVIDADES_PRELOAD_LIMITE/);a.match(d.querySelector('[role=dialog]').textContent,/Pré-carregamento tecnicamente bloqueado/);a.equal(d.querySelector('[data-parameter-action]'),null);
+ d.querySelector('[data-admin-modal-close]').click();tab('GEAPA').click();await tick();tab('PORTAL').click();await tick();a.equal(d.querySelectorAll('[data-institutional-card]').length,3);
+ d.querySelector('[data-institutional-detail="0"]').click();a.equal(d.querySelector('[data-parameter-action]').textContent,'Alterar destaque');d.querySelector('[data-parameter-action]').click();
+ const edit=d.querySelector('[data-parameter-form]');a(edit);edit.querySelector('[name=reason]').value='Motivo sintético autorizado';edit.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();
+ a.equal(posts[0].route,'/admin/gestao-institucional/parametros/editar');a.equal(posts[0].phase,'preview');a.equal(posts[0].payload.action,'PROPOSE');a.equal(posts[0].payload.expectedRevision,1);a.equal(posts[0].payload.value,false);a(d.querySelector('[data-institutional-confirm]'));
+ d.querySelector('[data-admin-modal-close]').click();canEdit=false;d.querySelector('[data-institutional-refresh]').click();await tick();d.querySelector('[data-institutional-detail="0"]').click();a.equal(d.querySelector('[data-parameter-action]'),null);
+ event('portal:act-session-cleared');a.equal(d.getElementById('placeholder-content').children.length,0);event('portal:navigationchange');await tick();a.equal(tab('GEAPA').getAttribute('aria-selected'),'true');a.equal(posts.length,1);
+});
+test('old Core records classify only known technical IDs; explicit GEAPA stays institutional',async()=>{
+ const m=await import(pathToFileURL(resolve('dist/dev/assets/act-ui/institutional-parameters.mjs')));
+ for(const id of ids)a.equal(m.parameterCategory({id}),'PORTAL');a.equal(m.parameterCategory({id:'UNKNOWN'}),null);a.equal(m.parameterCategory({id:ids[0],effect:'GEAPA'}),'GEAPA');
+ const p=items[0].parameter,html=m.parameterDetail({...p,proposals:[{id:'b'.repeat(32),revision:1,state:'PROPOSED',value:false,reason:'Registro anterior',proposerPersonId:'SYN',expiresAt:1,mode:'AWARENESS',compatibility:'STALE_BASE',actions:[]}]});
+ a.match(html,/Ciência de outro responsável/);a.match(html,/Base superada/);a.doesNotMatch(html,/data-parameter-action="ACKNOWLEDGE"/);
+});

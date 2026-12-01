@@ -139,7 +139,9 @@
     tamanhoMaximoBytes: 50 * 1024 * 1024
   };
 
-  document.addEventListener('portal:act-session-cleared',function(){estado.cache={};estado.itensPorId={};estado.apresentacoesTodas=false;estado.frequenciaDataAtual=null;estado.frequenciaCicloSelecionado='';estado.frequenciaFiltroSelecionado='TODOS';estado.feedbackPersistente=null;estado.eixos=null;estado.justificativasConfig=null;geracaoModal_++;var el=document.getElementById('placeholder-content');if(el&&ROTAS[estado.rotaAtual])el.textContent='';estado.rotaAtual='';});
+  function limparEstadoSessaoReadonly(){estado.cache={};estado.itensPorId={};estado.apresentacoesTodas=false;estado.frequenciaDataAtual=null;estado.frequenciaCicloSelecionado='';estado.frequenciaFiltroSelecionado='TODOS';estado.feedbackPersistente=null;estado.eixos=null;estado.justificativasConfig=null;geracaoModal_++;var el=document.getElementById('placeholder-content');if(el&&ROTAS[estado.rotaAtual])el.textContent='';estado.rotaAtual='';}
+  document.addEventListener('portal:act-session-cleared',limparEstadoSessaoReadonly);
+  document.addEventListener('portal:act-session-suspended',limparEstadoSessaoReadonly);
   function iniciar() {
     if (!api || !ui || !navigation) {
       return;
@@ -194,9 +196,12 @@
   var paginaApresentacoesSelf = {cursor:null, anteriores:[], proxima:null};
   function reiniciarPaginaApresentacoesSelf(){paginaApresentacoesSelf={cursor:null,anteriores:[],proxima:null};}
   document.addEventListener('portal:act-session-cleared',reiniciarPaginaApresentacoesSelf);
+  document.addEventListener('portal:act-session-suspended',reiniciarPaginaApresentacoesSelf);
   var leituraTelaGeracao = 0;
   function reiniciarPaginaJustificativas() {paginaJustificativas={cursor:null,anteriores:[],proxima:null};}
-  document.addEventListener('portal:act-session-cleared',function(){filtroJustificativas={cycleId:null,queue:'ALL'};reiniciarPaginaJustificativas();leituraTelaGeracao++;});
+  function clearJustificativasReadonly(){filtroJustificativas={cycleId:null,queue:'ALL'};reiniciarPaginaJustificativas();leituraTelaGeracao++;}
+  document.addEventListener('portal:act-session-cleared',clearJustificativasReadonly);
+  document.addEventListener('portal:act-session-suspended',clearJustificativasReadonly);
   function carregarTela(idRota, timingHooks) {
     var definicao = ROTAS[idRota]&&Object.assign({},ROTAS[idRota]); if(definicao&&idRota==='admin-apresentacoes'&&estado.apresentacoesTodas)definicao.titulo='Apresentações';
     var container = document.getElementById('placeholder-content');
@@ -863,7 +868,7 @@
   function montarAcoesMinhasApresentacoes(item, id, acoesMembro) {
     var botoes = [];
     if(acoesMembro && acoesMembro.podeRegularizarTituloEixo === true)botoes.push(botaoAcao('regularizar-titulo-eixo',id,'Regularizar título/eixos','primary'));
-    if(item.registroPosteriorTema)botoes.push('<div data-theme-documentary-record><strong>Registro documental posterior — sem aprovação temática</strong><p>'+ui.escaparHtml(item.registroPosteriorTema.title)+'<br>'+ui.escaparHtml(item.registroPosteriorTema.summary)+'</p><small>'+ui.escaparHtml(new Date(item.registroPosteriorTema.recordedAt).toLocaleString('pt-BR'))+'</small></div>');
+    if(item.registroPosteriorTema)botoes.push('<div data-theme-documentary-record><strong>Registro documental posterior — sem aprovação temática</strong><p>'+ui.escaparHtml(item.registroPosteriorTema.title||'')+'<br>'+ui.escaparHtml(item.registroPosteriorTema.summary||'')+'</p><small>'+ui.escaparHtml(new Date(item.registroPosteriorTema.recordedAt).toLocaleString('pt-BR'))+'</small></div>');
     var temTituloOuEixo = Boolean(item.tema || item.titulo || item.eixoTematicoPrincipal || item.eixoTematicoSecundario);
     var acoes = acoesMembro || {};
 
@@ -917,10 +922,10 @@
         var podeRejeitarTitulo = statusPermiteRejeicaoTitulo(statusTitulo);
         var podeRevisarMaterial = statusPermiteRevisaoMaterial(statusMaterial);
         var acoesTitulo = [
-          acoesGestao.podeAutorizarRegularizacaoTema === true ? botaoAcao('autorizar-tema',id,'Autorizar regularização de título/eixos','secondary') : '',
+
           acoesGestao.podeRevogarRegularizacaoTema === true ? '<span class="status-pill">Regularização autorizada</span>'+botaoAcao('revogar-tema',id,'Revogar autorização','secondary') : '',
-          acoesGestao.podeRegistrarRegularizacaoTema === true ? botaoAcao('registrar-tema',id,'Registrar informação recebida','secondary') : '',
-          item.registroPosteriorTema ? '<p>Registro documental posterior: '+ui.escaparHtml(item.registroPosteriorTema.title)+' — sem aprovação temática.</p>' : '',
+          acoesGestao.podeRegistrarRegularizacaoTema === true ? botaoAcao('registrar-tema',id,'Registro administrativo extraordinário','secondary') : '',
+          item.registroPosteriorTema ? '<p>Registro documental posterior: '+ui.escaparHtml(item.registroPosteriorTema.title||item.registroPosteriorTema.summary||'')+' — sem aprovação temática.</p>' : '',
           acoesGestao.podeAprovarTituloEixo === true && podeRevisarTitulo
             ? botaoAcao('revisar-titulo-aprovar', id, 'Aprovar titulo/eixos', 'primary')
             : '',
@@ -1502,7 +1507,9 @@
   }
 
   var historicosMaterial={},historicoMaterialGeneration=0;
-  document.addEventListener('portal:act-session-cleared',function(){historicosMaterial={};historicoMaterialGeneration++;});
+  function clearHistoricosMaterial(){historicosMaterial={};historicoMaterialGeneration++;}
+  document.addEventListener('portal:act-session-cleared',clearHistoricosMaterial);
+  document.addEventListener('portal:act-session-suspended',clearHistoricosMaterial);
   function renderizarHistoricoMaterial(item){return item.canonicalMaterialBasis?'<details data-material-history="'+ui.escaparHtml(item.idApresentacao)+'"><summary>Histórico do material</summary><div data-material-history-panel></div></details>':'';}
   document.addEventListener('click',function(event){var more=event.target.closest('[data-material-history-more]'),summary=event.target.closest('[data-material-history] > summary'),holder=(more||summary)&&event.target.closest('[data-material-history]');if(!holder)return;if(more)event.preventDefault();var id=holder.getAttribute('data-material-history');if(summary&&holder.open)return;carregarHistoricoMaterial(holder,id,!!more);});
   function carregarHistoricoMaterial(holder,id,more){
@@ -1514,7 +1521,9 @@
   }
   function linkMaterialCanonico(item) {return '<span class="muted-inline">' + ui.escaparHtml([montarEstadoEntregavel('slide',item.statusMaterial),item.mensagemMaterial||'',item.prazoCorrecao?'Prazo autorizado: '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(new Date(item.prazoCorrecao)):'' ].filter(Boolean).join(' ')) + '</span><a class="secondary-button compact-button presentation-material-link" href="#" data-portal-v2-action="abrir-material-canonico" data-id-apresentacao="' + ui.escaparHtml(item.idApresentacao) + '" target="_blank" rel="noopener noreferrer">Abrir slide</a>';}
   var arquivosAbertos=[];
-  document.addEventListener('portal:act-session-cleared',function(){arquivosAbertos.forEach(function(url){URL.revokeObjectURL(url)});arquivosAbertos=[];});
+  function clearArquivosAbertos(){arquivosAbertos.forEach(function(url){URL.revokeObjectURL(url)});arquivosAbertos=[];}
+  document.addEventListener('portal:act-session-cleared',clearArquivosAbertos);
+  document.addEventListener('portal:act-session-suspended',clearArquivosAbertos);
   function linkComprovanteCanonico(item){return '<a class="secondary-button compact-button presentation-material-link" href="#" data-portal-v2-action="abrir-comprovante-canonico" data-id-apresentacao="'+ui.escaparHtml(item.idJustificativa)+'" target="_blank" rel="noopener noreferrer">Abrir comprovante</a>';}
   function abrirComprovanteCanonico(id){var janela=global.open('about:blank','_blank');if(!janela){ui.mostrarToast({type:'error',title:'Abrir comprovante',message:'Permita abrir a nova aba para visualizar o comprovante.'});return;}janela.opener=null;janela.document.title='Abrir comprovante';janela.document.body.textContent='Carregando comprovante...';api.apiGet('/v2/justificativas/documento/arquivo',{idJustificativa:id}).then(function(answer){if(!answer.ok)throw Error(answer.message||'Não foi possível consultar o comprovante.');var d=answer.data,bytes=Uint8Array.from(atob(d.contentBase64),function(c){return c.charCodeAt(0)}),url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));arquivosAbertos.push(url);janela.location.replace(url);}).catch(function(e){janela.close();ui.mostrarToast({type:'error',title:'Abrir comprovante',message:e.message});});}
   function linkFotoCanonica(item){return '<a class="secondary-button compact-button presentation-material-link" href="#" data-portal-v2-action="abrir-foto-canonica" data-id-apresentacao="'+ui.escaparHtml(item.idApresentacao)+'" target="_blank" rel="noopener noreferrer">Abrir foto</a>';}
@@ -1748,12 +1757,13 @@
     if (acao === 'agenda') {abrirAgendaApresentacao(id);return;}
     if (acao === 'dinamica') {abrirDinamica(id);return;}
     if (acao === 'realizacao') {abrirRealizacao(id);return;}
-    if (acao === 'autorizar-tema' || acao === 'revogar-tema') {
+    if (acao === 'revogar-tema') {
       var targetItem=estado.itensPorId[id];if(!targetItem)return;
-      var modalTicket=abrirModalBase(acao==='autorizar-tema'?'Autorizar regularização de título/eixos':'Revogar autorização','Carregando...');
-      import('/assets/act-ui/theme-extraordinary.mjs').then(function(module){atualizarModalConteudo(module.authorizationForm(id,acao==='revogar-tema',ui.escaparHtml),{geracaoModal:modalTicket});}).catch(function(){atualizarModalConteudo('<p>Não foi possível abrir o formulário.</p>',{geracaoModal:modalTicket});});return;
+      var modalTicket=abrirModalBase('Revogar autorização','Carregando...');
+      import('/assets/act-ui/theme-extraordinary.mjs').then(function(module){atualizarModalConteudo(module.revocationForm(id,ui.escaparHtml),{geracaoModal:modalTicket});}).catch(function(){atualizarModalConteudo('<p>Não foi possível abrir o formulário.</p>',{geracaoModal:modalTicket});});return;
     }
-    if(acao==='regularizar-titulo-eixo'||acao==='registrar-tema'){abrirModalTituloEixo(id,acao==='registrar-tema'?'registrar':'regularizar');return;}
+    if(acao==='registrar-tema'){abrirRegistroAdministrativo(id);return;}
+    if(acao==='regularizar-titulo-eixo'){abrirModalTituloEixo(id,'regularizar');return;}
     if (acao === 'titulo-eixo') {
       abrirModalTituloEixo(id);
       return;
@@ -1962,8 +1972,56 @@
   });
   document.addEventListener('submit',function(event){
     var form=event.target;if(!form.matches('[data-theme-extraordinary-form]'))return;event.preventDefault();
-    import('/assets/act-ui/theme-extraordinary.mjs').then(function(module){var command=module.authorizationPayload(new FormData(form));return executarPostApresentacao('/v2/apresentacoes/titulo-eixo/'+command.action,command.payload,{form:form,acao:'REGULARIZACAO_TEMA_'+command.action.toUpperCase()});}).catch(function(erro){mostrarErroModal(erro.message||'Não foi possível preparar a operação.',form);});
+    executarPostApresentacao('/v2/apresentacoes/titulo-eixo/revogar',{idApresentacao:new FormData(form).get('idApresentacao'),confirmed:true},{form:form,acao:'REVOGAR_REGULARIZACAO'});
   });
+  async function abrirRegistroAdministrativo(id){
+    const item=estado.itensPorId[id],sections=item?.regularizacaoDocumental;
+    if(!sections||!item.acoesGestao?.podeRegistrarRegularizacaoTema)return;
+    const ticket=abrirModalBase('Registro administrativo extraordinário','<p>Carregando apresentação…</p>');
+    try{
+      const module=await import('/assets/act-ui/theme-extraordinary.mjs');
+      const esc=ui.escaparHtml,available=Object.assign({},sections);
+      let fields='',axisError='';
+      if(available.tema){
+        try{
+          const axes=await carregarEixos(id);
+          fields='<label>Título<input name="tituloApresentacao" maxlength="4000" value="'+esc(item.tema||'')+'"></label>'+
+            '<label>Resumo<textarea name="observacoes" maxlength="4000">'+esc(item.resumoTema||'')+'</textarea></label>'+
+            montarSelectEixo('eixoTematicoPrincipal','Eixo principal',axes,item.eixoTematicoPrincipal,false)+
+            (item.eixoSecundarioPermitido===false?'':montarSelectEixo('eixoTematicoSecundario','Eixo secundário',axes,item.eixoTematicoSecundario,false));
+        }catch{available.tema=false;axisError='<p role="alert">Não foi possível carregar os eixos. Reabra a apresentação para tentar novamente.</p>';}
+      }
+      const html=module.administrativeForm(id,item.nomeApresentador||item.idPessoaPrincipal||'',available,
+        {tema:item.statusTituloEixo,material:item.statusMaterial,foto:item.statusFotoReuniao},fields,item.statusApresentacao==='REALIZADA',esc);
+      if(!atualizarModalConteudo(axisError+html,{geracaoModal:ticket}))return;
+      const form=document.querySelector('[data-administrative-registration]');
+      module.protectExistingTheme(form,item);
+      form.elements.section.addEventListener('change',()=>module.selectSection(form));
+      form.addEventListener('submit',async event=>{
+        event.preventDefault();if(form.dataset.busy)return;
+        form.dataset.busy='true';
+        try{
+          const data=new FormData(form),section=data.get('section');
+          const payload={idApresentacao:id,motivo:String(data.get('motivo')||'').trim(),confirmed:true};
+          if(!payload.motivo)throw Error('Informe a justificativa administrativa.');
+          if(section==='tema'){
+            for(const key of ['tituloApresentacao','observacoes','eixoTematicoPrincipal','eixoTematicoSecundario'])payload[key]=String(data.get(key)||'');
+          }else{
+            const file=data.get(section);
+            if(!file?.size||file.size>50*1024*1024)throw Error('Selecione um arquivo de até 50 MB.');
+            payload.institutionalEvidence=module.receiptEvidence(data);
+            payload.section=section==='foto'?'PHOTO':'MATERIAL';
+            payload.fileRevision=section==='foto'?item.canonicalPhotoRevision:item.canonicalMaterialBasis.requirementRevision;
+            const mime={pdf:'application/pdf',ppt:'application/vnd.ms-powerpoint',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',odp:'application/vnd.oasis.opendocument.presentation',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[file.name.split('.').pop().toLowerCase()];
+            if(!mime||(file.type&&file.type!==mime))throw Error('O formato do arquivo é incompatível.');
+            payload.arquivo={name:file.name,mime,conteudoBase64:await lerArquivoBase64(file)};
+          }
+          if(ticket!==geracaoModal_||!form.isConnected)return;
+          await executarPostApresentacao('/v2/apresentacoes/titulo-eixo/registrar',payload,{form:form,acao:'REGISTRO_ADMINISTRATIVO'});
+        }catch(error){mostrarErroModal(error.message,form);}finally{delete form.dataset.busy;}
+      });
+    }catch(error){atualizarModalConteudo('<p role="alert">'+ui.escaparHtml(error.message)+'</p>',{geracaoModal:ticket});}
+  }
   function abrirModalTituloEixo(id, regularizacao) {
     var item = estado.itensPorId[id];
 
@@ -2098,7 +2156,9 @@
   }
   document.addEventListener('submit',function(event){var form=event.target;if(!form.matches('[data-compatibility-form]'))return;event.preventDefault();var fd=new FormData(form),payload={idApresentacao:String(fd.get('idApresentacao')),unitRevision:Number(fd.get('unitRevision')),sessionRevision:Number(fd.get('sessionRevision')),action:String(fd.get('action')),reason:String(fd.get('reason'))};if(payload.action==='DECIDE'){payload.outcome=String(fd.get('outcome'));payload.basisDigest=String(fd.get('basisDigest'));}executarPostApresentacao('/v2/apresentacoes/compatibilidade',payload,{form:form,acao:'REGISTRAR_COMPATIBILIDADE'});});
   var planningData=null,planningCycle='';
-  document.addEventListener('portal:act-session-cleared',function(){planningData=null;planningCycle='';});
+  function clearPlanningData(){planningData=null;planningCycle='';}
+  document.addEventListener('portal:act-session-cleared',clearPlanningData);
+  document.addEventListener('portal:act-session-suspended',clearPlanningData);
   function planningOption(value,label,selected){return '<option value="'+ui.escaparHtml(value)+'"'+(selected?' selected':'')+'>'+ui.escaparHtml(label)+'</option>';}
   function abrirPlanejamento(cycleId){
     abrirModalBase('Ciclos e sessões','<p>Carregando planejamento...</p>');var generation=geracaoModal_;
@@ -2127,7 +2187,9 @@
     }).catch(function(e){if(generation===geracaoModal_)abrirModalBase('Ciclos e sessões','<p>'+ui.escaparHtml(e.message)+'</p>')});
   }
   var incidenceData=null;
-  document.addEventListener('portal:act-session-cleared',function(){incidenceData=null;});
+  function clearIncidenceData(){incidenceData=null;}
+  document.addEventListener('portal:act-session-cleared',clearIncidenceData);
+  document.addEventListener('portal:act-session-suspended',clearIncidenceData);
   function abrirIncidencia(){
     var target=document.getElementById('planning-incidence'),generation=geracaoModal_;if(!target)return;target.textContent='Conferindo os fatos de Membros e as obrigações do ciclo...';
     api.apiGet('/admin/apresentacoes/incidencia',{cycleId:planningCycle}).then(function(answer){
@@ -2147,7 +2209,9 @@
   document.addEventListener('click',function(e){var b=e.target.closest('[data-cycle-parameter-specialized]');if(!b)return;var id=b.dataset.cycleId,modal=b.closest('.modal-backdrop');if(modal?.hasAttribute('data-geapa-dirty')){modal.querySelector('[data-feedback]').textContent='Salve o rascunho antes de abrir as definições.';return;}global.PortalDesign.closeDetailDialog(modal);if(b.dataset.cycleParameterSpecialized==='quotas')abrirCotas(id);if(b.dataset.cycleParameterSpecialized==='materials')abrirDefinicoesEntrega(id,'MATERIAL');if(b.dataset.cycleParameterSpecialized==='publication')abrirDefinicoesEntrega(id,'PUBLICATION');if(b.dataset.cycleParameterSpecialized==='themes')abrirRegrasTematicas(id);});
   function voltarParametrosCiclo(id){fecharModal();document.dispatchEvent(new CustomEvent('portal:cycle-parameters',{detail:{cycleId:id}}));}
   var quotaData=null;
-  document.addEventListener('portal:act-session-cleared',function(){quotaData=null;});
+  function clearQuotaData(){quotaData=null;}
+  document.addEventListener('portal:act-session-cleared',clearQuotaData);
+  document.addEventListener('portal:act-session-suspended',clearQuotaData);
   function abrirCotas(cycleId,cursor){
     abrirModalBase('Cotas e fila temática','<p>Carregando...</p>');var generation=geracaoModal_;
     api.apiGet('/admin/apresentacoes/cotas',Object.assign({cycleId:cycleId},cursor?{cursor:cursor}:{})).then(function(answer){
@@ -2173,7 +2237,9 @@
     var button=form.querySelector('button[type="submit"]');button.disabled=true;api.apiPost('/admin/apresentacoes/cotas/salvar',{payload:JSON.stringify(payload)}).then(function(answer){if(generation!==geracaoModal_)return;if(!answer.ok)throw Error(answer.message||'Não foi possível registrar a decisão.');invalidarCacheApresentacoes();abrirCotas(d.cycleId);}).catch(function(e){if(generation===geracaoModal_){var feedback=document.createElement('p');feedback.setAttribute('role','alert');feedback.textContent=e.message;form.append(feedback);button.disabled=false;}});
   });
   var themePolicyData=null,themeAxisSequence=0;
-  document.addEventListener('portal:act-session-cleared',function(){themePolicyData=null;});
+  function clearThemePolicyData(){themePolicyData=null;}
+  document.addEventListener('portal:act-session-cleared',clearThemePolicyData);
+  document.addEventListener('portal:act-session-suspended',clearThemePolicyData);
   function eixoFormulario(axis){var i=themeAxisSequence++;function esc(v){return ui.escaparHtml(String(v||''));}return '<fieldset data-theme-axis="'+i+'"><legend>Eixo temático</legend><label>Código<input name="code_'+i+'" value="'+esc(axis.code)+'" pattern="[A-Za-z][A-Za-z0-9_-]{0,31}" required></label><label>Nome<input name="label_'+i+'" value="'+esc(axis.label)+'" maxlength="120" required></label><label>Descrição<textarea name="description_'+i+'" maxlength="2000">'+esc(axis.description)+'</textarea></label><button type="button" class="secondary-button" data-remove-axis>Remover eixo</button></fieldset>';}
   function abrirRegrasTematicas(cycleId){
     abrirModalBase('Temas, eixos e prazo de análise','<p>Carregando configurações...</p>');var generation=geracaoModal_;
@@ -2191,7 +2257,9 @@
     api.apiPost('/admin/apresentacoes/regras/salvar',{payload:JSON.stringify(payload)}).then(function(answer){if(generation!==geracaoModal_)return;if(!answer.ok)throw Error(answer.message||'Não foi possível registrar as regras.');invalidarCacheApresentacoes();voltarParametrosCiclo(d.cycleId);}).catch(function(e){if(generation===geracaoModal_){var feedback=document.createElement('p');feedback.setAttribute('role','alert');feedback.textContent=e.message;form.append(feedback);button.disabled=false;}});
   });
   var deliveryPolicyData=null,deliveryItemSequence=0;
-  document.addEventListener('portal:act-session-cleared',function(){deliveryPolicyData=null;});
+  function clearDeliveryPolicyData(){deliveryPolicyData=null;}
+  document.addEventListener('portal:act-session-cleared',clearDeliveryPolicyData);
+  document.addEventListener('portal:act-session-suspended',clearDeliveryPolicyData);
   function deliveryEsc(v){return ui.escaparHtml(String(v==null?'':v));}
   function deliveryItemRow(item,group){var i=deliveryItemSequence++;return '<fieldset data-delivery-item="'+i+'" data-group="'+group+'"><legend>Item</legend><label>Código<input name="itemCode_'+i+'" value="'+deliveryEsc(item.key||item.itemId)+'" required maxlength="40"></label><label>Descrição<input name="itemLabel_'+i+'" value="'+deliveryEsc(item.label)+'" required maxlength="300"></label><button type="button" class="secondary-button" data-delivery-remove>Remover item</button></fieldset>';}
   function deliveryItemList(items,group,title){return '<h4>'+title+'</h4><div data-delivery-items="'+group+'">'+items.map(function(i){return deliveryItemRow(i,group)}).join('')+'</div><button type="button" class="secondary-button" data-delivery-add="'+group+'">Adicionar item</button>';}
@@ -2691,8 +2759,7 @@
   function salvarTituloEixo(form) {
     var dados=new FormData(form),mode=String(dados.get('regularizacao')||'enviar');
     var payload={idApresentacao:dados.get('idApresentacao'),tituloApresentacao:dados.get('tituloApresentacao'),eixoTematicoPrincipal:dados.get('eixoTematicoPrincipal'),eixoTematicoSecundario:dados.get('eixoTematicoSecundario'),observacoes:dados.get('observacoes')};
-    if(!['enviar','regularizar','registrar'].includes(mode))return;
-    if(mode==='registrar'){import('/assets/act-ui/theme-extraordinary.mjs').then(function(module){Object.assign(payload,module.institutionalEvidence(dados));return executarPostApresentacao('/v2/apresentacoes/titulo-eixo/registrar',payload,{form:form,acao:'REGISTRAR_TEMA_INSTITUCIONAL'});}).catch(function(erro){mostrarErroModal(erro.message,form);});return;}
+    if(!['enviar','regularizar'].includes(mode))return;
     executarPostApresentacao('/v2/apresentacoes/titulo-eixo/'+mode,payload,{form:form,acao:mode==='regularizar'?'REGULARIZAR_TEMA':'ENVIAR_TITULO_EIXO'});
   }
 

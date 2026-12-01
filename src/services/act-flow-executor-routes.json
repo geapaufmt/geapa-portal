@@ -8,6 +8,7 @@
     "/admin/atividades/substituicao",
     "/admin/ciclos-semestres/ciclo",
     "/admin/ciclos-semestres/parametros/salvar",
+    "/admin/eixos-tematicos/salvar",
     "/admin/atividades/modelos/original",
     "/admin/atividades/modelos/aprovar",
     "/admin/atividades/modelos/disponibilidade",

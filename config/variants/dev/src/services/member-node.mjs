@@ -6,7 +6,7 @@ const hash=async v=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new 
 const terminal=v=>['COMPLETED','FAILED'].includes(v?.receipt?.state);
 export function createMemberNode({auth,db,storage,config,fetchImpl=fetch,attest}){
  const active=new Set(),controllers=new Set();
- const scope=intent=>config.enabled&&config.admissionsEnabled!==false&&config.actorUids.includes(auth.uid)&&(intent.route?.startsWith('/admin/')||config.selfUids.includes(auth.uid));
+ const scope=intent=>config.enabled&&config.admissionsEnabled!==false&&config.actorUids.includes(auth.uid)&&(!config.portalRoutes||config.portalRoutes.includes(intent.route))&&(intent.route?.startsWith('/admin/')||config.selfUids.includes(auth.uid));
  function clear(){for(const c of controllers)c.abort();controllers.clear();}
  auth.listeners?.add(clear);
  async function request(action,value,t=auth.capture(),candidate=false){
