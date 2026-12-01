@@ -168,6 +168,12 @@
     document.addEventListener('portal:justificativas-atualizadas', function atualizarJustificativas() {
       invalidarCacheJustificativas();
     });
+    document.addEventListener('portal:open-presentation-regularize', function abrirRegularizacaoAtividade(evento) {
+      var idAtividade = evento.detail && evento.detail.idAtividade;
+      if (typeof idAtividade === 'string' && idAtividade.trim()) {
+        abrirRegistroAdministrativoPorAtividade(idAtividade.trim());
+      }
+    });
 
     document.addEventListener('portal:navigationchange', function aoNavegar(evento) {
       var rota = evento.detail && evento.detail.rota;
@@ -175,6 +181,8 @@
 
       if (rota && ROTAS[rota.id]) {
         carregarTela(rota.id);
+      } else {
+        estado.rotaAtual = '';
       }
 
       if (rota && rota.id === 'frequencia' && evento.detail.motivo === 'justificativas-redirecionadas') {
@@ -1974,6 +1982,47 @@
     var form=event.target;if(!form.matches('[data-theme-extraordinary-form]'))return;event.preventDefault();
     executarPostApresentacao('/v2/apresentacoes/titulo-eixo/revogar',{idApresentacao:new FormData(form).get('idApresentacao'),confirmed:true},{form:form,acao:'REVOGAR_REGULARIZACAO'});
   });
+  async function abrirRegistroAdministrativoPorAtividade(idAtividade) {
+    var ticket = abrirModalBase('Registro administrativo extraordinário', '<p>Consultando apresentações elegíveis da atividade…</p>');
+    try {
+      var resposta = await api.apiGet('/v2/atividades/relacoes', { idAtividade: idAtividade });
+      if (ticket !== geracaoModal_) return;
+      if (!resposta || !resposta.ok || !resposta.data) {
+        throw Error((resposta && resposta.message) || 'Não foi possível consultar as apresentações desta atividade.');
+      }
+      var apresentacoes = Array.isArray(resposta.data.apresentacoes) ? resposta.data.apresentacoes : [];
+      var elegiveis = [];
+      apresentacoes.forEach(function registrar(item) {
+        if (!item || !item.idApresentacao) return;
+        estado.itensPorId[item.idApresentacao] = item;
+        if (item.acoesGestao && item.acoesGestao.podeRegistrarRegularizacaoTema === true) {
+          elegiveis.push(item);
+        }
+      });
+      if (!elegiveis.length) {
+        atualizarModalConteudo('<p role="status">Nenhuma apresentação elegível com pendência documental encontrada para esta atividade.</p>', { geracaoModal: ticket });
+        return;
+      }
+      if (elegiveis.length === 1) {
+        abrirRegistroAdministrativo(elegiveis[0].idApresentacao);
+        return;
+      }
+      var esc = ui.escaparHtml;
+      var botoes = elegiveis.map(function (item) {
+        var pend = [];
+        if (item.regularizacaoDocumental?.tema) pend.push('Título/eixos');
+        if (item.regularizacaoDocumental?.material) pend.push('Slide/material');
+        if (item.regularizacaoDocumental?.foto) pend.push('Foto');
+        return '<button type="button" class="secondary-button" data-portal-v2-action="registrar-tema" data-id-apresentacao="' + esc(item.idApresentacao) + '">' +
+          esc((item.nomeApresentador || item.idPessoaPrincipal || item.idApresentacao) + ' — ' + (item.tema || item.tituloApresentacao || item.idApresentacao)) +
+          (pend.length ? ' (' + esc(pend.join(', ')) + ')' : '') +
+          '</button>';
+      }).join('');
+      atualizarModalConteudo('<div class="presentation-card-actions"><p>Selecione a apresentação para registro administrativo extraordinário:</p>' + botoes + '</div>', { geracaoModal: ticket });
+    } catch (error) {
+      atualizarModalConteudo('<p role="alert">' + ui.escaparHtml((error && error.message) || 'Falha ao consultar apresentações.') + '</p>', { geracaoModal: ticket });
+    }
+  }
   async function abrirRegistroAdministrativo(id){
     const item=estado.itensPorId[id],sections=item?.regularizacaoDocumental;
     if(!sections||!item.acoesGestao?.podeRegistrarRegularizacaoTema)return;
@@ -2011,7 +2060,7 @@
             if(!file?.size||file.size>50*1024*1024)throw Error('Selecione um arquivo de até 50 MB.');
             payload.institutionalEvidence=module.receiptEvidence(data);
             payload.section=section==='foto'?'PHOTO':'MATERIAL';
-            payload.fileRevision=section==='foto'?item.canonicalPhotoRevision:item.canonicalMaterialBasis.requirementRevision;
+            payload.fileRevision=section==='foto'?(item.canonicalPhotoRevision??0):(item.canonicalMaterialBasis?.requirementRevision??0);
             const mime={pdf:'application/pdf',ppt:'application/vnd.ms-powerpoint',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',odp:'application/vnd.oasis.opendocument.presentation',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[file.name.split('.').pop().toLowerCase()];
             if(!mime||(file.type&&file.type!==mime))throw Error('O formato do arquivo é incompatível.');
             payload.arquivo={name:file.name,mime,conteudoBase64:await lerArquivoBase64(file)};
@@ -3602,7 +3651,7 @@
           };
           fecharModal();
           invalidarCacheApresentacoes();
-          carregarTela(estado.rotaAtual || 'admin-apresentacoes');
+          if (estado.rotaAtual && ROTAS[estado.rotaAtual]) carregarTela(estado.rotaAtual);
           ui.mostrarToast({ type: 'success', title: 'Operacao concluida', message: resolution.message });
         } else {
           mostrarErroModal(resolution.message, config.form, {});
@@ -3702,15 +3751,17 @@
         invalidarCacheApresentacoes();
         notificarApresentacoesAtualizadas(payload, feedback.data);
         marcarTimingApresentacaoDev_(timing, 'F5', 'REFRESH_INICIADO');
-        carregarTela(estado.rotaAtual || 'minhas-apresentacoes', {
-          onResponse: function() {
-            marcarTimingApresentacaoDev_(timing, 'F6', 'REFRESH_CONCLUIDO');
-          },
-          onRendered: function() {
-            marcarTimingApresentacaoDev_(timing, 'F7', 'RENDER_ADMIN_RECOMPOSTO');
-            publicarTimingApresentacaoDev_(timing);
-          }
-        });
+        if (estado.rotaAtual && ROTAS[estado.rotaAtual]) {
+          carregarTela(estado.rotaAtual, {
+            onResponse: function() {
+              marcarTimingApresentacaoDev_(timing, 'F6', 'REFRESH_CONCLUIDO');
+            },
+            onRendered: function() {
+              marcarTimingApresentacaoDev_(timing, 'F7', 'RENDER_ADMIN_RECOMPOSTO');
+              publicarTimingApresentacaoDev_(timing);
+            }
+          });
+        }
         ui.atualizarToast(toastId, {
           type: sucesso.type,
           title: sucesso.title,

@@ -161,6 +161,7 @@
       if(action==='attendance-authorization'){global.PortalRecordActions.attendanceAuthorization({activityId:id,anchor:optionsButton,api});return;}
       if(action==='window'){global.PortalRecordActions.window({activityId:id,anchor:optionsButton,api});return;}
       if(action==='attendance'||action==='attendance-view'){document.dispatchEvent(new CustomEvent('portal:open-attendance',{detail:{idAtividade:id,readOnly:action==='attendance-view'}}));return;}
+      if(action==='presentation-regularize'){document.dispatchEvent(new CustomEvent('portal:open-presentation-regularize',{detail:{idAtividade:id,anchor:optionsButton}}));return;}
       const command={publish:'publicar',hide:'ocultar',cancel:'cancelar',reopen:'reabrir'}[action];
       if(command){state.details[id]={...(state.details[id]||{}),canonicalActivityRevision:data.revision};executeStateAction(command,id,optionsButton);return;}
       openDetail(id,true,action);
