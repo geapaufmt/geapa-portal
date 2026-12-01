@@ -284,3 +284,175 @@ test('Norms UI unifies cards in priority pattern, adds metadata modal, and isola
   a(modal.includes('Não inicia conferência normativa'));
   a(modal.includes('NC01_2025'));
 });
+
+test('Complemento Aceite PROD: saneamento editorial dos 8 eixos, chips de palavras-chave, datas pt-BR, PDF e remoção de informações complementares', async () => {
+  const { JSDOM } = require('jsdom');
+  const { registerHooks } = require('node:module');
+  const m = await import(pathToFileURL(path.resolve('build/typescript/axis-directory.mjs')).href);
+
+  const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII'];
+  const baseItems = romans.map((roman, i) => ({
+    code: 'EIXO_0' + (i + 1),
+    order: i + 1,
+    roman,
+    name: 'Eixo Canônico ' + (i + 1),
+    shortName: 'Eixo ' + (i + 1),
+    formLabel: roman + ' - Eixo ' + (i + 1),
+    summary: 'Resumo do eixo ' + (i + 1),
+    active: true,
+    documentedUpdatedAt: '2026-04-12T13:08:04-04:00',
+    examples: ['Exemplo planilha legado ' + (i + 1)],
+    keywords: ['kw_planilha_' + (i + 1)],
+    disciplines: ['Disc_planilha_' + (i + 1)],
+    complementaryInfo: i === 0 ? 'Nota orientativa complementar inicial.' : '',
+    guide: {
+      scope: 'Abrangência do eixo ' + (i + 1),
+      examples: ['Exemplo canônico ' + (i + 1)],
+      keywords: ['tag1_' + (i + 1), 'tag2_' + (i + 1)],
+      disciplines: ['Disciplina ' + (i + 1)]
+    },
+    administrativeNotes: i === 0 ? 'Nota interna Diretoria' : ''
+  }));
+
+  // 1) Consulta pública e administrativa sem seções de planilha e sem textos fixos legados
+  for (const ax of baseItems) {
+    for (const isAdmin of [false, true]) {
+      const detail = m.renderAxisDetail(ax, 2, isAdmin);
+      a(!detail.includes('Exemplos da planilha oficial'));
+      a(!detail.includes('Classificação da planilha'));
+      a(!detail.includes('planilha institucional'));
+      a(!detail.includes('Regimento Interno do GEAPA (2026)'));
+      a(!detail.includes('Esta transcrição não declara vigência normativa'));
+      a(detail.includes('class="geapa-axis-tags"'));
+      a(detail.includes('12/04/2026'));
+      a(detail.includes('Versão publicada'));
+      if (ax.order === 1) {
+        a(detail.includes('Informações complementares'));
+        a(detail.includes('Nota orientativa complementar inicial.'));
+      } else {
+        a(!detail.includes('Informações complementares'));
+      }
+      if (isAdmin) {
+        a(detail.includes('data-axis-history-open'));
+      } else {
+        a(!detail.includes('Nota interna Diretoria'));
+      }
+    }
+  }
+
+  // 2) Documento oficial JSON e PDF sem conteúdo legado de planilha e com Informações complementares apenas quando preenchido
+  const dir = {
+    schemaVersion: 'axis-directory-v1',
+    revision: 2,
+    contentHash: 'e'.repeat(64),
+    items: baseItems
+  };
+  const doc = m.buildOfficialAxisGuideDocument(dir);
+  a.equal(doc.nature, 'ORIENTATIVE');
+  a(!('regimentReference' in doc));
+  a.equal(doc.sections[0].complementaryInfo, 'Nota orientativa complementar inicial.');
+  a(!('complementaryInfo' in doc.sections[1]));
+  a(!JSON.stringify(doc).includes('Exemplo planilha legado'));
+  a(!JSON.stringify(doc).includes('Disc_planilha_'));
+
+  const pdfTexts = [];
+  class FakePdf {
+    setProperties() {}
+    splitTextToSize(text) { return [String(text)]; }
+    addPage() {}
+    text(t) { pdfTexts.push(String(t)); }
+    getNumberOfPages() { return 1; }
+    setPage() {}
+    setFontSize() {}
+  }
+  m.renderOfficialAxisGuidePdf(dir, FakePdf);
+  const pdfJoined = pdfTexts.join('\n');
+  a(!pdfJoined.includes('Exemplo planilha legado'));
+  a(!pdfJoined.includes('Disc_planilha_'));
+  a(pdfJoined.includes('Nota orientativa complementar inicial.'));
+  a(pdfJoined.includes('12/04/2026'));
+
+  // 3) Compatibilidade de parsePublicAxes com formato limpo (5/6 seções) e legado (9 seções)
+  const mkBase = { schemaVersion: 'geapa-public-v2.1', published: true, sanitized: true, revision: 2, sourceHash: 'f'.repeat(64), title: 'T', subtitle: 'S' };
+  const idxSections = baseItems.map(ax => ({ id: 'EIXOS_2_' + ax.code, subtitle: ax.code, order: ax.order }));
+  const cleanPages = baseItems.map((ax, i) => ({
+    ...mkBase,
+    id: idxSections[i].id,
+    title: ax.name,
+    subtitle: ax.summary,
+    sections: [
+      { id: 'identity', title: 'Identificação', subtitle: '', text: [ax.code, ax.roman, ax.shortName, ax.formLabel, 'Ativo', '2026-12-01'].join('\n'), order: 0 },
+      { id: 'scope', title: 'O que abrange', subtitle: '', text: ax.guide.scope, order: 1 },
+      { id: 'guide-examples', title: 'Exemplos de temas', subtitle: '', text: ax.guide.examples.join('\n'), order: 2 },
+      { id: 'guide-keywords', title: 'Palavras-chave', subtitle: '', text: ax.guide.keywords.join('\n'), order: 3 },
+      { id: 'guide-disciplines', title: 'Disciplinas relacionadas', subtitle: '', text: ax.guide.disciplines.join('\n'), order: 4 },
+      ...(ax.complementaryInfo ? [{ id: 'complementary-info', title: 'Informações complementares', subtitle: '', text: ax.complementaryInfo, order: 5 }] : [])
+    ]
+  }));
+  const parsedClean = m.parsePublicAxes({ index: { ...mkBase, id: 'eixos-tematicos', sections: idxSections }, pages: cleanPages });
+  a.equal(parsedClean.items.length, 8);
+  a.equal(parsedClean.items[0].complementaryInfo, 'Nota orientativa complementar inicial.');
+  a.equal(parsedClean.items[1].complementaryInfo, '');
+
+  // 4) Edição e remoção completa via DOM do modal administrativo (JSDOM)
+  const dom = new JSDOM('<main id="placeholder-content"></main>', { url: 'https://synthetic.invalid', pretendToBeVisual: true });
+  const { window } = dom;
+  for (const key of ['window', 'document', 'HTMLElement', 'Element', 'HTMLInputElement', 'HTMLTextAreaElement', 'HTMLFormElement', 'HTMLSelectElement', 'FormData', 'CustomEvent', 'MutationObserver', 'requestAnimationFrame']) {
+    globalThis[key] = key === 'window' ? window : window[key];
+  }
+  const hook = registerHooks({
+    resolve(specifier, context, next) {
+      if (specifier.startsWith('/assets/')) return { url: pathToFileURL(path.resolve('dist/dev', specifier.slice(1))).href, shortCircuit: true };
+      return next(specifier, context);
+    }
+  });
+  let savedPayload = null;
+  let route = 'admin-eixos-tematicos';
+  window.PortalGeapaNavigation = { getRotaAtual: () => route };
+  window.PortalGeapaApi = {
+    apiGet: async () => ({
+      ok: true,
+      data: {
+        schemaVersion: 'axis-directory-v1',
+        revision: 2,
+        contentHash: 'e'.repeat(64),
+        validUntil: Date.now() + 60000,
+        draftRevision: 0,
+        rights: { canManage: true, canPublish: true, canPropose: true, canVote: false },
+        history: [{ revision: 2, contentId: 'EIXOS_2', publishedAt: '2026-12-01T14:00:00Z', itemCount: 8, reason: 'Base' }],
+        items: baseItems
+      }
+    }),
+    apiPost: async (_route, body) => {
+      savedPayload = JSON.parse(body.payload);
+      return { ok: true };
+    }
+  };
+  try {
+    await import(pathToFileURL(path.resolve('dist/dev/assets/act-ui/axis-directory.mjs')).href);
+    await new Promise(r => setImmediate(r));
+    document.querySelector('[data-axis-edit="EIXO_01"]').click();
+    const form = document.querySelector('[data-axis-edit-form]');
+    a.ok(form);
+    const compField = form.querySelector('textarea[name="complementaryInfo"]');
+    a.equal(compField.value, 'Nota orientativa complementar inicial.');
+    compField.value = '';
+    form.dispatchEvent(new window.Event('submit', { bubbles: true, cancelable: true }));
+    // Open detail after local draft edit to confirm empty section stays hidden immediately
+    document.querySelector('[data-axis-detail="EIXO_01"]').click();
+    const dialogHtml = document.querySelector('.geapa-axis-dialog').outerHTML;
+    a(!dialogHtml.includes('Informações complementares'));
+    a(!dialogHtml.includes('Nota orientativa complementar inicial.'));
+    document.querySelector('[data-admin-modal-close]').click();
+    // Save draft and verify payload carries empty complementaryInfo string
+    document.querySelector('[data-axis-save-draft]').click();
+    await new Promise(r => setImmediate(r));
+    a.equal(savedPayload.action, 'DRAFT_SAVE');
+    a.equal(savedPayload.items[0].complementaryInfo, '');
+  } finally {
+    route = 'login';
+    document.dispatchEvent(new window.Event('portal:navigationchange'));
+    hook.deregister();
+    window.close();
+  }
+});
