@@ -192,6 +192,7 @@ export interface NormInstrumentView {
  metadataHistory?: NormMetadataHistoryEntry[];
  canEditMetadata?: boolean;
  pendingAlreadyEffective: boolean;
+ pendingDocumentUpdate?: null | {operationKind?: string; effectiveFrom: string; approvedOn?: string | null; officialDenomination?: string; notice?: string; appliesToVersionId?: string | null};
  versions: NormVersionView[];
  updates: NormUpdateView[];
 }
@@ -327,7 +328,8 @@ export function renderNormManagementOverview(m: NormManagementView, selectedInst
    </header>
    <small>${esc(kindLabel)} · ${esc(numLabel)}${esc(inst.officialDenomination || inst.title)} · ID ${esc(inst.id)}</small>
    <p>${esc(inst.description)}</p>
-   ${current ? `<p><strong>${esc(current.officialDenomination || current.version)}</strong> · Vigência desde ${esc(fmtDate(current.effectiveFrom))} (revisão documental ${current.editorialRevision})${current.supersededPendingPublication ? ' · <strong>Há atualização normativa já vigente em conferência</strong>' : ''}</p>` : ''}
+   ${current ? `<p><strong>${esc(current.officialDenomination || current.version)}</strong> · Vigência cadastrada desde ${esc(fmtDate(current.effectiveFrom))} (revisão documental ${current.editorialRevision})${current.supersededPendingPublication ? (activeUpd ? ' · <strong>Há atualização normativa já vigente em conferência</strong>' : ' · <strong>Há atualização normativa já vigente aguardando registro documental</strong>') : ''}</p>` : ''}
+   ${inst.pendingDocumentUpdate && !activeUpd ? `<p class="geapa-detail-note">${esc(inst.pendingDocumentUpdate.notice || 'Atualização normativa com vigência institucional em curso aguardando cadastro no workspace.')}</p>` : ''}
    ${upcoming ? `<p><strong>Vigência futura:</strong> ${esc(upcoming.officialDenomination || upcoming.version)} a partir de ${esc(fmtDate(upcoming.effectiveFrom))}</p>` : ''}
    ${activeUpd ? `<p class="geapa-detail-note">${esc(UPDATE_STATE_LABELS[activeUpd.state] || activeUpd.state)} · Prazo: ${esc(fmtDate(activeUpd.conference.endCivilDate))} (${esc(activeUpd.conference.timezone)})</p>` : ''}
    <footer class="geapa-record-foot">
@@ -406,9 +408,9 @@ export function renderInstrumentWorkspace(m: NormManagementView, inst: NormInstr
  const historyHtml = inst.versions.map(v => `<article class="geapa-record norm-version-card" data-norm-version="${esc(v.id)}">
   <header class="geapa-record-head">
    <h4>${esc(v.officialDenomination || v.version)} · Revisão documental ${v.editorialRevision}</h4>
-   ${badge(VALIDITY_LABELS[v.validityState] || v.validityState, v.validityState === 'VIGENCIA_FUTURA' || v.supersededPendingPublication)}
+   ${badge(v.validityState === 'VIGENTE' && v.supersededPendingPublication ? 'Edição anterior · Atualização já vigente' : (VALIDITY_LABELS[v.validityState] || v.validityState), v.validityState === 'VIGENCIA_FUTURA' || v.supersededPendingPublication)}
   </header>
-  ${v.supersededPendingPublication ? '<p class="geapa-detail-note">Atenção: existe atualização normativa já vigente aguardando conclusão da conferência documental.</p>' : ''}
+  ${v.supersededPendingPublication ? `<p class="geapa-detail-note">Atenção: existe atualização normativa já vigente aguardando ${activeUpd ? 'conclusão da conferência documental' : 'cadastro e publicação da nova versão documental no Portal'}.</p>` : ''}
   ${detailFacts([
    ['Denominação oficial', v.officialDenomination || v.version],
    ['Código interno da versão material', v.version],
@@ -456,7 +458,8 @@ export function renderInstrumentWorkspace(m: NormManagementView, inst: NormInstr
    ['Nome abreviado para exibição', inst.shortName || 'Padrão do instrumento'],
    ['Descrição ou assunto', inst.description]
   ])}
-  ${current ? `<p class="geapa-board-notice"><strong>${current.supersededPendingPublication ? 'Edição anterior (atualização já vigente em conferência)' : 'Versão vigente'}:</strong> ${esc(current.officialDenomination || current.version)} (${esc(current.version)} · rev. ${current.editorialRevision}) · Vigência desde ${esc(fmtDate(current.effectiveFrom))}${current.publishedAt ? ` · Publicada em ${esc(fmtDateTime(current.publishedAt))}` : ''}</p>` : ''}
+  ${current ? `<p class="geapa-board-notice"><strong>${current.supersededPendingPublication ? (activeUpd ? 'Edição cadastrada anterior (atualização já vigente em conferência)' : 'Versão cadastrada no workspace (há atualização já vigente pendente de cadastro)') : 'Versão vigente'}:</strong> ${esc(current.officialDenomination || current.version)} (${esc(current.version)} · rev. ${current.editorialRevision}) · Vigência desde ${esc(fmtDate(current.effectiveFrom))}${current.publishedAt ? ` · Publicada em ${esc(fmtDateTime(current.publishedAt))}` : ''}</p>` : ''}
+  ${inst.pendingDocumentUpdate && !activeUpd ? `<p class="geapa-board-notice" role="status"><strong>Situação normativa comprovada e atualização documental pendente (${esc(fmtDate(inst.pendingDocumentUpdate.effectiveFrom))}):</strong> ${esc(inst.pendingDocumentUpdate.officialDenomination || 'Atualização normativa vigente')} — ${esc(inst.pendingDocumentUpdate.notice || 'Aguardando cadastro da nova versão via “Atualizar documento”.')}</p>` : ''}
   ${upcoming ? `<p class="geapa-board-notice"><strong>Versão publicada com vigência futura:</strong> ${esc(upcoming.officialDenomination || upcoming.version)} (${esc(upcoming.version)}) · Início da vigência em ${esc(fmtDate(upcoming.effectiveFrom))}</p>` : ''}
   ${inst.revocation ? `<p class="geapa-board-notice"><strong>Instrumento revogado:</strong> Aprovação em ${esc(fmtDate(inst.revocation.approvedOn))} · Vigência da revogação em ${esc(fmtDate(inst.revocation.effectiveFrom))}. ${esc(inst.revocation.summary)}</p>` : ''}
   ${activeConferenceHtml}

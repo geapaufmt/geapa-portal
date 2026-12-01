@@ -417,7 +417,7 @@ export function renderPublicDocumentsHtml(items: PublicDocumentItem[]): string {
     const pendingEffectiveHtml = item.pendingEffectiveUpdate
       ? `<div class="geapa-board-notice" role="status" data-document-pending-effective><strong>Atenção — atualização institucional já vigente (${esc(formatBrDate(item.pendingEffectiveUpdate.effectiveFrom))}):</strong> ${esc(item.pendingEffectiveUpdate.notice)}</div>`
       : '';
-    const shaHtml = item.officialSha256
+    const shaHtml = item.officialSha256 && item.officialFileIntegrity?.custodyVerifiedByCore !== false
       ? `<p class="geapa-detail-note" data-document-sha256>SHA-256 do PDF oficial custodiado pelo Core: <code>${esc(item.officialSha256)}</code> · Link externo declarado (bytes da URL externa não são verificados automaticamente pelo Core).</p>`
       : '';
     const upcomingHtml = item.upcomingVersion

@@ -456,3 +456,112 @@ test('Complemento Aceite PROD: saneamento editorial dos 8 eixos, chips de palavr
     window.close();
   }
 });
+
+test('Complemento Aceite PROD: pendingDocumentUpdate exibe atualizacao pendente sem simulacao de conferencia e sem falsa custodia v1', async () => {
+  const updates = await import(pathToFileURL(path.resolve('build/typescript/institutional-norm-updates.mjs')).href);
+  const pub = await import(pathToFileURL(path.resolve('build/typescript/public-pages.mjs')).href);
+
+  const mgmt = {
+    schemaVersion: 'institutional-norm-management-view-v1',
+    todayCuiaba: '2026-12-01',
+    conferenceBusinessDays: 3,
+    timezone: 'America/Cuiaba',
+    canInitiateUpdate: true,
+    canContestUpdate: false,
+    actingAsPresident: false,
+    competentRoleKey: 'DIRETOR_ADMINISTRATIVO',
+    boardId: '2026-2027',
+    availableMinutes: [],
+    instruments: [{
+      id: 'REGIMENTO_GEAPA',
+      revision: 1,
+      kind: 'REGIMENTO',
+      code: 'REGIMENTO',
+      number: null,
+      year: null,
+      officialDenomination: 'Regimento Interno',
+      title: 'Regimento Interno do GEAPA',
+      shortName: 'Regimento Interno',
+      displayLabel: 'Regimento Interno',
+      description: 'Estatuto organizacional.',
+      publicAccess: 'PUBLIC',
+      publicOrder: 1,
+      lifecycleState: 'ACTIVE',
+      currentVersionId: 'REGIMENTO_2026_OFICIAL_20260514',
+      latestPublishedVersionId: 'REGIMENTO_2026_OFICIAL_20260514',
+      activeUpdateId: null,
+      replacedByInstrumentId: null,
+      revocation: null,
+      canEditMetadata: true,
+      pendingAlreadyEffective: true,
+      pendingDocumentUpdate: {
+        operationKind: 'NORMATIVE_UPDATE',
+        effectiveFrom: '2026-11-26',
+        approvedOn: '2026-11-26',
+        officialDenomination: 'Atualização regimental de 26/11/2026',
+        notice: 'Atualização de 26/11/2026 já vigente aguardando cadastro.'
+      },
+      versions: [{
+        id: 'REGIMENTO_2026_OFICIAL_20260514',
+        instrumentId: 'REGIMENTO_GEAPA',
+        version: 'OFICIAL_20260514',
+        officialDenomination: 'Regimento Interno',
+        editorialRevision: 1,
+        status: 'CURRENT',
+        validityState: 'VIGENTE',
+        supersededPendingPublication: true,
+        approvedOn: '2026-05-14',
+        effectiveFrom: '2026-05-14',
+        submittedAt: null,
+        publishedAt: null,
+        coreIntegratedAt: null,
+        operationalIntegration: { integrated: false, integratedAt: null, policyRefs: [], note: 'Manual.' },
+        summary: '',
+        authorPersonId: null,
+        authorRoleKey: null,
+        officialFile: null,
+        publicUrl: 'https://drive.google.com/file/d/SYN/view',
+        minutesEvidence: null,
+        conferenceOutcome: null,
+        contestationsSummary: [],
+        editorialRevisions: [],
+        sourceUpdateId: null,
+        publicationOperationId: null
+      }],
+      updates: []
+    }]
+  };
+
+  const listHtml = updates.renderNormManagementOverview(mgmt, '');
+  a(listHtml.includes('aguardando registro documental'));
+  a(!listHtml.includes('já vigente em conferência'));
+  const detailHtml = updates.renderInstrumentWorkspace(mgmt, mgmt.instruments[0]);
+  a(detailHtml.includes('Situação normativa comprovada e atualização documental pendente'));
+  a(detailHtml.includes('Edição anterior · Atualização já vigente'));
+
+  const docParsed = pub.parsePublicDocument({
+    id: 'REGIMENTO_GEAPA',
+    schemaVersion: 'geapa-public-document-v1',
+    published: true,
+    sanitized: true,
+    type: 'Regimento Interno',
+    title: 'Regimento Interno do GEAPA',
+    summary: 'Estatuto.',
+    status: 'VIGENTE',
+    year: 2026,
+    publicUrl: 'https://drive.google.com/file/d/SYN/view',
+    order: 1,
+    officialSha256: null,
+    officialFileIntegrity: { officialSha256: null, custodyVerifiedByCore: false, externalUrlBytesVerified: false, correspondenceStatus: 'EXTERNAL_URL_DECLARED_UNVERIFIED_BYTES', note: 'Sem custódia Core.' },
+    pendingEffectiveUpdate: {
+      operationKind: 'NORMATIVE_UPDATE',
+      effectiveFrom: '2026-11-26',
+      approvedOn: '2026-11-26',
+      officialDenomination: 'Atualização regimental de 26/11/2026',
+      notice: 'Atualização vigente aguardando cadastro.'
+    }
+  });
+  const pubHtml = pub.renderPublicDocumentsHtml([docParsed]);
+  a(pubHtml.includes('data-document-pending-effective'));
+  a(!pubHtml.includes('SHA-256 do PDF oficial custodiado pelo Core'));
+});
