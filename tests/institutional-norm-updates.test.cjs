@@ -124,6 +124,10 @@ test('Public Documents UI differentiates vigentes, pending-effective warning, fu
  a(html.includes('2ª Versão Promulgada em: 14/05/2026 · Última Atualização em: 26/11/2026'));
  a(html.includes('data-document-pending-effective'));
  a(html.includes(sha));
+ a(html.includes('PDF oficial custodiado pelo Core'));
+ a(html.includes('bytes da URL externa não são verificados automaticamente pelo Core'));
+ a.equal(items[0].officialFileIntegrity.externalUrlBytesVerified,false);
+ a.equal(items[0].officialFileIntegrity.custodyVerifiedByCore,true);
  a(html.includes('Publicada · Vigência futura'));
  a(html.includes('Nova versão publicada com vigência futura (Edição Futura 2027)'));
  a(html.includes('Versões históricas anteriores (1)'));

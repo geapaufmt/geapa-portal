@@ -76,6 +76,14 @@ export interface ReplacedPublicInstrument {
   versions: PublicDocumentVersion[];
 }
 
+export interface OfficialFileIntegrity {
+  officialSha256: string;
+  custodyVerifiedByCore: boolean;
+  externalUrlBytesVerified: false;
+  correspondenceStatus: 'EXTERNAL_URL_DECLARED_UNVERIFIED_BYTES';
+  note: string;
+}
+
 export interface PublicDocumentItem {
   id: string;
   schemaVersion: string;
@@ -95,6 +103,7 @@ export interface PublicDocumentItem {
   effectiveFrom?: string;
   publishedAt?: number;
   officialSha256?: string;
+  officialFileIntegrity?: OfficialFileIntegrity | null;
   pendingEffectiveUpdate?: PendingEffectiveUpdate | null;
   upcomingVersion?: PublicDocumentVersion | null;
   historicalVersions?: PublicDocumentVersion[];
@@ -296,6 +305,18 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
       }).filter((x): x is ReplacedPublicInstrument => x !== null)
     : [];
   const officialSha256 = /^[a-f0-9]{64}$/.test(String(record['officialSha256'] || '')) ? String(record['officialSha256']) : '';
+  const rawInt = record['officialFileIntegrity'] && typeof record['officialFileIntegrity'] === 'object' && !Array.isArray(record['officialFileIntegrity'])
+    ? (record['officialFileIntegrity'] as Record<string, unknown>)
+    : null;
+  const officialFileIntegrity: OfficialFileIntegrity | null = officialSha256
+    ? Object.freeze({
+        officialSha256,
+        custodyVerifiedByCore: rawInt ? rawInt['custodyVerifiedByCore'] === true : true,
+        externalUrlBytesVerified: false as const,
+        correspondenceStatus: 'EXTERNAL_URL_DECLARED_UNVERIFIED_BYTES' as const,
+        note: sanitizeText(rawInt?.['note'] || 'O SHA-256 certifica exclusivamente o PDF oficial sob custódia imutável do Core; o Core não busca nem verifica os bytes da URL pública externa.', 400)
+      })
+    : null;
 
   return Object.freeze({
     id,
@@ -316,6 +337,7 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
     effectiveFrom: sanitizeCivilDate(record['effectiveFrom']),
     publishedAt: Number.isSafeInteger(Number(record['publishedAt'])) ? Number(record['publishedAt']) : 0,
     officialSha256,
+    officialFileIntegrity,
     pendingEffectiveUpdate,
     upcomingVersion,
     historicalVersions,
@@ -396,7 +418,7 @@ export function renderPublicDocumentsHtml(items: PublicDocumentItem[]): string {
       ? `<div class="geapa-board-notice" role="status" data-document-pending-effective><strong>Atenção — atualização institucional já vigente (${esc(formatBrDate(item.pendingEffectiveUpdate.effectiveFrom))}):</strong> ${esc(item.pendingEffectiveUpdate.notice)}</div>`
       : '';
     const shaHtml = item.officialSha256
-      ? `<p class="geapa-detail-note" data-document-sha256>Integridade conferida pelo Core (SHA-256): <code>${esc(item.officialSha256)}</code></p>`
+      ? `<p class="geapa-detail-note" data-document-sha256>SHA-256 do PDF oficial custodiado pelo Core: <code>${esc(item.officialSha256)}</code> · Link externo declarado (bytes da URL externa não são verificados automaticamente pelo Core).</p>`
       : '';
     const upcomingHtml = item.upcomingVersion
       ? `<div class="geapa-board-notice" data-document-upcoming><strong>Nova versão publicada com vigência futura (${esc(item.upcomingVersion.officialDenomination || item.upcomingVersion.versionLabel)}):</strong> início da vigência em ${esc(formatBrDate(item.upcomingVersion.effectiveFrom))}. ${item.upcomingVersion.summary ? esc(item.upcomingVersion.summary) + ' ' : ''}<a href="${esc(item.upcomingVersion.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar versão futura</a></div>`

@@ -194,6 +194,14 @@ export function normalizePublicDocument(raw) {
       }).filter(Boolean)
     : [];
   const officialSha256 = /^[a-f0-9]{64}$/.test(String(raw.officialSha256 || '')) ? String(raw.officialSha256) : '';
+  const rawInt = raw.officialFileIntegrity && typeof raw.officialFileIntegrity === 'object' ? raw.officialFileIntegrity : null;
+  const officialFileIntegrity = officialSha256 ? Object.freeze({
+    officialSha256,
+    custodyVerifiedByCore: rawInt ? rawInt.custodyVerifiedByCore === true : true,
+    externalUrlBytesVerified: false,
+    correspondenceStatus: 'EXTERNAL_URL_DECLARED_UNVERIFIED_BYTES',
+    note: sanitizeText(rawInt?.note || 'O SHA-256 certifica exclusivamente o PDF oficial sob custódia imutável do Core; o Core não busca nem verifica os bytes da URL pública externa.', 400)
+  }) : null;
 
   return Object.freeze({
     id,
@@ -215,6 +223,7 @@ export function normalizePublicDocument(raw) {
     effectiveFrom: sanitizeCivilDate(raw.effectiveFrom),
     publishedAt: Number.isSafeInteger(raw.publishedAt) ? raw.publishedAt : 0,
     officialSha256,
+    officialFileIntegrity,
     pendingEffectiveUpdate,
     upcomingVersion,
     historicalVersions,
