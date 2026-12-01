@@ -134,8 +134,7 @@ test('Public Documents UI differentiates vigentes, pending-effective warning, fu
  a(html.includes('01/02/2027'));
 });
 
-test('Member awareness banner renders all 5 mandatory fields (denomination, summary, effectiveFrom, link, "Tomei ciencia"), calls ACKNOWLEDGE_NORM, and never blocks access',async(t)=>{
- const bell=await loadBell();
+function mountBellDom(t){
  const dom=new JSDOM(`<!doctype html><html><body>
   <div id="notifications-menu" hidden>
    <button id="notifications-toggle" aria-expanded="false"></button>
@@ -147,42 +146,233 @@ test('Member awareness banner renders all 5 mandatory fields (denomination, summ
   </div>
   <main id="portal-app"><section id="placeholder-content">Conteúdo acessível</section></main>
  </body></html>`,{url:'https://geapa-convergencia-dev.web.app/'});
- t.after(()=>dom.window.close());
- global.window=dom.window;global.document=dom.window.document;global.HTMLElement=dom.window.HTMLElement;
- global.HTMLButtonElement=dom.window.HTMLButtonElement;global.Element=dom.window.Element;global.Node=dom.window.Node;
+ const win=dom.window,doc=win.document;
+ const keys=['window','document','HTMLElement','HTMLButtonElement','HTMLInputElement','HTMLSelectElement','HTMLTextAreaElement','Element','Node','Event','CustomEvent','KeyboardEvent','MouseEvent','MutationObserver'];
+ const prev=keys.map(k=>[k,Object.getOwnPropertyDescriptor(globalThis,k)]);
+ for(const k of keys){
+  Object.defineProperty(globalThis,k,{value:k==='window'?win:win[k],configurable:true,writable:true});
+ }
+ t.after(()=>{
+  for(const [k,desc] of prev){
+   if(desc)Object.defineProperty(globalThis,k,desc);
+   else delete globalThis[k];
+  }
+  win.close();
+ });
+ return {dom,win,doc};
+}
 
+function makePendingNorm(id,extra={}){
+ return {
+  noticeId:id,instrumentId:'REGIMENTO_GEAPA',instrumentTitle:'Regimento Interno do GEAPA',
+  versionId:'REG_V2_20261126',versionLabel:'V2_20261126',
+  officialDenomination:'2ª Versão Promulgada em: 14/05/2026 · Última Atualização em: 26/11/2026',
+  operationKind:'NORMATIVE_UPDATE',summary:'Alteração regimental aprovada em 26/11/2026.',
+  approvedOn:'2026-11-26',effectiveFrom:'2026-11-26',publishedAt:1796050000000,
+  publicUrl:'https://drive.google.com/file/d/SYN_V2_20261126/view',
+  disclaimer:'O registro de ciência não constitui concordância, aprovação ou renúncia a direitos e não impede o acesso às demais funcionalidades do Portal.',
+  ...extra
+ };
+}
+
+test('Priority norm notice renders as accessible Design System modal (replacing legacy banner) and confirms ACKNOWLEDGE_NORM cleanly',async(t)=>{
+ const bell=await loadBell();
+ const {win,doc}=mountBellDom(t);
  const posts=[];
- const notice={noticeId:'NNOT_1',instrumentId:'REGIMENTO_GEAPA',instrumentTitle:'Regimento Interno do GEAPA',versionId:'REG_V2_20261126',versionLabel:'V2_20261126',officialDenomination:'2ª Versão Promulgada em: 14/05/2026 · Última Atualização em: 26/11/2026',operationKind:'NORMATIVE_UPDATE',summary:'Alteração regimental aprovada em 26/11/2026.',approvedOn:'2026-11-26',effectiveFrom:'2026-11-26',publishedAt:1796050000000,publicUrl:'https://drive.google.com/file/d/SYN_V2_20261126/view',disclaimer:'O registro de ciência não constitui concordância, aprovação ou renúncia a direitos e não impede o acesso às demais funcionalidades do Portal.'};
+ const notice=makePendingNorm('NNOT_1');
+ let pending=[notice];
  const api={
-  async apiGet(){return {ok:true,data:{schemaVersion:'member-notification-view-v1',revision:1,unreadCount:0,items:[],pendingNormNotices:[notice]}};},
-  async apiPost(_r,params){posts.push(params);return {ok:true,data:{schemaVersion:'member-notification-view-v1',revision:1,unreadCount:0,items:[],pendingNormNotices:[]}};}
+  async apiGet(){return {ok:true,data:{schemaVersion:'member-notification-view-v1',revision:1,unreadCount:0,items:[],pendingNormNotices:pending}};},
+  async apiPost(_r,params){
+   posts.push(params);
+   if(params.action==='ACKNOWLEDGE_NORM')pending=pending.filter(n=>n.noticeId!==params.noticeId);
+   return {ok:true,data:{schemaVersion:'member-notification-view-v1',revision:2,unreadCount:0,items:[],pendingNormNotices:pending}};
+  }
  };
  const ctrl=bell.setupNotificationsBell({context:()=>({authenticated:true,accessPending:false,identityScope:'PES_MEM',act:{available:true}}),api});
  await ctrl.refresh();
- const banner=document.getElementById('norm-awareness-banner');
- a(banner);
- a(banner.textContent.includes('Regimento Interno do GEAPA'));
- a(banner.textContent.includes('2ª Versão Promulgada em: 14/05/2026 · Última Atualização em: 26/11/2026'));
- a(banner.textContent.includes('26/11/2026'));
- a(banner.textContent.includes('Consultar documento oficial'));
- a(banner.textContent.includes('Tomei ciência'));
- a(banner.textContent.includes('não constitui concordância'));
- // Main portal content remains completely unblocked!
- a.equal(document.getElementById('placeholder-content').hidden,false);
- // Clicking "Ver depois" dismisses without blocking
- banner.querySelector('[data-norm-dismiss]').click();
- a.equal(document.getElementById('norm-awareness-banner'),null);
- // Re-opening/new session shows again and clicking "Tomei ciencia" posts ACKNOWLEDGE_NORM
- ctrl.clear();
- // Re-init with fresh scope to test Acknowledge button
- const ctrl2=bell.setupNotificationsBell({context:()=>({authenticated:true,accessPending:false,identityScope:'PES_MEM',act:{available:true}}),api});
- await ctrl2.refresh();
- const ackBtn=document.querySelector('[data-norm-acknowledge="NNOT_1"]');
+ a.equal(doc.getElementById('norm-awareness-banner'),null,'Legacy top banner must not exist');
+ const modal=doc.getElementById('norm-awareness-dialog');
+ a(modal,'Modal backdrop must exist');
+ a.equal(modal.hidden,false);
+ a(modal.classList.contains('geapa-priority-notice-modal'));
+ a(modal.classList.contains('geapa-detail-modal'));
+ a(doc.body.classList.contains('modal-open'));
+ const panel=modal.querySelector('[role="dialog"]');
+ a(panel);
+ a.equal(panel.getAttribute('aria-modal'),'true');
+ a.equal(doc.activeElement,modal.querySelector('[data-admin-modal-close]'));
+ for(const txt of ['Regimento Interno do GEAPA','2ª Versão Promulgada em: 14/05/2026 · Última Atualização em: 26/11/2026','26/11/2026','Alteração regimental aprovada em 26/11/2026.','Consultar documento oficial','Tomei ciência','Ver depois','não constitui concordância']){
+  a(panel.textContent.includes(txt),'Expected text: '+txt);
+ }
+ a.equal(doc.getElementById('placeholder-content').hidden,false);
+
+ const ackBtn=modal.querySelector('[data-norm-acknowledge="NNOT_1"]');
  a(ackBtn);
  ackBtn.click();
- await new Promise(r=>setTimeout(r,20));
+ await new Promise(r=>setTimeout(r,30));
  a.deepEqual(posts,[{action:'ACKNOWLEDGE_NORM',noticeId:'NNOT_1'}]);
- a.equal(document.getElementById('norm-awareness-banner'),null);
+ a.equal(doc.getElementById('norm-awareness-dialog'),null);
+ a.equal(doc.body.classList.contains('modal-open'),false);
+ ctrl.clear();
+});
+
+test('Norm notice deferral via Ver depois, close button, Escape, and backdrop is non-blocking, avoids ACKNOWLEDGE_NORM, and persists across refreshes and navigation',async(t)=>{
+ const bell=await loadBell();
+ for(const trigger of ['defer','closeBtn','escape','backdrop']){
+  const {win,doc}=mountBellDom(t);
+  const posts=[];
+  const notice=makePendingNorm('NNOT_DEFER_'+trigger);
+  const api={
+   async apiGet(){return {ok:true,data:{schemaVersion:'member-notification-view-v1',revision:1,unreadCount:0,items:[],pendingNormNotices:[notice]}};},
+   async apiPost(_r,params){posts.push(params);return {ok:true};}
+  };
+  const ctrl=bell.setupNotificationsBell({context:()=>({authenticated:true,accessPending:false,identityScope:'PES_MEM',act:{available:true}}),api});
+  await ctrl.refresh();
+  const modal=doc.getElementById('norm-awareness-dialog');
+  a(modal,'Expected modal for trigger '+trigger);
+  if(trigger==='defer')modal.querySelector('[data-norm-dismiss]').click();
+  else if(trigger==='closeBtn')modal.querySelector('[data-admin-modal-close]').click();
+  else if(trigger==='escape')doc.dispatchEvent(new win.KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
+  else if(trigger==='backdrop')modal.dispatchEvent(new win.MouseEvent('click',{bubbles:true}));
+  a.equal(doc.getElementById('norm-awareness-dialog'),null,'Modal must close on '+trigger);
+  a.equal(posts.length,0,'No ACKNOWLEDGE_NORM should be sent on '+trigger);
+  // Same-session refresh and navigation must NOT reopen continuously!
+  doc.dispatchEvent(new win.Event('portal:navigationchange'));
+  await ctrl.refresh();
+  a.equal(doc.getElementById('norm-awareness-dialog'),null,'Must stay deferred after navigation & refresh');
+  ctrl.clear();
+ }
+});
+
+test('Norm notice retains pending state on ACKNOWLEDGE_NORM error and reconciles REVISION_CONFLICT',async(t)=>{
+ const bell=await loadBell();
+ const {doc}=mountBellDom(t);
+ const notice=makePendingNorm('NNOT_RETRY');
+ let mode='ERROR';
+ const api={
+  async apiGet(){return {ok:true,data:{schemaVersion:'member-notification-view-v1',revision:2,unreadCount:0,items:[],pendingNormNotices:mode==='CONFLICT_RESOLVED'?[]:[notice]}};},
+  async apiPost(){
+   if(mode==='ERROR')return {ok:false,message:'Erro temporário simulado'};
+   if(mode==='CONFLICT'){mode='CONFLICT_RESOLVED';return {ok:false,errorCode:'REVISION_CONFLICT'};}
+   return {ok:true};
+  }
+ };
+ const ctrl=bell.setupNotificationsBell({context:()=>({authenticated:true,accessPending:false,identityScope:'PES_MEM',act:{available:true}}),api});
+ await ctrl.refresh();
+ const modal=doc.getElementById('norm-awareness-dialog');
+ a(modal);
+ modal.querySelector('[data-norm-acknowledge="NNOT_RETRY"]').click();
+ await new Promise(r=>setTimeout(r,30));
+ a.equal(doc.getElementById('norm-awareness-dialog'),modal,'Notice must remain pending when Core rejects');
+ a(modal.querySelector('[data-priority-notice-feedback]').textContent.includes('Erro temporário simulado'));
+ a.equal(modal.querySelector('[data-norm-dismiss]').disabled,false);
+
+ mode='CONFLICT';
+ modal.querySelector('[data-norm-acknowledge="NNOT_RETRY"]').click();
+ await new Promise(r=>setTimeout(r,30));
+ a.equal(doc.getElementById('norm-awareness-dialog'),null,'Reconciled refresh removes acknowledged notice');
+ ctrl.clear();
+});
+
+test('Multiple pending norm notices avoid stacking, advance sequentially on confirmation, defer together, and respect session suspension vs account switch',async(t)=>{
+ const bell=await loadBell();
+ const {win,doc}=mountBellDom(t);
+ let scopeId='PES_A';
+ let authenticated=true;
+ let actAvailable=true;
+ const noticesByScope={
+  PES_A:[makePendingNorm('NNOT_A1',{instrumentTitle:'Norma A1'}),makePendingNorm('NNOT_A2',{instrumentTitle:'Norma A2'})],
+  PES_B:[makePendingNorm('NNOT_B1',{instrumentTitle:'Norma B1'})]
+ };
+ const acked=[];
+ const posts=[];
+ let itemRead=false;
+ const makeInbox=(active)=>({schemaVersion:'member-notification-view-v1',revision:3+posts.length,unreadCount:itemRead?0:1,items:[{id:'a'.repeat(32),event:'INSTITUTIONAL_NORM_PUBLISHED',title:'Aviso na central',body:'Disponível no sino.',category:'INSTITUTIONAL',read:itemRead,createdAt:1796050000000}],pendingNormNotices:active});
+ const api={
+  async apiGet(){
+   const active=noticesByScope[scopeId].filter(n=>!acked.includes(n.noticeId));
+   return {ok:true,data:makeInbox(active)};
+  },
+  async apiPost(_r,params){
+   posts.push(params);
+   if(params.action==='MARK_READ')itemRead=true;
+   if(params.action==='ACKNOWLEDGE_NORM')acked.push(params.noticeId);
+   const active=noticesByScope[scopeId].filter(n=>!acked.includes(n.noticeId));
+   return {ok:true,data:makeInbox(active)};
+  }
+ };
+ const ctrl=bell.setupNotificationsBell({context:()=>({authenticated,accessPending:false,identityScope:scopeId,act:{available:actAvailable}}),api});
+ await ctrl.refresh();
+
+ // Only 1 modal open at a time, showing counter 1 de 2; MARK_READ does NOT acknowledge norm!
+ a.equal(doc.querySelectorAll('.geapa-priority-notice-modal:not([hidden])').length,1);
+ a(doc.getElementById('norm-awareness-dialog').textContent.includes('Aviso 1 de 2'));
+ await ctrl.markRead('a'.repeat(32));
+ a.equal(acked.length,0,'MARK_READ must never record norm acknowledgment');
+
+ // Confirming 1st advances cleanly to 2nd notice
+ doc.querySelector('[data-norm-acknowledge="NNOT_A1"]').click();
+ await new Promise(r=>setTimeout(r,30));
+ a.equal(doc.querySelectorAll('.geapa-priority-notice-modal:not([hidden])').length,1);
+ a(doc.getElementById('norm-awareness-dialog').textContent.includes('Norma A2'));
+
+ // Deferring NNOT_A2 survives transient session suspension -> same-account recovery
+ doc.querySelector('[data-norm-dismiss="NNOT_A2"]').click();
+ a.equal(doc.getElementById('norm-awareness-dialog'),null);
+ actAvailable=false;
+ doc.dispatchEvent(new win.Event('portal:act-session-suspended'));
+ actAvailable=true;
+ doc.dispatchEvent(new win.Event('portal:act-context-ready'));
+ await new Promise(r=>setTimeout(r,30));
+ a.equal(doc.getElementById('norm-awareness-dialog'),null,'Deferral preserved for same account after transient suspension');
+
+ // Switching account shows new account pending notice
+ scopeId='PES_B';
+ doc.dispatchEvent(new win.Event('portal:act-context-ready'));
+ await new Promise(r=>setTimeout(r,30));
+ a(doc.getElementById('norm-awareness-dialog')?.textContent.includes('Norma B1'),'New account displays its pending dialog');
+
+ // Existing open dialog blocks priority dialog from overlapping
+ doc.querySelector('[data-norm-dismiss="NNOT_B1"]').click();
+ scopeId='PES_A';
+ acked.length=0;
+ doc.dispatchEvent(new win.Event('portal:act-session-cleared'));
+ const blocker=doc.createElement('div');
+ blocker.className='modal-backdrop';
+ blocker.hidden=false;
+ doc.body.append(blocker);
+ doc.dispatchEvent(new win.Event('portal:act-context-ready'));
+ await new Promise(r=>setTimeout(r,30));
+ a.equal(doc.getElementById('norm-awareness-dialog'),null,'Priority notice must not stack over another open modal');
+ blocker.remove();
+ ctrl.clear();
+});
+
+test('Design System reusable priority notice helper supports future categories and responsive styles without legacy banner CSS',async()=>{
+ const ds=await import(pathToFileURL(p.resolve(__dirname,'../dist/prod/assets/act-ui/design-system.mjs')).href);
+ const html=ds.renderPriorityNoticeDialog({
+  id:'priority-preview-dialog',
+  category:'presentation-pendency',
+  noticeId:'PREV_1',
+  eyebrow:'Comunicação institucional prioritária',
+  title:'Pendência de apresentação',
+  facts:[['Prazo','10/12/2026']],
+  summary:'Resumo sintético de pendência futura.',
+  documentAction:{label:'Ver orientações',routeTarget:'minhas-apresentacoes'},
+  primaryAction:{label:'Confirmar ciência',dataAttr:['data-priority-ack','PREV_1']},
+  deferAction:{label:'Ver depois',dataAttr:['data-priority-defer','PREV_1']}
+ });
+ a(html.includes('role="dialog"'));
+ a(html.includes('aria-modal="true"'));
+ a(html.includes('data-priority-notice-category="presentation-pendency"'));
+ a(html.includes('Pendência de apresentação'));
+ const dsCss=fs.readFileSync(p.resolve(__dirname,'../src/styles/design-system.css'),'utf8');
+ a(dsCss.includes('.geapa-priority-notice-modal'));
+ a(dsCss.includes('@media(max-width:700px){.modal-backdrop.geapa-priority-notice-modal'));
+ a(dsCss.includes('@media(max-width:520px){.geapa-priority-notice-actions'));
+ const instCss=fs.readFileSync(p.resolve(__dirname,'../src/styles/institutional-directory.css'),'utf8');
+ a(!instCss.includes('.norm-awareness-banner'));
 });
 
 test('Revoke modal and complementary instrument replacement selector render accurately',async()=>{

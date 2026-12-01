@@ -1,5 +1,5 @@
 // Notification center bell and dropdown component.
-import {esc} from './design-system.mjs';
+import {closeDetailDialog, esc, hasOpenDialog, openPriorityNoticeDialog, renderPriorityNoticeDialog, type PriorityNoticeDialogOptions} from './design-system.mjs';
 
 export interface NotificationItem {
   id: string;
@@ -73,9 +73,11 @@ function formatCivilDateBr(iso: string | null | undefined): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
 
-export function renderNormAwarenessBanner(notice: PendingNormNotice): string {
+function buildNormNoticeDialogOptions(notice: PendingNormNotice, index = 1, total = 1): PriorityNoticeDialogOptions {
   const denom = notice.officialDenomination || notice.versionLabel;
+  const approvedLabel = formatCivilDateBr(notice.approvedOn);
   const effectiveLabel = formatCivilDateBr(notice.effectiveFrom);
+  const publishedLabel = formatNotificationDate(notice.publishedAt);
   const kindLabel = notice.operationKind === 'REVOCATION'
     ? 'Revogação normativa publicada'
     : notice.operationKind === 'INITIAL_REGISTRATION'
@@ -83,22 +85,37 @@ export function renderNormAwarenessBanner(notice: PendingNormNotice): string {
       : notice.operationKind === 'REPLACEMENT'
         ? 'Substituição de instrumento normativo publicada'
         : 'Atualização normativa publicada';
-  const linkHtml = notice.publicUrl && /^https:\/\//.test(notice.publicUrl)
-    ? `<a class="secondary-button" href="${esc(notice.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar documento oficial</a>`
-    : '<button type="button" class="secondary-button" data-route-target="normas">Consultar em Documentos e normas</button>';
-  return `<aside id="norm-awareness-banner" class="geapa-board-notice norm-awareness-banner" role="region" aria-label="Comunicação normativa" data-norm-notice-id="${esc(notice.noticeId)}">` +
-    `<div class="norm-awareness-body">` +
-      `<strong>${esc(kindLabel)}: ${esc(notice.instrumentTitle)} — ${esc(denom)}</strong>` +
-      (effectiveLabel ? `<p><strong>Início da vigência:</strong> ${esc(effectiveLabel)}</p>` : '') +
-      `<p>${esc(notice.summary)}</p>` +
-      `<small>${esc(notice.disclaimer)}</small>` +
-    `</div>` +
-    `<div class="norm-awareness-actions">` +
-      linkHtml +
-      `<button type="button" data-norm-acknowledge="${esc(notice.noticeId)}">Tomei ciência</button>` +
-      `<button type="button" class="secondary-button" data-norm-dismiss="${esc(notice.noticeId)}">Ver depois</button>` +
-    `</div>` +
-  `</aside>`;
+  const documentAction = notice.publicUrl && /^https:\/\//.test(notice.publicUrl)
+    ? {label: 'Consultar documento oficial', href: notice.publicUrl}
+    : {label: 'Consultar em Documentos e normas', routeTarget: 'normas'};
+  return {
+    id: 'norm-awareness-dialog',
+    category: 'norm-awareness',
+    noticeId: notice.noticeId,
+    eyebrow: 'Comunicação normativa prioritária',
+    title: `${kindLabel}: ${notice.instrumentTitle}`,
+    subtitle: denom,
+    badges: [
+      {label: 'Ciência pendente'},
+      ...(total > 1 ? [{label: `Aviso ${index} de ${total}`, secondary: true}] : [])
+    ],
+    facts: [
+      ['Instrumento normativo', notice.instrumentTitle],
+      ['Versão / denominação', denom],
+      ['Data de aprovação', approvedLabel],
+      ['Início da vigência', effectiveLabel],
+      ['Publicado em', publishedLabel]
+    ],
+    summary: notice.summary,
+    documentAction,
+    disclaimer: notice.disclaimer,
+    primaryAction: {label: 'Tomei ciência', dataAttr: ['data-norm-acknowledge', notice.noticeId]},
+    deferAction: {label: 'Ver depois', dataAttr: ['data-norm-dismiss', notice.noticeId]}
+  };
+}
+
+export function renderNormAwarenessDialog(notice: PendingNormNotice, index = 1, total = 1): string {
+  return renderPriorityNoticeDialog(buildNormNoticeDialogOptions(notice, index, total));
 }
 
 export function renderNotificationItem(item: NotificationItem): string {
@@ -150,6 +167,10 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   let items: NotificationItem[] = [];
   let pendingNotices: PendingNormNotice[] = [];
   const dismissedNotices = new Set<string>();
+  let dismissedScope = '';
+  let activeNoticeDialog: HTMLElement | null = null;
+  let activeNoticeId = '';
+  let programmaticNoticeClose = false;
   let unreadCount = 0;
   let revision = 0;
   let version = 0;
@@ -157,20 +178,86 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   let writing = false;
   let warning = '';
 
-  const renderNormBanner = () => {
-    const existing = document.getElementById('norm-awareness-banner');
-    const next = pendingNotices.find(n => !dismissedNotices.has(n.noticeId));
-    if (!next || !scope) {
-      existing?.remove();
+  const setNoticeDialogBusy = (busy: boolean, feedbackMessage = '', isError = false) => {
+    if (!activeNoticeDialog) return;
+    if (busy) activeNoticeDialog.setAttribute('aria-busy', 'true');
+    else activeNoticeDialog.removeAttribute('aria-busy');
+    activeNoticeDialog.querySelectorAll<HTMLButtonElement>('[data-norm-acknowledge], [data-norm-dismiss], [data-admin-modal-close]').forEach(btn => {
+      btn.disabled = busy;
+    });
+    const fb = activeNoticeDialog.querySelector<HTMLElement>('[data-priority-notice-feedback]');
+    if (fb) {
+      fb.textContent = feedbackMessage;
+      fb.hidden = !feedbackMessage;
+      fb.setAttribute('role', isError ? 'alert' : 'status');
+    }
+  };
+
+  const closeNoticeDialogProgrammatically = () => {
+    if (!activeNoticeDialog) return;
+    const target = activeNoticeDialog;
+    programmaticNoticeClose = true;
+    activeNoticeDialog = null;
+    activeNoticeId = '';
+    try {
+      closeDetailDialog(target, true);
+    } finally {
+      programmaticNoticeClose = false;
+    }
+  };
+
+  const deferPendingNoticesForSession = () => {
+    if (activeNoticeId) dismissedNotices.add(activeNoticeId);
+    for (const notice of pendingNotices) dismissedNotices.add(notice.noticeId);
+  };
+
+  const syncNormNoticeDialog = () => {
+    const remaining = pendingNotices.filter(n => !dismissedNotices.has(n.noticeId));
+    const next = remaining[0];
+    if (!next || !scope || scope !== currentScope()) {
+      closeNoticeDialogProgrammatically();
       return;
     }
-    const anchor = document.getElementById('portal-app') || document.querySelector('main') || document.body;
-    const html = renderNormAwarenessBanner(next);
-    if (existing) {
-      existing.outerHTML = html;
-    } else {
-      anchor.insertAdjacentHTML('afterbegin', html);
+    if (activeNoticeDialog && activeNoticeDialog.isConnected && !activeNoticeDialog.hidden && activeNoticeId === next.noticeId) {
+      return;
     }
+    if (!activeNoticeDialog && hasOpenDialog()) {
+      return;
+    }
+    closeNoticeDialogProgrammatically();
+    if (hasOpenDialog()) return;
+    const noticeId = next.noticeId;
+    const dialogEl = openPriorityNoticeDialog(buildNormNoticeDialogOptions(next, 1, remaining.length), () => {
+      if (activeNoticeDialog === dialogEl) {
+        activeNoticeDialog = null;
+        activeNoticeId = '';
+      }
+      if (!programmaticNoticeClose) deferPendingNoticesForSession();
+    });
+    activeNoticeDialog = dialogEl;
+    activeNoticeId = noticeId;
+    dialogEl.addEventListener('click', (e) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      const ackBtn = target.closest<HTMLButtonElement>('[data-norm-acknowledge]');
+      if (ackBtn && ackBtn.dataset.normAcknowledge) {
+        e.preventDefault();
+        void acknowledgeNorm(ackBtn.dataset.normAcknowledge);
+        return;
+      }
+      const dismissBtn = target.closest<HTMLButtonElement>('[data-norm-dismiss]');
+      if (dismissBtn) {
+        e.preventDefault();
+        closeDetailDialog(dialogEl);
+        return;
+      }
+      const routeBtn = target.closest<HTMLButtonElement>('[data-route-target]');
+      if (routeBtn) {
+        e.preventDefault();
+        closeDetailDialog(dialogEl);
+        if (routeBtn.dataset.routeTarget) options.nav?.irPara?.(routeBtn.dataset.routeTarget);
+      }
+    });
   };
   const feedback = document.createElement('p');
   feedback.setAttribute('role','status');
@@ -249,7 +336,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     loading = false;
     updateBadge(data.unreadCount);
     renderList();
-    renderNormBanner();
+    syncNormNoticeDialog();
   };
   const unavailable = (message: string) => {
     items = [];
@@ -258,7 +345,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     loading = false;
     updateBadge(0);
     renderList();
-    renderNormBanner();
+    syncNormNoticeDialog();
   };
   const refresh = async () => {
     if (!scope || writing || scope !== currentScope()) return;
@@ -315,13 +402,54 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   };
   const acknowledgeNorm = async (noticeId: string) => {
     if (!noticeId || !scope || scope !== currentScope() || writing) return;
-    await mark({action:'ACKNOWLEDGE_NORM',noticeId});
+    const ticket = ++version;
+    writing = true;
+    setNoticeDialogBusy(true, 'Registrando ciência…', false);
+    let reloadAfter = false;
+    try {
+      const res = await getApi()?.apiPost?.('/meu-vinculo/notificacoes/leitura', {action: 'ACKNOWLEDGE_NORM', noticeId}) as ({ok: boolean; errorCode?: string; data?: unknown; message?: string} | undefined);
+      if (!valid(ticket)) return;
+      if (!res?.ok && (res?.errorCode === 'REVISION_CONFLICT' || res?.errorCode === 'STALE_REVISION')) {
+        reloadAfter = true;
+      } else if (res?.ok) {
+        writing = false;
+        setNoticeDialogBusy(false);
+        apply(res);
+      } else {
+        setNoticeDialogBusy(false, res?.message || 'Não foi possível confirmar o registro de ciência. O aviso permanece pendente; tente novamente ou selecione “Ver depois”.', true);
+      }
+    } catch {
+      if (valid(ticket)) {
+        setNoticeDialogBusy(false, 'Falha de comunicação ao registrar ciência. O aviso permanece pendente; tente novamente ou selecione “Ver depois”.', true);
+      }
+    } finally {
+      if (valid(ticket)) {
+        writing = false;
+        renderList();
+        const ackBtn = activeNoticeDialog?.querySelector<HTMLButtonElement>('[data-norm-acknowledge]');
+        if (ackBtn && !ackBtn.disabled && activeNoticeDialog && !activeNoticeDialog.hidden) {
+          ackBtn.focus();
+        }
+      }
+    }
+    if (reloadAfter && valid(ticket)) await refresh();
+  };
+  const suspend = () => {
+    ++version;
+    scope = '';
+    writing = false;
+    closeNoticeDialogProgrammatically();
+    unavailable('');
+    close(false);
+    host.hidden = true;
   };
   const clear = () => {
     ++version;
     scope = '';
+    dismissedScope = '';
     writing = false;
     dismissedNotices.clear();
+    closeNoticeDialogProgrammatically();
     unavailable('');
     close(false);
     host.hidden = true;
@@ -357,21 +485,6 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     }
   });
 
-  document.addEventListener('click', (e) => {
-    const target = e.target as HTMLElement | null;
-    if (!target) return;
-    const ackBtn = target.closest<HTMLButtonElement>('[data-norm-acknowledge]');
-    if (ackBtn && ackBtn.dataset.normAcknowledge) {
-      void acknowledgeNorm(ackBtn.dataset.normAcknowledge);
-      return;
-    }
-    const dismissBtn = target.closest<HTMLButtonElement>('[data-norm-dismiss]');
-    if (dismissBtn && dismissBtn.dataset.normDismiss) {
-      dismissedNotices.add(dismissBtn.dataset.normDismiss);
-      renderNormBanner();
-    }
-  });
-
   document.addEventListener('pointerdown', (e) => {
     if (!host.contains(e.target as Node)) close();
   });
@@ -402,15 +515,20 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   const update = () => {
     const next = currentScope();
     if (next === scope && next) return;
-    clear();
-    if (next) {
-      scope = next;
-      host.hidden = false;
-      void refresh();
+    if (!next) {
+      if (!options.context?.()?.authenticated) clear();
+      else suspend();
+      return;
     }
+    if (dismissedScope && dismissedScope !== next) dismissedNotices.clear();
+    dismissedScope = next;
+    suspend();
+    scope = next;
+    host.hidden = false;
+    void refresh();
   };
   document.addEventListener('portal:act-session-cleared', clear);
-  document.addEventListener('portal:act-session-suspended', clear);
+  document.addEventListener('portal:act-session-suspended', suspend);
   document.addEventListener('portal:act-context-ready', update);
   const refreshVisible = () => { if (!document.hidden) void refresh(); };
   document.addEventListener('visibilitychange', refreshVisible);

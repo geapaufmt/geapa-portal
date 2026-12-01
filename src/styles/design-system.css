@@ -281,3 +281,20 @@ body:has([data-axis-public]) #estado-acesso,body:has([data-axis-public]) #sessio
 .geapa-rh .geapa-detail-section{margin:16px 0}
 .geapa-rh .geapa-detail-section h3{overflow-wrap:anywhere}
 @media(max-width:700px){.geapa-rh .geapa-search-row{grid-template-columns:minmax(0,1fr)}.geapa-rh .geapa-search-row button{flex:1 1 auto}}
+/* Reusable priority institutional communications dialog. */
+.modal-backdrop.geapa-priority-notice-modal{position:fixed;inset:0;z-index:960;display:flex;align-items:center;justify-content:center;padding:24px;background:#03030280}
+.geapa-priority-notice-modal .geapa-priority-notice-panel{width:min(640px,100%);max-height:calc(100dvh - 48px);padding:0 24px 24px;border-top:4px solid var(--geapa-green)}
+.geapa-priority-notice-modal .modal-topbar .geapa-eyebrow{margin:0 0 4px;color:var(--geapa-brown);font-size:11px;font-weight:750;letter-spacing:.12em;text-transform:uppercase}
+.geapa-priority-notice-modal .modal-topbar button{flex:0 0 44px;min-width:44px;width:44px;height:44px;padding:0;font-size:20px;line-height:1}
+.geapa-priority-notice-lead{display:grid;gap:8px;padding:16px 0 4px}
+.geapa-priority-notice-subtitle{margin:0;color:var(--geapa-brown);font-size:14px;font-weight:600;line-height:1.45}
+.geapa-priority-notice-modal .geapa-detail-facts{padding:14px 0;border-top:1px solid var(--geapa-border);border-bottom:1px solid var(--geapa-border);margin:12px 0}
+.geapa-priority-notice-summary{margin:14px 0 0;color:var(--geapa-ink);font-size:15px;line-height:1.6}
+.geapa-priority-notice-summary p{margin:0;white-space:pre-wrap}
+.geapa-priority-notice-document{display:flex;flex-wrap:wrap;gap:10px;margin:16px 0 0}
+.geapa-priority-notice-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 16px;border-radius:8px;border:1px solid var(--geapa-border);background:white;color:var(--geapa-brown);font-size:14px;font-weight:600;text-decoration:none}
+.geapa-priority-notice-link:hover{background:var(--geapa-brown-soft);border-color:var(--geapa-brown)}
+.geapa-priority-notice-feedback{margin:14px 0 0;padding:10px 12px;border-radius:8px;border-left:3px solid var(--geapa-brown);background:var(--geapa-brown-soft);color:var(--geapa-ink);font-size:13px;line-height:1.45}
+.geapa-priority-notice-actions{display:flex;flex-wrap:wrap;justify-content:flex-end;gap:10px;margin:18px 0 0;padding:16px 0 0;border-top:1px solid var(--geapa-border)}
+@media(max-width:700px){.modal-backdrop.geapa-priority-notice-modal{align-items:center;padding:14px}.geapa-priority-notice-modal .geapa-priority-notice-panel{padding:0 18px 18px;max-height:calc(100dvh - 28px)}}
+@media(max-width:520px){.geapa-priority-notice-actions{flex-direction:column-reverse}.geapa-priority-notice-actions button,.geapa-priority-notice-document .geapa-priority-notice-link,.geapa-priority-notice-document button{width:100%}}
