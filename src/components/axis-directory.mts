@@ -13,6 +13,7 @@ export type Axis={
  examples:string[];
  keywords:string[];
  disciplines:string[];
+ complementaryInfo?:string;
  guide:{
   scope:string;
   examples:string[];
@@ -31,6 +32,7 @@ export type Directory={
  schemaVersion:string;
  revision:number;
  contentHash:string;
+ normativeReference?:string;
  items:Axis[];
  current?:{
   id:string;
@@ -73,6 +75,19 @@ type Page={id:string;schemaVersion:string;published:boolean;sanitized:boolean;re
 
 const need=(v:unknown):void=>{if(!v)throw Error('Não foi possível validar a publicação dos eixos.');};
 
+const ALLOWED_PUBLIC_SECTIONS=new Set(['identity','scope','guide-examples','guide-keywords','guide-disciplines','complementary-info','examples','keywords','disciplines','provenance']);
+
+export function formatAxisDate(value?:string|number|null):string{
+ if(value===null||value===undefined)return '';
+ const raw=typeof value==='string'?value.trim():String(value);
+ if(!raw)return '';
+ const civil=/^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+ if(civil)return `${civil[3]}/${civil[2]}/${civil[1]}`;
+ const ms=typeof value==='number'?value:Date.parse(raw);
+ if(!Number.isFinite(ms))return raw;
+ return new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba',day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}).format(new Date(ms));
+}
+
 export function parsePublicAxes(value:{index:Page;pages:Page[]}):Directory{
  const {index,pages}=value;
  need(index?.id==='eixos-tematicos'&&Array.isArray(index.sections)&&index.sections.length>=1&&pages?.length===index.sections.length&&/^[a-f0-9]{64}$/.test(index.sourceHash));
@@ -81,10 +96,17 @@ export function parsePublicAxes(value:{index:Page;pages:Page[]}):Directory{
   const p=pages[i];
   need(p&&p.id===s.id&&Number.isSafeInteger(s.order)&&s.order>0&&(!i||s.order>index.sections[i-1]!.order));
   const sections=new Map(p!.sections.map(x=>[x.id,x]));
-  need(sections.size===9&&p!.sections.length===9);
+  need(sections.size===p!.sections.length&&p!.sections.length>=5&&p!.sections.length<=9);
+  for(const id of sections.keys())need(ALLOWED_PUBLIC_SECTIONS.has(id));
   const text=(id:string)=>{const v=sections.get(id)?.text;need(typeof v==='string'&&v.length>0&&v.length<=8000);return v!;},list=(id:string)=>text(id).split('\n');
+  const optList=(id:string,fallback:string[])=>{const v=sections.get(id)?.text;if(v===undefined)return [...fallback];need(typeof v==='string'&&v.length>0&&v.length<=8000);return v.split('\n');};
+  const complementaryRaw=sections.get('complementary-info')?.text;
+  if(complementaryRaw!==undefined)need(typeof complementaryRaw==='string'&&complementaryRaw.length<=4000);
   const identity=list('identity');
   need(identity.length===6&&identity[0]===s.subtitle);
+  const guideExamples=list('guide-examples');
+  const guideKeywords=list('guide-keywords');
+  const guideDisciplines=list('guide-disciplines');
   return {
    code:identity[0]!,
    order:s.order,
@@ -95,14 +117,15 @@ export function parsePublicAxes(value:{index:Page;pages:Page[]}):Directory{
    summary:p!.subtitle,
    active:identity[4]==='Ativo',
    documentedUpdatedAt:identity[5]!,
-   examples:list('examples'),
-   keywords:list('keywords'),
-   disciplines:list('disciplines'),
+   examples:optList('examples',guideExamples),
+   keywords:optList('keywords',guideKeywords),
+   disciplines:optList('disciplines',guideDisciplines),
+   complementaryInfo:typeof complementaryRaw==='string'?complementaryRaw.trim():'',
    guide:{
     scope:text('scope'),
-    examples:list('guide-examples'),
-    keywords:list('guide-keywords'),
-    disciplines:list('guide-disciplines')
+    examples:guideExamples,
+    keywords:guideKeywords,
+    disciplines:guideDisciplines
    }
   };
  });
@@ -110,13 +133,33 @@ export function parsePublicAxes(value:{index:Page;pages:Page[]}):Directory{
 }
 
 export function filteredAxes(items:Axis[],query:string):Axis[]{
- return items.filter(x=>textMatches([x.code,x.roman,x.name,x.shortName,x.formLabel,x.summary,x.guide.scope,...x.keywords,...x.examples,...x.disciplines,...x.guide.keywords,...x.guide.examples,...x.guide.disciplines].join(' '),query)).sort((a,b)=>a.order-b.order);
+ return items.filter(x=>textMatches([x.code,x.roman,x.name,x.shortName,x.formLabel,x.summary,x.guide.scope,...x.guide.keywords,...x.guide.examples,...x.guide.disciplines,x.complementaryInfo||''].join(' '),query)).sort((a,b)=>a.order-b.order);
 }
 
 const list=(items:string[])=>'<ul>'+items.map(x=>'<li>'+esc(x)+'</li>').join('')+'</ul>';
+const tagList=(items:string[])=>'<ul class="geapa-axis-tags">'+items.map(x=>'<li><span class="geapa-axis-tag">'+esc(x)+'</span></li>').join('')+'</ul>';
 
-export function renderAxisDetail(x:Axis,revision:number,admin=false):string{
- return '<section class="modal-panel geapa-axis-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-title"><div class="modal-topbar"><h2 id="axis-title">'+esc(x.roman+' — '+x.name)+'</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div>'+detailFacts([['Código',x.code],['Nome curto',x.shortName],['Rótulo de formulário',x.formLabel],['Situação',x.active?'Ativo':'Inativo']])+detailSection('O que abrange','<p>'+esc(x.guide.scope)+'</p>')+detailSection('Exemplos de temas','<h4>No guia orientativo</h4>'+list(x.guide.examples)+'<details><summary>Exemplos da planilha oficial</summary>'+list(x.examples)+'</details>')+detailSection('Palavras-chave',list([...new Set([...x.keywords,...x.guide.keywords])]))+detailSection('Disciplinas relacionadas',list(x.guide.disciplines)+'<details><summary>Classificação da planilha</summary>'+list(x.disciplines)+'</details>')+detailSection('Informações complementares','<p>Conteúdo orientativo, sem valor normativo. Guia de Eixos Temáticos GEAPA e planilha institucional.</p><p>Referência: Regimento Interno do GEAPA (2026). Esta transcrição não declara vigência normativa.</p>'+detailFacts([['Versão publicada',revision],['Atualização documentada',x.documentedUpdatedAt]])+(admin&&x.administrativeNotes?'<h4>Normalização administrativa</h4><p>'+esc(x.administrativeNotes)+'</p>':''))+'</section>';
+export function renderAxisDetail(x:Axis,revision:number,admin=false,normativeReference?:string):string{
+ const scope=(x.guide.scope||'').trim();
+ const examples=x.guide.examples.map(v=>v.trim()).filter(Boolean);
+ const keywords=x.guide.keywords.map(v=>v.trim()).filter(Boolean);
+ const disciplines=x.guide.disciplines.map(v=>v.trim()).filter(Boolean);
+ const complementary=(x.complementaryInfo||'').trim();
+ const adminNotes=admin?(x.administrativeNotes||'').trim():'';
+ const updatedLabel=formatAxisDate(x.documentedUpdatedAt);
+ return '<section class="modal-panel geapa-axis-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-title"><div class="modal-topbar"><h2 id="axis-title">'+esc(x.roman+' — '+x.name)+'</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div>'+
+  detailFacts([['Código',x.code],['Nome curto',x.shortName],['Rótulo de formulário',x.formLabel],['Situação',x.active?'Ativo':'Inativo']])+
+  (scope?detailSection('O que abrange','<p class="geapa-preserve-lines">'+esc(scope)+'</p>'):'')+
+  (examples.length?detailSection('Exemplos de temas',list(examples)):'')+
+  (keywords.length?detailSection('Palavras-chave',tagList(keywords)):'')+
+  (disciplines.length?detailSection('Disciplinas relacionadas',list(disciplines)):'')+
+  (complementary?detailSection('Informações complementares','<p class="geapa-preserve-lines">'+esc(complementary)+'</p>'):'')+
+  (adminNotes?detailSection('Normalização administrativa','<p class="geapa-preserve-lines">'+esc(adminNotes)+'</p>'):'')+
+  '<div class="geapa-axis-meta-footer">'+
+   detailFacts([['Versão publicada',revision],['Atualização documentada',updatedLabel],['Referência normativa',normativeReference?.trim()||'']])+
+   '<p class="geapa-axis-orientative-note">Conteúdo orientativo, sem valor normativo.</p>'+
+   (admin?'<div class="geapa-axis-actions-row"><button type="button" class="secondary-button" data-axis-history-open>Histórico de versões</button></div>':'')+
+  '</div></section>';
 }
 
 export function renderAxes(items:Axis[],admin=false,totalCount=items.length):string{
@@ -124,7 +167,7 @@ export function renderAxes(items:Axis[],admin=false,totalCount=items.length):str
 }
 
 export function renderAxisEditModal(x:Axis,isNew=false):string{
- return '<section class="modal-panel geapa-axis-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-edit-title"><div class="modal-topbar"><h2 id="axis-edit-title">'+(isNew?'Cadastrar Novo Eixo Temático':'Editar Eixo — '+esc(x.name))+'</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div><form data-axis-edit-form data-new="'+(isNew?'yes':'no')+'"><fieldset><label>Código do Eixo<input type="text" name="code" value="'+esc(x.code)+'" required pattern="EIXO_[A-Z0-9_]{1,27}"'+(isNew?' placeholder="EIXO_09"':' readonly')+'>'+(isNew?'<small>Identificador estável alfanumérico (ex: EIXO_09). Não poderá ser alterado depois.</small>':'')+'</label><div class="geapa-form-row"><label>Ordem de exibição<input type="number" name="order" value="'+x.order+'" required min="1" max="99"></label><label>Numeral romano<input type="text" name="roman" value="'+esc(x.roman)+'" required placeholder="ex: IX"></label></div><label>Denominação oficial (Nome)<input type="text" name="name" value="'+esc(x.name)+'" required maxlength="240"></label><div class="geapa-form-row"><label>Nome curto<input type="text" name="shortName" value="'+esc(x.shortName)+'" required maxlength="1000"></label><label>Rótulo de formulário<input type="text" name="formLabel" value="'+esc(x.formLabel)+'" required maxlength="1000"></label></div><label>Resumo temático<textarea name="summary" rows="3" required maxlength="600">'+esc(x.summary)+'</textarea></label><label>Abrangência e escopo do Guia Oficial<textarea name="scope" rows="5" required maxlength="8000">'+esc(x.guide.scope)+'</textarea></label><label>Exemplos de temas (um por linha)<textarea name="examples" rows="4" required>'+esc(x.guide.examples.join('\n'))+'</textarea></label><label>Palavras-chave (uma por linha)<textarea name="keywords" rows="3" required>'+esc(x.guide.keywords.join('\n'))+'</textarea></label><label>Disciplinas relacionadas (uma por linha)<textarea name="disciplines" rows="3" required>'+esc(x.guide.disciplines.join('\n'))+'</textarea></label><label>Notas de normalização administrativa (restrito à Diretoria)<textarea name="administrativeNotes" rows="3" placeholder="Fundamento interno, observações e histórico">'+esc(x.administrativeNotes||'')+'</textarea><small>Informações privadas da gestão. Nunca exibidas na página pública.</small></label><label class="geapa-checkbox-label"><input type="checkbox" name="active"'+(x.active?' checked':'')+'> Eixo ativo para seleção em apresentações e parâmetros de ciclo</label><div class="geapa-form-actions"><button type="submit" class="primary-button">'+(isNew?'Adicionar eixo ao rascunho':'Salvar alterações no rascunho')+'</button><button type="button" class="secondary-button" data-admin-modal-close>Cancelar</button></div></fieldset></form></section>';
+ return '<section class="modal-panel geapa-axis-edit-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-edit-title"><div class="modal-topbar"><h2 id="axis-edit-title">'+(isNew?'Cadastrar Novo Eixo Temático':'Editar Eixo — '+esc(x.name))+'</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div><form data-axis-edit-form data-new="'+(isNew?'yes':'no')+'"><fieldset><label>Código do Eixo<input type="text" name="code" value="'+esc(x.code)+'" required pattern="EIXO_[A-Z0-9_]{1,27}"'+(isNew?' placeholder="EIXO_09"':' readonly')+'>'+(isNew?'<small>Identificador estável alfanumérico (ex: EIXO_09). Não poderá ser alterado depois.</small>':'')+'</label><div class="geapa-form-row"><label>Ordem de exibição<input type="number" name="order" value="'+x.order+'" required min="1" max="99"></label><label>Numeral romano<input type="text" name="roman" value="'+esc(x.roman)+'" required placeholder="ex: IX"></label></div><label>Denominação oficial (Nome)<input type="text" name="name" value="'+esc(x.name)+'" required maxlength="240"></label><div class="geapa-form-row"><label>Nome curto<input type="text" name="shortName" value="'+esc(x.shortName)+'" required maxlength="1000"></label><label>Rótulo de formulário<input type="text" name="formLabel" value="'+esc(x.formLabel)+'" required maxlength="1000"></label></div><label>Resumo temático<textarea name="summary" rows="3" required maxlength="600">'+esc(x.summary)+'</textarea></label><label>Abrangência e escopo do Guia Oficial<textarea name="scope" rows="5" required maxlength="8000">'+esc(x.guide.scope)+'</textarea></label><label>Exemplos de temas (um por linha)<textarea name="examples" rows="4" required>'+esc(x.guide.examples.join('\n'))+'</textarea></label><label>Palavras-chave (uma por linha)<textarea name="keywords" rows="3" required>'+esc(x.guide.keywords.join('\n'))+'</textarea></label><label>Disciplinas relacionadas (uma por linha)<textarea name="disciplines" rows="3" required>'+esc(x.guide.disciplines.join('\n'))+'</textarea></label><label>Informações complementares (opcional)<textarea name="complementaryInfo" rows="3" maxlength="4000" placeholder="Observações orientativas adicionais (deixe vazio para ocultar da consulta)">'+esc(x.complementaryInfo||'')+'</textarea><small>Opcional. Exibida na consulta somente quando preenchida; apagar todo o texto remove a seção sem votação.</small></label><label>Notas de normalização administrativa (restrito à Diretoria)<textarea name="administrativeNotes" rows="3" placeholder="Fundamento interno, observações e histórico">'+esc(x.administrativeNotes||'')+'</textarea><small>Informações privadas da gestão. Nunca exibidas na página pública.</small></label><label class="geapa-checkbox-label"><input type="checkbox" name="active"'+(x.active?' checked':'')+'> Eixo ativo para seleção em apresentações e parâmetros de ciclo</label><div class="geapa-form-actions"><button type="submit" class="primary-button">'+(isNew?'Adicionar eixo ao rascunho':'Salvar alterações no rascunho')+'</button><button type="button" class="secondary-button" data-admin-modal-close>Cancelar</button></div></fieldset></form></section>';
 }
 
 export function renderPublishModal(directory:Directory):string{
@@ -141,13 +184,13 @@ export function renderPublishModal(directory:Directory):string{
 export function renderAxisProposal(directory:Directory):string{
  const p=directory.proposal;if(!p)return '';
  const labels:Record<string,string>={OPEN:'Votação aberta',APPROVED:'Aprovada',REJECTED:'Rejeitada',INSUFFICIENT_MANIFESTATIONS:'Sem maioria absoluta',SUSPENDED_COMPOSITION:'Composição da Diretoria alterada'};
- return '<section class="geapa-record" data-axis-proposal><h2>'+esc(labels[p.effectiveState]||p.effectiveState)+'</h2><p>'+esc(p.basis)+'</p><p>Maioria absoluta: '+(Math.floor(p.electorate.people.length/2)+1)+' de '+p.electorate.people.length+' integrantes. Favoráveis: '+p.votes.filter(v=>v.choice==='YES').length+'. Prazo: '+esc(new Date(p.deadline).toLocaleString('pt-BR'))+'.</p><p>A apuração ocorre no prazo final ou quando todos votarem. Mudanças na composição impedem a publicação.</p>'+
+ return '<section class="geapa-record" data-axis-proposal><h2>'+esc(labels[p.effectiveState]||p.effectiveState)+'</h2><p>'+esc(p.basis)+'</p><p>Maioria absoluta: '+(Math.floor(p.electorate.people.length/2)+1)+' de '+p.electorate.people.length+' integrantes. Favoráveis: '+p.votes.filter(v=>v.choice==='YES').length+'. Prazo: '+esc(formatAxisDate(p.deadline))+'.</p><p>A apuração ocorre no prazo final ou quando todos votarem. Mudanças na composição impedem a publicação.</p>'+
  (p.effectiveState==='OPEN'&&directory.rights?.canVote===true?'<form data-axis-vote-form><label>Seu voto<select name="choice"><option value="YES">Aprovar</option><option value="NO">Rejeitar</option><option value="ABSTAIN">Abster-se</option></select></label><button type="submit">Registrar voto</button><p data-feedback role="status"></p></form>':'')+
  (p.effectiveState==='APPROVED'&&directory.rights?.canPublish===true?'<button type="button" data-axis-enact>Publicar revisão aprovada</button>':'')+'</section>';
 }
 
 export function renderHistoryModal(history:{revision:number;contentId:string;publishedAt?:string;publishedBy?:string;minutesRef?:string;reason?:string;itemCount?:number}[]):string{
- return '<section class="modal-panel geapa-axis-history-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-history-title"><div class="modal-topbar"><h2 id="axis-history-title">Histórico de Versões dos Eixos</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div><div class="geapa-axis-history-list">'+(history.length?history.map(h=>'<article class="geapa-record"><h3>Revisão '+h.revision+' · '+esc(h.contentId)+'</h3>'+detailFacts([['Data de publicação',h.publishedAt||'Não informada'],['Publicado por',h.publishedBy||'—'],['Quantidade de eixos',h.itemCount??'—'],['Fundamentação',h.reason||'—'],['Referência à ata',h.minutesRef||'—']])+'</article>').join(''):'<p>Nenhum histórico anterior arquivado nesta sessão.</p>')+'</div><div class="geapa-form-actions"><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div></section>';
+ return '<section class="modal-panel geapa-axis-history-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-history-title"><div class="modal-topbar"><h2 id="axis-history-title">Histórico de Versões dos Eixos</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div><div class="geapa-axis-history-list">'+(history.length?history.map(h=>'<article class="geapa-record"><h3>Revisão '+h.revision+' · '+esc(h.contentId)+'</h3>'+detailFacts([['Data de publicação',formatAxisDate(h.publishedAt)||'Não informada'],['Publicado por',h.publishedBy||'—'],['Quantidade de eixos',h.itemCount??'—'],['Fundamentação',h.reason||'—'],['Referência à ata',h.minutesRef||'—']])+'</article>').join(''):'<p>Nenhum histórico anterior arquivado nesta sessão.</p>')+'</div><div class="geapa-form-actions"><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div></section>';
 }
 
 export function buildOfficialAxisGuideDocument(directory:Directory):object{
@@ -155,7 +198,9 @@ export function buildOfficialAxisGuideDocument(directory:Directory):object{
  return {
   documentTitle:'Guia Oficial de Eixos Temáticos — GEAPA',
   institutionalReference:'Grupo de Estudos e Apoio à Produção Agrícola — GEAPA / UFMT',
-  regimentReference:'Regimento Interno do GEAPA (2026)',
+  nature:'ORIENTATIVE',
+  orientativeNotice:'Conteúdo orientativo, sem valor normativo.',
+  ...(directory.normativeReference?.trim()?{normativeReference:directory.normativeReference.trim()}:{}),
   revision:directory.revision,
   contentHash:directory.contentHash,
   generatedAt:new Date().toISOString(),
@@ -172,7 +217,8 @@ export function buildOfficialAxisGuideDocument(directory:Directory):object{
    scope:x.guide.scope,
    examples:x.guide.examples,
    keywords:x.guide.keywords,
-   disciplines:x.guide.disciplines
+   disciplines:x.guide.disciplines,
+   ...(x.complementaryInfo?.trim()?{complementaryInfo:x.complementaryInfo.trim()}:{})
   }))
  };
 }
@@ -190,14 +236,20 @@ export function renderOfficialAxisGuidePdf(directory:Directory,Pdf:typeof import
  pdf.setProperties({title:'Guia Oficial de Eixos Temáticos — GEAPA',subject:'Versão publicada '+directory.revision,author:'GEAPA'});
  line('GEAPA · Guia Oficial de Eixos Temáticos',19);
  line('Versão publicada '+directory.revision+' · Conteúdo orientativo, sem valor normativo.');
- line('Gerado do cadastro institucional. Não altera o enquadramento histórico das apresentações ou as configurações de ciclos anteriores.');
+ line('Documento gerado a partir do cadastro institucional vigente no Portal.');
+ if(directory.normativeReference?.trim())line('Referência normativa: '+directory.normativeReference.trim(),9);
  line('Hash de origem: '+directory.contentHash,9);
  line('Índice',15);
  for(const x of directory.items)line(x.roman+' — '+x.name+(x.active?'':' (inativo)'),10);
  for(const x of directory.items){
-  pdf.addPage();y=24;line(x.roman+' — '+x.name,17);line(x.code+' · '+(x.active?'Ativo':'Inativo')+' · Atualização: '+x.documentedUpdatedAt,9);
-  line(x.summary);line('O que abrange',13);line(x.guide.scope);
-  for(const [title,values] of [['Exemplos', [...new Set([...x.guide.examples,...x.examples])]],['Palavras-chave',[...new Set([...x.guide.keywords,...x.keywords])]],['Disciplinas',[...new Set([...x.guide.disciplines,...x.disciplines])]]] as [string,string[]][]){line(title,13);for(const value of values)line('• '+value);}
+  pdf.addPage();y=24;line(x.roman+' — '+x.name,17);line(x.code+' · '+(x.active?'Ativo':'Inativo')+(x.documentedUpdatedAt?' · Atualização: '+formatAxisDate(x.documentedUpdatedAt):''),9);
+  line(x.summary);
+  if(x.guide.scope.trim()){line('O que abrange',13);line(x.guide.scope.trim());}
+  for(const [title,values] of [['Exemplos de temas',x.guide.examples],['Palavras-chave',x.guide.keywords],['Disciplinas relacionadas',x.guide.disciplines]] as [string,string[]][]){
+   const clean=values.map(v=>v.trim()).filter(Boolean);
+   if(clean.length){line(title,13);for(const value of clean)line('• '+value);}
+  }
+  if(x.complementaryInfo?.trim()){line('Informações complementares',13);line(x.complementaryInfo.trim());}
  }
  const pages=pdf.getNumberOfPages();for(let i=1;i<=pages;i++){pdf.setPage(i);pdf.setFontSize(8);pdf.text('GEAPA · Revisão '+directory.revision+' · '+i+' / '+pages,20,289);}
  return pdf;
@@ -250,7 +302,7 @@ function show(code:string){
  const listToSearch=workingDraftItems||current.items;
  const item=listToSearch.find(x=>x.code===code);
  if(!item)return;
- openModal(renderAxisDetail(item,current.revision,route()==='admin-eixos-tematicos'));
+ openModal(renderAxisDetail(item,current.revision,route()==='admin-eixos-tematicos',current.normativeReference));
 }
 
 async function load(){
@@ -412,6 +464,7 @@ if(typeof document!=='undefined'){
    const examples=splitLines(String(fd.get('examples')||''));
    const keywords=splitLines(String(fd.get('keywords')||''));
    const disciplines=splitLines(String(fd.get('disciplines')||''));
+   const complementaryInfo=String(fd.get('complementaryInfo')||'').replace(/\r\n?/g,'\n').trim();
    const administrativeNotes=String(fd.get('administrativeNotes')||'').trim();
    const activeCheck=fd.get('active')!==null;
    
@@ -432,6 +485,7 @@ if(typeof document!=='undefined'){
     examples:original?.examples||examples,
     keywords:original?.keywords||keywords,
     disciplines:original?.disciplines||disciplines,
+    complementaryInfo,
     guide:{
      scope,
      examples,
@@ -484,6 +538,7 @@ if(typeof document!=='undefined'){
     name:'',shortName:'',formLabel:'',summary:'',active:true,
     documentedUpdatedAt:new Date().toISOString().slice(0,10),
     examples:[],keywords:[],disciplines:[],
+    complementaryInfo:'',
     guide:{scope:'',examples:[],keywords:[],disciplines:[]},
     administrativeNotes:''
    };

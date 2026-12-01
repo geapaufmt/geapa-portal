@@ -158,21 +158,41 @@ export interface NormUpdateView {
  canCancel: boolean;
 }
 
+export interface NormMetadataHistoryEntry {
+ at: number;
+ operationId: string;
+ actorPersonId: string;
+ actorRoleKey: string;
+ actingAsPresident: boolean;
+ reason: string;
+ before: {shortName: string | null; description: string};
+ after: {shortName: string | null; description: string};
+}
+
 export interface NormInstrumentView {
  id: string;
  revision: number;
  kind: 'REGIMENTO' | 'NORMA_COMPLEMENTAR' | 'OUTRO';
  code: string;
+ number?: string | null;
+ year?: number | null;
+ officialDenomination?: string;
  title: string;
+ shortName?: string | null;
+ displayLabel?: string;
  description: string;
  publicAccess: string;
+ publicOrder?: number;
  lifecycleState: 'ACTIVE' | 'REVOKED' | 'REPLACED';
  currentVersionId: string | null;
  latestPublishedVersionId: string | null;
  activeUpdateId: string | null;
  replacedByInstrumentId: string | null;
  revocation: null | {approvedOn: string; effectiveFrom: string; summary: string; recordedAt: number; operationId: string};
+ metadataHistory?: NormMetadataHistoryEntry[];
+ canEditMetadata?: boolean;
  pendingAlreadyEffective: boolean;
+ pendingDocumentUpdate?: null | {operationKind?: string; effectiveFrom: string; approvedOn?: string | null; officialDenomination?: string; notice?: string; appliesToVersionId?: string | null};
  versions: NormVersionView[];
  updates: NormUpdateView[];
 }
@@ -278,6 +298,17 @@ function renderContestations(items: NormContestation[]): string {
  </article>`).join('');
 }
 
+function instrumentDisplayTitle(inst: NormInstrumentView): string {
+ if (inst.displayLabel) return inst.displayLabel;
+ if (inst.shortName) return inst.shortName;
+ if (inst.kind === 'REGIMENTO') return inst.officialDenomination || 'Regimento Interno';
+ if (inst.kind === 'NORMA_COMPLEMENTAR' && inst.number && inst.year) {
+  const prefix = `Norma Complementar nº ${inst.number}/${inst.year}`;
+  return inst.title.startsWith(prefix) ? inst.title : prefix;
+ }
+ return inst.title;
+}
+
 export function renderNormManagementOverview(m: NormManagementView, selectedInstrumentId: string): string {
  const selected = m.instruments.find(i => i.id === selectedInstrumentId) || null;
  const topAction = m.canInitiateUpdate
@@ -287,19 +318,24 @@ export function renderNormManagementOverview(m: NormManagementView, selectedInst
   const current = inst.versions.find(v => v.validityState === 'VIGENTE') || null;
   const upcoming = inst.versions.find(v => v.validityState === 'VIGENCIA_FUTURA') || null;
   const activeUpd = inst.activeUpdateId ? inst.updates.find(u => u.id === inst.activeUpdateId) || null : null;
+  const heading = instrumentDisplayTitle(inst);
+  const kindLabel = inst.kind === 'REGIMENTO' ? 'Regimento Interno' : inst.kind === 'NORMA_COMPLEMENTAR' ? 'Norma Complementar' : 'Outro instrumento';
+  const numLabel = inst.number && inst.year ? `Nº ${inst.number}/${inst.year} · ` : '';
   return `<article class="geapa-record norm-instrument-card" data-norm-instrument-card="${esc(inst.id)}">
    <header class="geapa-record-head">
-    <h3>${esc(inst.title)}</h3>
+    <h3>${esc(heading)}</h3>
     ${badge(inst.lifecycleState === 'REVOKED' ? 'Revogada' : inst.lifecycleState === 'REPLACED' ? 'Substituída' : current ? (current.supersededPendingPublication ? `Edição anterior · Atualização já vigente` : `Vigente · ${current.version}`) : upcoming ? `Vigência futura · ${upcoming.version}` : 'Em conferência', !!activeUpd || inst.pendingAlreadyEffective)}
    </header>
-   <small>${esc(inst.code)} · ${inst.kind === 'REGIMENTO' ? 'Regimento Interno' : 'Norma Complementar'}</small>
+   <small>${esc(kindLabel)} · ${esc(numLabel)}${esc(inst.officialDenomination || inst.title)} · ID ${esc(inst.id)}</small>
    <p>${esc(inst.description)}</p>
-   ${current ? `<p><strong>${esc(current.officialDenomination || current.version)}</strong> · Vigência desde ${esc(fmtDate(current.effectiveFrom))} (revisão documental ${current.editorialRevision})${current.supersededPendingPublication ? ' · <strong>Há atualização normativa já vigente em conferência</strong>' : ''}</p>` : ''}
+   ${current ? `<p><strong>${esc(current.officialDenomination || current.version)}</strong> · Vigência cadastrada desde ${esc(fmtDate(current.effectiveFrom))} (revisão documental ${current.editorialRevision})${current.supersededPendingPublication ? (activeUpd ? ' · <strong>Há atualização normativa já vigente em conferência</strong>' : ' · <strong>Há atualização normativa já vigente aguardando registro documental</strong>') : ''}</p>` : ''}
+   ${inst.pendingDocumentUpdate && !activeUpd ? `<p class="geapa-detail-note">${esc(inst.pendingDocumentUpdate.notice || 'Atualização normativa com vigência institucional em curso aguardando cadastro no workspace.')}</p>` : ''}
    ${upcoming ? `<p><strong>Vigência futura:</strong> ${esc(upcoming.officialDenomination || upcoming.version)} a partir de ${esc(fmtDate(upcoming.effectiveFrom))}</p>` : ''}
    ${activeUpd ? `<p class="geapa-detail-note">${esc(UPDATE_STATE_LABELS[activeUpd.state] || activeUpd.state)} · Prazo: ${esc(fmtDate(activeUpd.conference.endCivilDate))} (${esc(activeUpd.conference.timezone)})</p>` : ''}
    <footer class="geapa-record-foot">
     <button type="button" data-norm-select="${esc(inst.id)}">Consultar instrumento</button>
     ${m.canInitiateUpdate && inst.lifecycleState === 'ACTIVE' && !activeUpd && inst.versions.length ? `<button type="button" data-norm-action="update" data-norm-instrument="${esc(inst.id)}">Atualizar documento</button>` : ''}
+    ${inst.canEditMetadata ? `<button type="button" class="secondary-button" data-norm-action="metadata" data-norm-instrument="${esc(inst.id)}">Editar nome/descrição</button>` : ''}
    </footer>
   </article>`;
  }).join('');
@@ -308,8 +344,8 @@ export function renderNormManagementOverview(m: NormManagementView, selectedInst
  return `<section class="norm-management-workspace" data-norm-management>
   <header class="norm-management-head">
    <div>
-    <h3>Gestão e versionamento de instrumentos normativos</h3>
-    <p>Registro administrativo auditável, conferência da Diretoria (${m.conferenceBusinessDays} dias úteis · ${esc(m.timezone)}) e histórico imutável. A conferência não substitui a deliberação formal exigida pelo Regimento.</p>
+    <h3>Instrumentos normativos institucionais</h3>
+    <p>Versionamento canônico, conferência da Diretoria (${m.conferenceBusinessDays} dias úteis · ${esc(m.timezone)}) e histórico imutável. A conferência não substitui a deliberação formal exigida pelo Regimento.</p>
    </div>
    <div class="norm-management-actions">
     ${topAction}
@@ -329,6 +365,9 @@ export function renderInstrumentWorkspace(m: NormManagementView, inst: NormInstr
  const actions: string[] = ['<button type="button" class="secondary-button" data-norm-select="">Voltar aos instrumentos</button>'];
  if (m.canInitiateUpdate && inst.lifecycleState === 'ACTIVE' && !activeUpd && inst.versions.length) {
   actions.push(`<button type="button" data-norm-action="update" data-norm-instrument="${esc(inst.id)}">Atualizar documento</button>`);
+ }
+ if (inst.canEditMetadata) {
+  actions.push(`<button type="button" class="secondary-button" data-norm-action="metadata" data-norm-instrument="${esc(inst.id)}">Editar nome/descrição</button>`);
  }
  if (m.canInitiateUpdate && inst.lifecycleState === 'ACTIVE' && !activeUpd && inst.kind !== 'REGIMENTO' && inst.versions.length) {
   actions.push(`<button type="button" class="secondary-button" data-norm-action="revoke" data-norm-instrument="${esc(inst.id)}">Revogar instrumento</button>`);
@@ -369,9 +408,9 @@ export function renderInstrumentWorkspace(m: NormManagementView, inst: NormInstr
  const historyHtml = inst.versions.map(v => `<article class="geapa-record norm-version-card" data-norm-version="${esc(v.id)}">
   <header class="geapa-record-head">
    <h4>${esc(v.officialDenomination || v.version)} · Revisão documental ${v.editorialRevision}</h4>
-   ${badge(VALIDITY_LABELS[v.validityState] || v.validityState, v.validityState === 'VIGENCIA_FUTURA' || v.supersededPendingPublication)}
+   ${badge(v.validityState === 'VIGENTE' && v.supersededPendingPublication ? 'Edição anterior · Atualização já vigente' : (VALIDITY_LABELS[v.validityState] || v.validityState), v.validityState === 'VIGENCIA_FUTURA' || v.supersededPendingPublication)}
   </header>
-  ${v.supersededPendingPublication ? '<p class="geapa-detail-note">Atenção: existe atualização normativa já vigente aguardando conclusão da conferência documental.</p>' : ''}
+  ${v.supersededPendingPublication ? `<p class="geapa-detail-note">Atenção: existe atualização normativa já vigente aguardando ${activeUpd ? 'conclusão da conferência documental' : 'cadastro e publicação da nova versão documental no Portal'}.</p>` : ''}
   ${detailFacts([
    ['Denominação oficial', v.officialDenomination || v.version],
    ['Código interno da versão material', v.version],
@@ -405,17 +444,54 @@ export function renderInstrumentWorkspace(m: NormManagementView, inst: NormInstr
  return `<section class="norm-instrument-detail" data-norm-selected="${esc(inst.id)}">
   <header class="geapa-record-head">
    <div>
-    <h3>${esc(inst.title)}</h3>
-    <small>${esc(inst.code)} · ${inst.kind === 'REGIMENTO' ? 'Regimento Interno' : 'Norma Complementar'} · Acesso: ${esc(inst.publicAccess)}</small>
+    <h3>${esc(instrumentDisplayTitle(inst))}</h3>
+    <small>${esc(inst.code)} · ${inst.kind === 'REGIMENTO' ? 'Regimento Interno' : inst.kind === 'NORMA_COMPLEMENTAR' ? 'Norma Complementar' : 'Outro instrumento'} · Acesso: ${esc(inst.publicAccess)}</small>
    </div>
    <div class="norm-instrument-actions">${actions.join('')}</div>
   </header>
-  <p>${esc(inst.description)}</p>
-  ${current ? `<p class="geapa-board-notice"><strong>${current.supersededPendingPublication ? 'Edição anterior (atualização já vigente em conferência)' : 'Versão vigente'}:</strong> ${esc(current.officialDenomination || current.version)} (${esc(current.version)} · rev. ${current.editorialRevision}) · Vigência desde ${esc(fmtDate(current.effectiveFrom))}${current.publishedAt ? ` · Publicada em ${esc(fmtDateTime(current.publishedAt))}` : ''}</p>` : ''}
+  ${detailFacts([
+   ['Identificador canônico imutável', inst.id],
+   ['Tipo de instrumento', inst.kind === 'REGIMENTO' ? 'Regimento Interno' : inst.kind === 'NORMA_COMPLEMENTAR' ? 'Norma Complementar' : 'Outro'],
+   ['Número e ano', inst.number && inst.year ? `${inst.number}/${inst.year}` : (inst.number || (inst.year ? String(inst.year) : 'Não aplicável'))],
+   ['Denominação oficial', inst.officialDenomination || (inst.kind === 'REGIMENTO' ? 'Regimento Interno' : inst.title)],
+   ['Título oficial', inst.title],
+   ['Nome abreviado para exibição', inst.shortName || 'Padrão do instrumento'],
+   ['Descrição ou assunto', inst.description]
+  ])}
+  ${current ? `<p class="geapa-board-notice"><strong>${current.supersededPendingPublication ? (activeUpd ? 'Edição cadastrada anterior (atualização já vigente em conferência)' : 'Versão cadastrada no workspace (há atualização já vigente pendente de cadastro)') : 'Versão vigente'}:</strong> ${esc(current.officialDenomination || current.version)} (${esc(current.version)} · rev. ${current.editorialRevision}) · Vigência desde ${esc(fmtDate(current.effectiveFrom))}${current.publishedAt ? ` · Publicada em ${esc(fmtDateTime(current.publishedAt))}` : ''}</p>` : ''}
+  ${inst.pendingDocumentUpdate && !activeUpd ? `<p class="geapa-board-notice" role="status"><strong>Situação normativa comprovada e atualização documental pendente (${esc(fmtDate(inst.pendingDocumentUpdate.effectiveFrom))}):</strong> ${esc(inst.pendingDocumentUpdate.officialDenomination || 'Atualização normativa vigente')} — ${esc(inst.pendingDocumentUpdate.notice || 'Aguardando cadastro da nova versão via “Atualizar documento”.')}</p>` : ''}
   ${upcoming ? `<p class="geapa-board-notice"><strong>Versão publicada com vigência futura:</strong> ${esc(upcoming.officialDenomination || upcoming.version)} (${esc(upcoming.version)}) · Início da vigência em ${esc(fmtDate(upcoming.effectiveFrom))}</p>` : ''}
   ${inst.revocation ? `<p class="geapa-board-notice"><strong>Instrumento revogado:</strong> Aprovação em ${esc(fmtDate(inst.revocation.approvedOn))} · Vigência da revogação em ${esc(fmtDate(inst.revocation.effectiveFrom))}. ${esc(inst.revocation.summary)}</p>` : ''}
   ${activeConferenceHtml}
   ${detailSection('Histórico cronológico de versões e revisões', historyHtml || '<p>Nenhuma versão publicada ainda para este instrumento.</p>')}
+  ${inst.metadataHistory?.length ? `<details><summary>Histórico administrativo de nome abreviado e descrição (${inst.metadataHistory.length})</summary>${inst.metadataHistory.slice().reverse().map(entry => detailFacts([
+   ['Responsável', `${entry.actorPersonId} (${entry.actorRoleKey})`],
+   ['Registrado em', fmtDateTime(entry.at)],
+   ['Nome abreviado anterior', entry.before.shortName || '—'],
+   ['Nome abreviado atualizado', entry.after.shortName || '—'],
+   ['Descrição anterior', entry.before.description],
+   ['Descrição atualizada', entry.after.description],
+   ['Motivo', entry.reason],
+   ['Recibo', entry.operationId]
+  ])).join('')}</details>` : ''}
+ </section>`;
+}
+
+export function renderMetadataModal(inst: NormInstrumentView): string {
+ return `<section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="norm-metadata-title">
+  <header class="modal-topbar">
+   <h2 id="norm-metadata-title">Editar nome abreviado e descrição — ${esc(instrumentDisplayTitle(inst))}</h2>
+   <button type="button" data-admin-modal-close aria-label="Fechar formulário">×</button>
+  </header>
+  <p class="geapa-board-notice">Alteração restrita aos metadados cadastrais de exibição, com registro de auditoria. Não inicia conferência normativa, não notifica os membros e não modifica conteúdo, identificador canônico (${esc(inst.id)}), denominação oficial nem vigência.</p>
+  <form data-norm-metadata-form data-instrument-id="${esc(inst.id)}" data-instrument-rev="${inst.revision}">
+   <label>Identificador canônico (imutável)<input value="${esc(inst.id)}" readonly disabled></label>
+   <label>Nome abreviado para exibição (opcional, máx. 120 caracteres)<input name="shortName" maxlength="120" value="${esc(inst.shortName || '')}" placeholder="Ex.: ${esc(inst.kind === 'REGIMENTO' ? 'Regimento Interno' : instrumentDisplayTitle(inst))}"></label>
+   <label>Descrição ou assunto<textarea name="description" required minlength="5" maxlength="1000">${esc(inst.description)}</textarea></label>
+   <label>Motivo administrativo da atualização cadastral<textarea name="reason" required minlength="5" maxlength="1000" placeholder="Ex.: Padronização da nomenclatura exibida no Portal."></textarea></label>
+   <div data-norm-form-feedback role="status" aria-live="polite"></div>
+   <button type="submit">Revisar alteração cadastral</button>
+  </form>
  </section>`;
 }
 
@@ -873,6 +949,17 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
       payload.publicUrl = val('publicUrl') || (uploadedFiles.official ? '' : (e.target.dataset.priorPublicUrl || ''));
      }
      void runCommand('preview', payload, modal);
+    } else if (e.target.matches('[data-norm-metadata-form]')) {
+     const rawShortName = val('shortName');
+     void runCommand('preview', {
+      action: 'NORM_METADATA_UPDATE',
+      boardId: m.boardId,
+      instrumentId: e.target.dataset.instrumentId,
+      expectedInstrumentRevision: Number(e.target.dataset.instrumentRev),
+      shortName: rawShortName || null,
+      description: val('description'),
+      reason: val('reason')
+     }, modal);
     }
    } catch (err) {
     if (fb) fb.textContent = (err as Error).message;
@@ -924,6 +1011,9 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
   } else if (kind === 'update') {
    const inst = m.instruments.find(i => i.id === act.dataset.normInstrument);
    if (inst) openModal(renderUpdateModal(m, inst));
+  } else if (kind === 'metadata') {
+   const inst = m.instruments.find(i => i.id === act.dataset.normInstrument);
+   if (inst) openModal(renderMetadataModal(inst));
   } else if (kind === 'revoke') {
    const inst = m.instruments.find(i => i.id === act.dataset.normInstrument);
    if (inst && inst.kind !== 'REGIMENTO') openModal(renderRevokeModal(m, inst));
