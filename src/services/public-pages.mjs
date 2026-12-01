@@ -126,10 +126,45 @@ export function normalizeTimelineItem(raw) {
   });
 }
 
+function normalizePublicDocumentVersion(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const candidateUrl = sanitizeUrl(raw.publicUrl, false);
+  const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
+  const versionId = sanitizeText(raw.versionId, 80);
+  if (!versionId || !publicUrl) return null;
+  const sha = /^[a-f0-9]{64}$/.test(String(raw.officialSha256 || '')) ? String(raw.officialSha256) : '';
+  return Object.freeze({
+    versionId,
+    versionLabel: sanitizeText(raw.versionLabel, 40),
+    officialDenomination: sanitizeText(raw.officialDenomination || raw.versionLabel || '', 200),
+    editorialRevision: Number.isInteger(raw.editorialRevision) && raw.editorialRevision > 0 ? raw.editorialRevision : 1,
+    approvedOn: sanitizeCivilDate(raw.approvedOn),
+    effectiveFrom: sanitizeCivilDate(raw.effectiveFrom),
+    publishedAt: Number.isSafeInteger(raw.publishedAt) ? raw.publishedAt : 0,
+    summary: sanitizeText(raw.summary, 2000),
+    publicUrl,
+    officialSha256: sha,
+    status: raw.status === 'VIGENCIA_FUTURA' ? 'VIGENCIA_FUTURA' : raw.status === 'SUBSTITUIDA' ? 'SUBSTITUIDA' : 'HISTORICA'
+  });
+}
+
+function normalizePendingEffectiveUpdate(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const effectiveFrom = sanitizeCivilDate(raw.effectiveFrom);
+  if (!effectiveFrom) return null;
+  return Object.freeze({
+    operationKind: sanitizeText(raw.operationKind || 'NORMATIVE_UPDATE', 40),
+    effectiveFrom,
+    approvedOn: sanitizeCivilDate(raw.approvedOn),
+    officialDenomination: sanitizeText(raw.officialDenomination || '', 200),
+    notice: sanitizeText(raw.notice || 'Há atualização normativa com vigência institucional em curso aguardando conclusão da publicação documental no Portal.', 500)
+  });
+}
+
 export function normalizePublicDocument(raw) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('PUBLIC_DOCUMENT_INVALID');
   if (raw.schemaVersion !== PUBLIC_DOCUMENT_SCHEMA_VERSION) throw Error('SCHEMA_VERSION_MISMATCH');
-  if (raw.published !== true || raw.sanitized !== true || raw.status !== 'VIGENTE') return null;
+  if (raw.published !== true || raw.sanitized !== true || !['VIGENTE', 'VIGENCIA_FUTURA'].includes(raw.status)) return null;
   const id = sanitizeText(raw.id, 100);
   const candidateUrl = sanitizeUrl(raw.publicUrl, false);
   const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
@@ -138,6 +173,35 @@ export function normalizePublicDocument(raw) {
   if (!Number.isInteger(year) || year < 1900 || year > 2200) return null;
   const order = Number(raw.order);
   if (!Number.isFinite(order)) return null;
+  const upcomingVersion = raw.upcomingVersion ? normalizePublicDocumentVersion(raw.upcomingVersion) : null;
+  const historicalVersions = Array.isArray(raw.historicalVersions)
+    ? raw.historicalVersions.slice(0, 30).map(normalizePublicDocumentVersion).filter(Boolean)
+    : [];
+  const pendingEffectiveUpdate = raw.pendingEffectiveUpdate ? normalizePendingEffectiveUpdate(raw.pendingEffectiveUpdate) : null;
+  const replacedInstruments = Array.isArray(raw.replacedInstruments)
+    ? raw.replacedInstruments.slice(0, 20).map(r => {
+        if (!r || typeof r !== 'object') return null;
+        const rid = sanitizeText(r.instrumentId, 80);
+        if (!rid) return null;
+        return Object.freeze({
+          instrumentId: rid,
+          code: sanitizeText(r.code, 40),
+          title: sanitizeText(r.title, 240),
+          status: 'SUBSTITUIDA',
+          replacedEffectiveFrom: sanitizeCivilDate(r.replacedEffectiveFrom),
+          versions: Array.isArray(r.versions) ? r.versions.slice(0, 20).map(normalizePublicDocumentVersion).filter(Boolean) : []
+        });
+      }).filter(Boolean)
+    : [];
+  const officialSha256 = /^[a-f0-9]{64}$/.test(String(raw.officialSha256 || '')) ? String(raw.officialSha256) : '';
+  const rawInt = raw.officialFileIntegrity && typeof raw.officialFileIntegrity === 'object' ? raw.officialFileIntegrity : null;
+  const officialFileIntegrity = officialSha256 ? Object.freeze({
+    officialSha256,
+    custodyVerifiedByCore: rawInt ? rawInt.custodyVerifiedByCore === true : true,
+    externalUrlBytesVerified: false,
+    correspondenceStatus: 'EXTERNAL_URL_DECLARED_UNVERIFIED_BYTES',
+    note: sanitizeText(rawInt?.note || 'O SHA-256 certifica exclusivamente o PDF oficial sob custódia imutável do Core; o Core não busca nem verifica os bytes da URL pública externa.', 400)
+  }) : null;
 
   return Object.freeze({
     id,
@@ -147,10 +211,23 @@ export function normalizePublicDocument(raw) {
     type: sanitizeText(raw.type, 100),
     title: sanitizeText(raw.title, 240),
     summary: sanitizeText(raw.summary, 2000),
-    status: 'VIGENTE',
+    status: raw.status,
+    validityState: raw.status,
     year,
     publicUrl,
-    order
+    order,
+    versionLabel: sanitizeText(raw.versionLabel || '', 40),
+    officialDenomination: sanitizeText(raw.officialDenomination || raw.versionLabel || '', 200),
+    editorialRevision: Number.isInteger(raw.editorialRevision) && raw.editorialRevision > 0 ? raw.editorialRevision : 1,
+    approvedOn: sanitizeCivilDate(raw.approvedOn),
+    effectiveFrom: sanitizeCivilDate(raw.effectiveFrom),
+    publishedAt: Number.isSafeInteger(raw.publishedAt) ? raw.publishedAt : 0,
+    officialSha256,
+    officialFileIntegrity,
+    pendingEffectiveUpdate,
+    upcomingVersion,
+    historicalVersions,
+    replacedInstruments
   });
 }
 
@@ -189,19 +266,29 @@ export function createPublicPagesReader({db, sdk}) {
         .sort((a, b) => a.order - b.order || a.year - b.year || a.id.localeCompare(b.id));
     },
     async getDocuments() {
-      const q = sdk.query(
+      const buildQuery = (status) => sdk.query(
         sdk.collection(db, 'publicDocuments'),
         sdk.where('published', '==', true),
         sdk.where('sanitized', '==', true),
         sdk.where('schemaVersion', '==', PUBLIC_DOCUMENT_SCHEMA_VERSION),
-        sdk.where('status', '==', 'VIGENTE'),
+        sdk.where('status', '==', status),
         sdk.limit(101)
       );
-      const snap = await sdk.getDocsFromServer(q);
-      if (snap.size > 100) throw Error('DOCUMENTS_LIMIT_EXCEEDED');
-      return snap.docs
-        .map(d => normalizePublicDocument(d.data()))
-        .filter(Boolean)
+      const vigentesSnap = await sdk.getDocsFromServer(buildQuery('VIGENTE'));
+      if (vigentesSnap.size > 100) throw Error('DOCUMENTS_LIMIT_EXCEEDED');
+      let futureDocs = [];
+      try {
+        const futureSnap = await sdk.getDocsFromServer(buildQuery('VIGENCIA_FUTURA'));
+        if (futureSnap.size <= 100) futureDocs = futureSnap.docs;
+      } catch {
+        // Backward compatible with rulesets restricted to VIGENTE only.
+      }
+      const byId = new Map();
+      for (const d of [...vigentesSnap.docs, ...futureDocs]) {
+        const parsed = normalizePublicDocument(d.data());
+        if (parsed) byId.set(parsed.id, parsed);
+      }
+      return [...byId.values()]
         .sort((a, b) => a.order - b.order || b.year - a.year || a.id.localeCompare(b.id));
     }
   });
