@@ -22,6 +22,8 @@ export interface PendingNormNotice {
   instrumentTitle: string;
   versionId: string;
   versionLabel: string;
+  officialDenomination?: string;
+  operationKind?: string;
   summary: string;
   approvedOn: string | null;
   effectiveFrom: string;
@@ -65,13 +67,29 @@ export function formatNotificationDate(isoString: number | string): string {
   }
 }
 
+function formatCivilDateBr(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
+}
+
 export function renderNormAwarenessBanner(notice: PendingNormNotice): string {
+  const denom = notice.officialDenomination || notice.versionLabel;
+  const effectiveLabel = formatCivilDateBr(notice.effectiveFrom);
+  const kindLabel = notice.operationKind === 'REVOCATION'
+    ? 'Revogação normativa publicada'
+    : notice.operationKind === 'INITIAL_REGISTRATION'
+      ? 'Novo instrumento normativo publicado'
+      : notice.operationKind === 'REPLACEMENT'
+        ? 'Substituição de instrumento normativo publicada'
+        : 'Atualização normativa publicada';
   const linkHtml = notice.publicUrl && /^https:\/\//.test(notice.publicUrl)
-    ? `<a class="secondary-button" href="${esc(notice.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar norma atualizada</a>`
+    ? `<a class="secondary-button" href="${esc(notice.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar documento oficial</a>`
     : '<button type="button" class="secondary-button" data-route-target="normas">Consultar em Documentos e normas</button>';
   return `<aside id="norm-awareness-banner" class="geapa-board-notice norm-awareness-banner" role="region" aria-label="Comunicação normativa" data-norm-notice-id="${esc(notice.noticeId)}">` +
     `<div class="norm-awareness-body">` +
-      `<strong>Atualização normativa publicada: ${esc(notice.instrumentTitle)} (${esc(notice.versionLabel)})</strong>` +
+      `<strong>${esc(kindLabel)}: ${esc(notice.instrumentTitle)} — ${esc(denom)}</strong>` +
+      (effectiveLabel ? `<p><strong>Início da vigência:</strong> ${esc(effectiveLabel)}</p>` : '') +
       `<p>${esc(notice.summary)}</p>` +
       `<small>${esc(notice.disclaimer)}</small>` +
     `</div>` +

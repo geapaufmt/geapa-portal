@@ -62,6 +62,7 @@ export interface NormVersionView {
  id: string;
  instrumentId: string;
  version: string;
+ officialDenomination?: string;
  editorialRevision: number;
  status: string;
  validityState: 'VIGENTE' | 'VIGENCIA_FUTURA' | 'HISTORICA' | 'REVOGADA';
@@ -86,6 +87,7 @@ export interface NormVersionView {
  conferenceOutcome: string | null;
  contestationsSummary: NormContestation[];
  editorialRevisions: NormEditorialRevision[];
+ sourceUpdateId?: string | null;
  publicationOperationId: string | null;
 }
 
@@ -103,6 +105,7 @@ export interface NormUpdateView {
  baseVersionId: string | null;
  baseVersionLabel: string | null;
  targetVersionLabel: string;
+ officialDenomination?: string;
  summary: string;
  approvedOn: string | null;
  effectiveFrom: string;
@@ -124,6 +127,15 @@ export interface NormUpdateView {
   endCivilDate: string;
   startsAt: number;
   endsAt: number;
+  closingAtInclusive?: number;
+  closingConvention?: string;
+  calendarRef?: {
+   source: string;
+   controlRevision: number | null;
+   calendarVersion: string;
+   calendarHash: string;
+   skippedHolidays: string[];
+  };
   notifiedDirectorPersonIds: string[];
  };
  contestations: NormContestation[];
@@ -278,12 +290,12 @@ export function renderNormManagementOverview(m: NormManagementView, selectedInst
   return `<article class="geapa-record norm-instrument-card" data-norm-instrument-card="${esc(inst.id)}">
    <header class="geapa-record-head">
     <h3>${esc(inst.title)}</h3>
-    ${badge(inst.lifecycleState === 'REVOKED' ? 'Revogada' : current ? `Vigente · ${current.version}` : upcoming ? `Vigência futura · ${upcoming.version}` : 'Em conferência', !!activeUpd || inst.pendingAlreadyEffective)}
+    ${badge(inst.lifecycleState === 'REVOKED' ? 'Revogada' : inst.lifecycleState === 'REPLACED' ? 'Substituída' : current ? (current.supersededPendingPublication ? `Edição anterior · Atualização já vigente` : `Vigente · ${current.version}`) : upcoming ? `Vigência futura · ${upcoming.version}` : 'Em conferência', !!activeUpd || inst.pendingAlreadyEffective)}
    </header>
    <small>${esc(inst.code)} · ${inst.kind === 'REGIMENTO' ? 'Regimento Interno' : 'Norma Complementar'}</small>
    <p>${esc(inst.description)}</p>
-   ${current ? `<p>Vigência desde ${esc(fmtDate(current.effectiveFrom))} (revisão documental ${current.editorialRevision})${current.supersededPendingPublication ? ' · <strong>Há atualização normativa já vigente em conferência</strong>' : ''}</p>` : ''}
-   ${upcoming ? `<p><strong>Vigência futura:</strong> ${esc(upcoming.version)} a partir de ${esc(fmtDate(upcoming.effectiveFrom))}</p>` : ''}
+   ${current ? `<p><strong>${esc(current.officialDenomination || current.version)}</strong> · Vigência desde ${esc(fmtDate(current.effectiveFrom))} (revisão documental ${current.editorialRevision})${current.supersededPendingPublication ? ' · <strong>Há atualização normativa já vigente em conferência</strong>' : ''}</p>` : ''}
+   ${upcoming ? `<p><strong>Vigência futura:</strong> ${esc(upcoming.officialDenomination || upcoming.version)} a partir de ${esc(fmtDate(upcoming.effectiveFrom))}</p>` : ''}
    ${activeUpd ? `<p class="geapa-detail-note">${esc(UPDATE_STATE_LABELS[activeUpd.state] || activeUpd.state)} · Prazo: ${esc(fmtDate(activeUpd.conference.endCivilDate))} (${esc(activeUpd.conference.timezone)})</p>` : ''}
    <footer class="geapa-record-foot">
     <button type="button" data-norm-select="${esc(inst.id)}">Consultar instrumento</button>
@@ -329,14 +341,17 @@ export function renderInstrumentWorkspace(m: NormManagementView, inst: NormInstr
   </header>
   ${activeUpd.nature === 'NORMATIVE' && activeUpd.effectiveFrom <= m.todayCuiaba ? '<p class="geapa-board-notice" role="status">Atenção: esta atualização normativa já possui vigência institucional (' + esc(fmtDate(activeUpd.effectiveFrom)) + '), encontrando-se em conferência documental no Portal.</p>' : ''}
   ${detailFacts([
-   ['Natureza', activeUpd.nature === 'EDITORIAL' ? 'Atualização editorial (sem alteração de conteúdo material)' : activeUpd.operationKind === 'REVOCATION' ? 'Revogação integral' : activeUpd.operationKind === 'INITIAL_REGISTRATION' ? 'Registro inicial normativo' : 'Atualização normativa'],
+   ['Submissão administrativa', `${activeUpd.id} (proposta rev. ${activeUpd.proposalRevision} · ciclo ${activeUpd.conference.cycle})`],
+   ['Natureza', activeUpd.nature === 'EDITORIAL' ? 'Atualização editorial (sem alteração de conteúdo material)' : activeUpd.operationKind === 'REVOCATION' ? 'Revogação integral' : activeUpd.operationKind === 'INITIAL_REGISTRATION' ? 'Registro inicial normativo' : activeUpd.operationKind === 'REPLACEMENT' ? 'Substituição de instrumento normativo' : 'Atualização normativa'],
    ['Versão de referência', activeUpd.baseVersionLabel || 'Registro inicial'],
-   ['Versão proposta', `${activeUpd.targetVersionLabel} (proposta rev. ${activeUpd.proposalRevision})`],
+   ['Denominação oficial proposta', activeUpd.officialDenomination || activeUpd.targetVersionLabel],
+   ['Código interno da versão', activeUpd.targetVersionLabel],
    ['Responsável pela submissão', `${activeUpd.authorPersonId} · ${ROLE_LABELS[activeUpd.authorRoleKey] || activeUpd.authorRoleKey}${activeUpd.authorActingAsPresident ? ' (substituição da Presidência)' : ''}`],
    ['Submetida em', fmtDateTime(activeUpd.submittedAt)],
-   ['Prazo de conferência', `${activeUpd.conference.businessDays} dias úteis · encerra em ${fmtDate(activeUpd.conference.endCivilDate)} às 23:59 (${activeUpd.conference.timezone})`],
+   ['Prazo de conferência', `${activeUpd.conference.businessDays} dias úteis · encerra em ${fmtDate(activeUpd.conference.endCivilDate)} às 23:59:59 (${activeUpd.conference.timezone})${activeUpd.conference.calendarRef ? ` · calendário ${activeUpd.conference.calendarRef.calendarVersion}` : ''}`],
    ['Aprovação institucional', fmtDate(activeUpd.approvedOn)],
    ['Início da vigência', fmtDate(activeUpd.effectiveFrom)],
+   ['Comunicação aos membros', activeUpd.nature === 'NORMATIVE' ? 'Obrigatória após publicação (com resumo, vigência, acesso ao documento e “Tomei ciência” não bloqueante)' : 'Dispensada (atualização editorial)'],
    ['Resumo das alterações', activeUpd.summary]
   ])}
   <div class="norm-conference-files">
@@ -353,12 +368,16 @@ export function renderInstrumentWorkspace(m: NormManagementView, inst: NormInstr
 
  const historyHtml = inst.versions.map(v => `<article class="geapa-record norm-version-card" data-norm-version="${esc(v.id)}">
   <header class="geapa-record-head">
-   <h4>${esc(v.version)} · Revisão documental ${v.editorialRevision}</h4>
+   <h4>${esc(v.officialDenomination || v.version)} · Revisão documental ${v.editorialRevision}</h4>
    ${badge(VALIDITY_LABELS[v.validityState] || v.validityState, v.validityState === 'VIGENCIA_FUTURA' || v.supersededPendingPublication)}
   </header>
   ${v.supersededPendingPublication ? '<p class="geapa-detail-note">Atenção: existe atualização normativa já vigente aguardando conclusão da conferência documental.</p>' : ''}
   ${detailFacts([
-   ['Identificador imutável', v.id],
+   ['Denominação oficial', v.officialDenomination || v.version],
+   ['Código interno da versão material', v.version],
+   ['Identificador imutável da versão', v.id],
+   ['Revisão documental', String(v.editorialRevision)],
+   ['Submissão administrativa', v.sourceUpdateId || 'Registro canônico anterior'],
    ['Data de aprovação institucional', fmtDate(v.approvedOn)],
    ['Data de início da vigência', fmtDate(v.effectiveFrom)],
    ['Data de submissão', fmtDateTime(v.submittedAt)],
@@ -392,8 +411,8 @@ export function renderInstrumentWorkspace(m: NormManagementView, inst: NormInstr
    <div class="norm-instrument-actions">${actions.join('')}</div>
   </header>
   <p>${esc(inst.description)}</p>
-  ${current ? `<p class="geapa-board-notice"><strong>Versão vigente:</strong> ${esc(current.version)} (rev. ${current.editorialRevision}) · Vigência desde ${esc(fmtDate(current.effectiveFrom))}${current.publishedAt ? ` · Publicada em ${esc(fmtDateTime(current.publishedAt))}` : ''}</p>` : ''}
-  ${upcoming ? `<p class="geapa-board-notice"><strong>Versão publicada com vigência futura:</strong> ${esc(upcoming.version)} · Início da vigência em ${esc(fmtDate(upcoming.effectiveFrom))}</p>` : ''}
+  ${current ? `<p class="geapa-board-notice"><strong>${current.supersededPendingPublication ? 'Edição anterior (atualização já vigente em conferência)' : 'Versão vigente'}:</strong> ${esc(current.officialDenomination || current.version)} (${esc(current.version)} · rev. ${current.editorialRevision}) · Vigência desde ${esc(fmtDate(current.effectiveFrom))}${current.publishedAt ? ` · Publicada em ${esc(fmtDateTime(current.publishedAt))}` : ''}</p>` : ''}
+  ${upcoming ? `<p class="geapa-board-notice"><strong>Versão publicada com vigência futura:</strong> ${esc(upcoming.officialDenomination || upcoming.version)} (${esc(upcoming.version)}) · Início da vigência em ${esc(fmtDate(upcoming.effectiveFrom))}</p>` : ''}
   ${inst.revocation ? `<p class="geapa-board-notice"><strong>Instrumento revogado:</strong> Aprovação em ${esc(fmtDate(inst.revocation.approvedOn))} · Vigência da revogação em ${esc(fmtDate(inst.revocation.effectiveFrom))}. ${esc(inst.revocation.summary)}</p>` : ''}
   ${activeConferenceHtml}
   ${detailSection('Histórico cronológico de versões e revisões', historyHtml || '<p>Nenhuma versão publicada ainda para este instrumento.</p>')}
@@ -440,8 +459,11 @@ export function renderUpdateModal(m: NormManagementView, inst: NormInstrumentVie
    <fieldset data-norm-normative-fields hidden>
     <legend>Requisitos da atualização normativa</legend>
     <p class="geapa-detail-note">${esc(minutesBasisText(inst.kind))}</p>
-    <label>Identificação da nova versão
-     <input name="targetVersionLabel" maxlength="40" placeholder="Ex.: V3 ou 2026.11">
+    <label>Denominação oficial do documento (preservada sem renumeração automática)
+     <input name="officialDenomination" maxlength="200" placeholder="Ex.: 2ª Versão Promulgada em: 14/05/2026 · Última Atualização em: 26/11/2026">
+    </label>
+    <label>Código interno da versão material
+     <input name="targetVersionLabel" maxlength="40" placeholder="Ex.: V2_20261126 ou V3">
     </label>
     <label>Data de aprovação institucional
      <input type="date" name="approvedOn">
@@ -468,10 +490,10 @@ export function renderUpdateModal(m: NormManagementView, inst: NormInstrumentVie
      </label>
     </div>
     ${minuteOpts.length ? `<div data-norm-minutes-existing hidden><label>Ata já registrada<select name="existingMinute">${minuteOpts.map(o => `<option value="${esc(o.value)}">${esc(o.label)}</option>`).join('')}</select></label></div>` : ''}
-    <label><input type="checkbox" name="requiresMemberAcknowledgment" checked> Comunicar membros no Portal com opção “Tomei ciência” após publicação</label>
+    <p class="geapa-detail-note" data-norm-mandatory-notice><strong>Comunicação obrigatória aos membros:</strong> toda atualização normativa material gera comunicação institucional após publicação (com resumo, data de vigência, acesso ao documento e opção não bloqueante “Tomei ciência”), definida automaticamente pelo Core.</p>
    </fieldset>
-   <label>Link público oficial opcional (HTTPS, se já publicado em repositório público)
-    <input type="url" name="publicUrl" placeholder="https://drive.google.com/file/d/.../view" value="${esc(base?.publicUrl || '')}">
+   <label>Link público oficial opcional (HTTPS — informe somente a URL correspondente a este novo PDF; não reutilize URL de arquivo anterior)
+    <input type="url" name="publicUrl" placeholder="https://drive.google.com/file/d/.../view" value="">
    </label>
    <div data-norm-form-feedback role="status" aria-live="polite"></div>
    <button type="submit">Submeter à conferência</button>
@@ -491,7 +513,8 @@ export function renderRegisterModal(m: NormManagementView): string {
    <label>Código do instrumento<input name="code" required maxlength="40" placeholder="Ex.: NC-03/2026"></label>
    <label>Título oficial<input name="title" required minlength="5" maxlength="240" placeholder="Ex.: Norma Complementar nº 03/2026"></label>
    <label>Descrição resumida<textarea name="description" required minlength="5" maxlength="1000"></textarea></label>
-   <label>Versão inicial<input name="targetVersionLabel" required maxlength="40" value="V1"></label>
+   <label>Denominação oficial da versão<input name="officialDenomination" maxlength="200" placeholder="Ex.: 1ª Versão Promulgada em DD/MM/AAAA"></label>
+   <label>Código interno da versão inicial<input name="targetVersionLabel" required maxlength="40" value="V1"></label>
    <label>Visibilidade pública<select name="publicAccess"><option value="PUBLIC">Pública (Área Pública — Documentos e Normas)</option><option value="MEMBERS_ONLY">Restrita a membros</option><option value="BOARD_ONLY">Restrita à Diretoria</option></select></label>
    <label>Arquivo oficial em PDF<input type="file" name="officialPdf" accept="application/pdf" required data-norm-pdf-input="official"><small data-norm-pdf-hash="official"></small></label>
    <label>Ata comprobatória em PDF<input type="file" name="minutesPdf" accept="application/pdf" required data-norm-pdf-input="minutes"><small data-norm-pdf-hash="minutes"></small></label>
@@ -499,7 +522,7 @@ export function renderRegisterModal(m: NormManagementView): string {
    <label>Data de início da vigência<input type="date" name="effectiveFrom" required></label>
    <label>Resumo do instrumento<textarea name="summary" required minlength="10" maxlength="2000"></textarea></label>
    <label>Link público oficial opcional (HTTPS)<input type="url" name="publicUrl" placeholder="https://..."></label>
-   <label><input type="checkbox" name="requiresMemberAcknowledgment" checked> Comunicar membros no Portal com opção “Tomei ciência” após publicação</label>
+   <p class="geapa-detail-note" data-norm-mandatory-notice><strong>Comunicação obrigatória aos membros:</strong> o registro inicial de norma material gera automaticamente comunicação institucional aos membros após publicação, com opção não bloqueante “Tomei ciência”.</p>
    <div data-norm-form-feedback role="status" aria-live="polite"></div>
    <button type="submit">Submeter à conferência</button>
   </form>
@@ -544,9 +567,11 @@ export function renderResolveModal(u: NormUpdateView): string {
     <label>Novo resumo das alterações<textarea name="summary" minlength="10" maxlength="2000">${esc(u.summary)}</textarea></label>
     <label>Novo PDF oficial (opcional se somente resumo/datas mudaram)<input type="file" name="officialPdf" accept="application/pdf" data-norm-pdf-input="official"><small data-norm-pdf-hash="official"></small></label>
     ${u.nature === 'NORMATIVE' ? `
-     <label>Identificação da versão<input name="targetVersionLabel" maxlength="40" value="${esc(u.targetVersionLabel)}"></label>
+     <label>Denominação oficial do documento<input name="officialDenomination" maxlength="200" value="${esc(u.officialDenomination || u.targetVersionLabel)}"></label>
+     <label>Código interno da versão<input name="targetVersionLabel" maxlength="40" value="${esc(u.targetVersionLabel)}"></label>
      <label>Data de aprovação<input type="date" name="approvedOn" value="${esc(u.approvedOn || '')}"></label>
      <label>Data de início da vigência<input type="date" name="effectiveFrom" value="${esc(u.effectiveFrom)}"></label>
+     <label>Nova ata comprobatória em PDF (opcional)<input type="file" name="minutesPdf" accept="application/pdf" data-norm-pdf-input="minutes"><small data-norm-pdf-hash="minutes"></small></label>
     ` : ''}
    </fieldset>
    <div data-norm-form-feedback role="status" aria-live="polite"></div>
@@ -715,13 +740,14 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
       operationKind: nature === 'EDITORIAL' ? 'EDITORIAL_UPDATE' : 'NORMATIVE_UPDATE',
       baseVersionId: e.target.dataset.baseVersion,
       targetVersionLabel: nature === 'EDITORIAL' ? '' : val('targetVersionLabel'),
+      ...(nature === 'NORMATIVE' && val('officialDenomination') ? {officialDenomination: val('officialDenomination')} : {}),
       summary: val('summary'),
       approvedOn: nature === 'EDITORIAL' ? null : val('approvedOn'),
       effectiveFrom: nature === 'EDITORIAL' ? null : val('effectiveFrom'),
       officialPdf: uploadedFiles.official,
       minutesEvidence,
       publicUrl: val('publicUrl'),
-      requiresMemberAcknowledgment: nature === 'NORMATIVE' && fd.get('requiresMemberAcknowledgment') !== null
+      requiresMemberAcknowledgment: nature === 'NORMATIVE'
      }, modal);
     } else if (e.target.matches('[data-norm-register-form]')) {
      if (!uploadedFiles.official || !uploadedFiles.minutes) throw Error('Anexe o PDF da norma e o PDF da ata comprobatória.');
@@ -736,13 +762,14 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
       publicAccess: val('publicAccess') || 'PUBLIC',
       publicOrder: 10,
       targetVersionLabel: val('targetVersionLabel'),
+      ...(val('officialDenomination') ? {officialDenomination: val('officialDenomination')} : {}),
       summary: val('summary'),
       approvedOn: val('approvedOn'),
       effectiveFrom: val('effectiveFrom'),
       officialPdf: uploadedFiles.official,
       minutesEvidence: {mode: 'UPLOADED_ATTACHMENT', file: uploadedFiles.minutes, accessLevel: 'BOARD_RESTRICTED'},
       publicUrl: val('publicUrl'),
-      requiresMemberAcknowledgment: fd.get('requiresMemberAcknowledgment') !== null
+      requiresMemberAcknowledgment: true
      }, modal);
     } else if (e.target.matches('[data-norm-contest-form]')) {
      void runCommand('preview', {
@@ -767,10 +794,13 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
      if (resolutionMode === 'REVISE_CONTENT') {
       payload.summary = val('summary');
       payload.officialPdf = uploadedFiles.official || null;
-      payload.minutesEvidence = null;
+      payload.minutesEvidence = uploadedFiles.minutes
+       ? {mode: 'UPLOADED_ATTACHMENT', file: uploadedFiles.minutes, accessLevel: 'BOARD_RESTRICTED'}
+       : null;
       payload.approvedOn = val('approvedOn') || null;
       payload.effectiveFrom = val('effectiveFrom') || null;
       payload.targetVersionLabel = val('targetVersionLabel') || '';
+      if (val('officialDenomination')) payload.officialDenomination = val('officialDenomination');
       payload.publicUrl = undefined;
      }
      void runCommand('preview', payload, modal);

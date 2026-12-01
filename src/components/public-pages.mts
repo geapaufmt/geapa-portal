@@ -48,13 +48,32 @@ export interface TimelineItem {
 export interface PublicDocumentVersion {
   versionId: string;
   versionLabel: string;
+  officialDenomination?: string;
   editorialRevision: number;
   approvedOn: string;
   effectiveFrom: string;
   publishedAt: number;
   summary: string;
   publicUrl: string;
-  status: 'VIGENCIA_FUTURA' | 'HISTORICA';
+  officialSha256?: string;
+  status: 'VIGENCIA_FUTURA' | 'HISTORICA' | 'SUBSTITUIDA';
+}
+
+export interface PendingEffectiveUpdate {
+  operationKind: string;
+  effectiveFrom: string;
+  approvedOn?: string;
+  officialDenomination?: string;
+  notice: string;
+}
+
+export interface ReplacedPublicInstrument {
+  instrumentId: string;
+  code: string;
+  title: string;
+  status: 'SUBSTITUIDA';
+  replacedEffectiveFrom: string;
+  versions: PublicDocumentVersion[];
 }
 
 export interface PublicDocumentItem {
@@ -70,12 +89,16 @@ export interface PublicDocumentItem {
   publicUrl: string;
   order: number;
   versionLabel?: string;
+  officialDenomination?: string;
   editorialRevision?: number;
   approvedOn?: string;
   effectiveFrom?: string;
   publishedAt?: number;
+  officialSha256?: string;
+  pendingEffectiveUpdate?: PendingEffectiveUpdate | null;
   upcomingVersion?: PublicDocumentVersion | null;
   historicalVersions?: PublicDocumentVersion[];
+  replacedInstruments?: ReplacedPublicInstrument[];
 }
 
 function sanitizeText(v: unknown, max = 8000): string {
@@ -207,16 +230,33 @@ function parsePublicDocumentVersion(raw: unknown): PublicDocumentVersion | null 
   const candidateUrl = sanitizeUrl(record['publicUrl'], false);
   const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
   if (!versionId || !publicUrl) return null;
+  const sha = /^[a-f0-9]{64}$/.test(String(record['officialSha256'] || '')) ? String(record['officialSha256']) : '';
   return Object.freeze({
     versionId,
     versionLabel: sanitizeText(record['versionLabel'], 40),
+    officialDenomination: sanitizeText(record['officialDenomination'] || record['versionLabel'] || '', 200),
     editorialRevision: Number.isInteger(Number(record['editorialRevision'])) && Number(record['editorialRevision']) > 0 ? Number(record['editorialRevision']) : 1,
     approvedOn: sanitizeCivilDate(record['approvedOn']),
     effectiveFrom: sanitizeCivilDate(record['effectiveFrom']),
     publishedAt: Number.isSafeInteger(Number(record['publishedAt'])) ? Number(record['publishedAt']) : 0,
     summary: sanitizeText(record['summary'], 2000),
     publicUrl,
-    status: record['status'] === 'VIGENCIA_FUTURA' ? 'VIGENCIA_FUTURA' : 'HISTORICA'
+    officialSha256: sha,
+    status: record['status'] === 'VIGENCIA_FUTURA' ? 'VIGENCIA_FUTURA' : record['status'] === 'SUBSTITUIDA' ? 'SUBSTITUIDA' : 'HISTORICA'
+  });
+}
+
+function parsePendingEffectiveUpdate(raw: unknown): PendingEffectiveUpdate | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const record = raw as Record<string, unknown>;
+  const effectiveFrom = sanitizeCivilDate(record['effectiveFrom']);
+  if (!effectiveFrom) return null;
+  return Object.freeze({
+    operationKind: sanitizeText(record['operationKind'] || 'NORMATIVE_UPDATE', 40),
+    effectiveFrom,
+    approvedOn: sanitizeCivilDate(record['approvedOn']),
+    officialDenomination: sanitizeText(record['officialDenomination'] || '', 200),
+    notice: sanitizeText(record['notice'] || 'Há atualização normativa com vigência institucional em curso aguardando conclusão da publicação documental no Portal.', 500)
   });
 }
 
@@ -238,6 +278,24 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
   const historicalVersions = Array.isArray(record['historicalVersions'])
     ? record['historicalVersions'].slice(0, 30).map(parsePublicDocumentVersion).filter((v): v is PublicDocumentVersion => v !== null)
     : [];
+  const pendingEffectiveUpdate = record['pendingEffectiveUpdate'] ? parsePendingEffectiveUpdate(record['pendingEffectiveUpdate']) : null;
+  const replacedInstruments = Array.isArray(record['replacedInstruments'])
+    ? record['replacedInstruments'].slice(0, 20).map(item => {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) return null;
+        const r = item as Record<string, unknown>;
+        const rid = sanitizeText(r['instrumentId'], 80);
+        if (!rid) return null;
+        return Object.freeze({
+          instrumentId: rid,
+          code: sanitizeText(r['code'], 40),
+          title: sanitizeText(r['title'], 240),
+          status: 'SUBSTITUIDA' as const,
+          replacedEffectiveFrom: sanitizeCivilDate(r['replacedEffectiveFrom']),
+          versions: Array.isArray(r['versions']) ? r['versions'].slice(0, 20).map(parsePublicDocumentVersion).filter((v): v is PublicDocumentVersion => v !== null) : []
+        });
+      }).filter((x): x is ReplacedPublicInstrument => x !== null)
+    : [];
+  const officialSha256 = /^[a-f0-9]{64}$/.test(String(record['officialSha256'] || '')) ? String(record['officialSha256']) : '';
 
   return Object.freeze({
     id,
@@ -252,12 +310,16 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
     publicUrl,
     order,
     versionLabel: sanitizeText(record['versionLabel'] || '', 40),
+    officialDenomination: sanitizeText(record['officialDenomination'] || record['versionLabel'] || '', 200),
     editorialRevision: Number.isInteger(Number(record['editorialRevision'])) && Number(record['editorialRevision']) > 0 ? Number(record['editorialRevision']) : 1,
     approvedOn: sanitizeCivilDate(record['approvedOn']),
     effectiveFrom: sanitizeCivilDate(record['effectiveFrom']),
     publishedAt: Number.isSafeInteger(Number(record['publishedAt'])) ? Number(record['publishedAt']) : 0,
+    officialSha256,
+    pendingEffectiveUpdate,
     upcomingVersion,
-    historicalVersions
+    historicalVersions,
+    replacedInstruments
   });
 }
 
@@ -319,19 +381,33 @@ export function renderPublicDocumentsHtml(items: PublicDocumentItem[]): string {
   }
 
   const cards = items.map(item => {
-    const statusLabel = item.status === 'VIGENCIA_FUTURA' ? 'Publicada · Vigência futura' : 'Vigente';
+    const statusLabel = item.status === 'VIGENCIA_FUTURA'
+      ? 'Publicada · Vigência futura'
+      : item.pendingEffectiveUpdate
+        ? 'Edição anterior · Atualização já vigente em publicação'
+        : 'Vigente';
+    const denom = item.officialDenomination || (item.versionLabel ? `Versão ${item.versionLabel}` : '');
     const metaParts = [
-      item.versionLabel ? `Versão ${item.versionLabel}${item.editorialRevision && item.editorialRevision > 1 ? ` (rev. ${item.editorialRevision})` : ''}` : '',
+      denom ? `${denom}${item.editorialRevision && item.editorialRevision > 1 ? ` (rev. documental ${item.editorialRevision})` : ''}` : '',
       item.approvedOn ? `Aprovação: ${formatBrDate(item.approvedOn)}` : '',
       item.effectiveFrom ? `Vigência: ${formatBrDate(item.effectiveFrom)}` : ''
     ].filter(Boolean);
+    const pendingEffectiveHtml = item.pendingEffectiveUpdate
+      ? `<div class="geapa-board-notice" role="status" data-document-pending-effective><strong>Atenção — atualização institucional já vigente (${esc(formatBrDate(item.pendingEffectiveUpdate.effectiveFrom))}):</strong> ${esc(item.pendingEffectiveUpdate.notice)}</div>`
+      : '';
+    const shaHtml = item.officialSha256
+      ? `<p class="geapa-detail-note" data-document-sha256>Integridade conferida pelo Core (SHA-256): <code>${esc(item.officialSha256)}</code></p>`
+      : '';
     const upcomingHtml = item.upcomingVersion
-      ? `<div class="geapa-board-notice" data-document-upcoming><strong>Nova versão publicada com vigência futura (${esc(item.upcomingVersion.versionLabel)}):</strong> início da vigência em ${esc(formatBrDate(item.upcomingVersion.effectiveFrom))}. ${item.upcomingVersion.summary ? esc(item.upcomingVersion.summary) + ' ' : ''}<a href="${esc(item.upcomingVersion.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar versão futura</a></div>`
+      ? `<div class="geapa-board-notice" data-document-upcoming><strong>Nova versão publicada com vigência futura (${esc(item.upcomingVersion.officialDenomination || item.upcomingVersion.versionLabel)}):</strong> início da vigência em ${esc(formatBrDate(item.upcomingVersion.effectiveFrom))}. ${item.upcomingVersion.summary ? esc(item.upcomingVersion.summary) + ' ' : ''}<a href="${esc(item.upcomingVersion.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar versão futura</a></div>`
       : '';
     const historyHtml = item.historicalVersions && item.historicalVersions.length
-      ? `<details class="geapa-document-history" data-document-history><summary>Versões históricas anteriores (${item.historicalVersions.length})</summary><ul>${item.historicalVersions.map(h => `<li><strong>${esc(h.versionLabel || h.versionId)}</strong> · Histórica${h.effectiveFrom ? ` · Vigência: ${esc(formatBrDate(h.effectiveFrom))}` : ''}${h.summary ? ` — ${esc(h.summary)}` : ''} · <a href="${esc(h.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir versão histórica</a></li>`).join('')}</ul></details>`
+      ? `<details class="geapa-document-history" data-document-history><summary>Versões históricas anteriores (${item.historicalVersions.length})</summary><ul>${item.historicalVersions.map(h => `<li><strong>${esc(h.officialDenomination || h.versionLabel || h.versionId)}</strong> · Histórica${h.effectiveFrom ? ` · Vigência: ${esc(formatBrDate(h.effectiveFrom))}` : ''}${h.summary ? ` — ${esc(h.summary)}` : ''}${h.officialSha256 ? ` · SHA-256: <code>${esc(h.officialSha256.slice(0, 16))}…</code>` : ''} · <a href="${esc(h.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir versão histórica</a></li>`).join('')}</ul></details>`
       : '';
-    return `<article class="geapa-record geapa-document-card" data-document-id="${esc(item.id)}" data-document-status="${esc(item.status)}"><div class="geapa-timeline-badge">${badge(statusLabel, item.status === 'VIGENCIA_FUTURA')}<small>${esc(item.type)} · ${esc(item.year)}</small></div><h3>${esc(item.title)}</h3>${metaParts.length ? `<p class="geapa-eyebrow">${esc(metaParts.join(' · '))}</p>` : ''}${item.summary ? `<p class="geapa-record-text">${esc(item.summary)}</p>` : ''}<div class="geapa-record-actions"><a class="secondary-button" href="${esc(item.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir documento público</a></div>${upcomingHtml}${historyHtml}</article>`;
+    const replacedHtml = item.replacedInstruments && item.replacedInstruments.length
+      ? `<details class="geapa-document-history" data-document-replaced><summary>Instrumentos substituídos (${item.replacedInstruments.length})</summary><ul>${item.replacedInstruments.map(r => `<li><strong>${esc(r.title)} (${esc(r.code)})</strong> · Substituída${r.replacedEffectiveFrom ? ` em ${esc(formatBrDate(r.replacedEffectiveFrom))}` : ''}${r.versions.length ? ' · ' + r.versions.map(v => `<a href="${esc(v.publicUrl)}" target="_blank" rel="noopener noreferrer">${esc(v.officialDenomination || v.versionLabel)}</a>`).join(', ') : ''}</li>`).join('')}</ul></details>`
+      : '';
+    return `<article class="geapa-record geapa-document-card" data-document-id="${esc(item.id)}" data-document-status="${esc(item.status)}"><div class="geapa-timeline-badge">${badge(statusLabel, item.status === 'VIGENCIA_FUTURA' || Boolean(item.pendingEffectiveUpdate))}<small>${esc(item.type)} · ${esc(item.year)}</small></div><h3>${esc(item.title)}</h3>${metaParts.length ? `<p class="geapa-eyebrow">${esc(metaParts.join(' · '))}</p>` : ''}${pendingEffectiveHtml}${item.summary ? `<p class="geapa-record-text">${esc(item.summary)}</p>` : ''}${shaHtml}<div class="geapa-record-actions"><a class="secondary-button" href="${esc(item.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir documento público</a></div>${upcomingHtml}${historyHtml}${replacedHtml}</article>`;
   }).join('');
 
   return `<div class="geapa-record-grid">${cards}</div>`;
@@ -440,7 +516,7 @@ async function load(): Promise<void> {
           'normas-heading',
           'Área Pública'
         ) +
-        '<p class="geapa-board-notice">Somente instrumentos públicos vigentes publicados oficialmente aparecem nesta página.</p>' +
+        '<p class="geapa-board-notice">Instrumentos normativos públicos vigentes, publicações com vigência futura e versões históricas anteriores oficialmente consolidadas pelo Core.</p>' +
         renderPublicDocumentsHtml(documents);
     }
   } catch {

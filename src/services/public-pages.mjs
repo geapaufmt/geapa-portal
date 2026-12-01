@@ -132,16 +132,32 @@ function normalizePublicDocumentVersion(raw) {
   const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
   const versionId = sanitizeText(raw.versionId, 80);
   if (!versionId || !publicUrl) return null;
+  const sha = /^[a-f0-9]{64}$/.test(String(raw.officialSha256 || '')) ? String(raw.officialSha256) : '';
   return Object.freeze({
     versionId,
     versionLabel: sanitizeText(raw.versionLabel, 40),
+    officialDenomination: sanitizeText(raw.officialDenomination || raw.versionLabel || '', 200),
     editorialRevision: Number.isInteger(raw.editorialRevision) && raw.editorialRevision > 0 ? raw.editorialRevision : 1,
     approvedOn: sanitizeCivilDate(raw.approvedOn),
     effectiveFrom: sanitizeCivilDate(raw.effectiveFrom),
     publishedAt: Number.isSafeInteger(raw.publishedAt) ? raw.publishedAt : 0,
     summary: sanitizeText(raw.summary, 2000),
     publicUrl,
-    status: raw.status === 'VIGENCIA_FUTURA' ? 'VIGENCIA_FUTURA' : 'HISTORICA'
+    officialSha256: sha,
+    status: raw.status === 'VIGENCIA_FUTURA' ? 'VIGENCIA_FUTURA' : raw.status === 'SUBSTITUIDA' ? 'SUBSTITUIDA' : 'HISTORICA'
+  });
+}
+
+function normalizePendingEffectiveUpdate(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const effectiveFrom = sanitizeCivilDate(raw.effectiveFrom);
+  if (!effectiveFrom) return null;
+  return Object.freeze({
+    operationKind: sanitizeText(raw.operationKind || 'NORMATIVE_UPDATE', 40),
+    effectiveFrom,
+    approvedOn: sanitizeCivilDate(raw.approvedOn),
+    officialDenomination: sanitizeText(raw.officialDenomination || '', 200),
+    notice: sanitizeText(raw.notice || 'Há atualização normativa com vigência institucional em curso aguardando conclusão da publicação documental no Portal.', 500)
   });
 }
 
@@ -161,6 +177,23 @@ export function normalizePublicDocument(raw) {
   const historicalVersions = Array.isArray(raw.historicalVersions)
     ? raw.historicalVersions.slice(0, 30).map(normalizePublicDocumentVersion).filter(Boolean)
     : [];
+  const pendingEffectiveUpdate = raw.pendingEffectiveUpdate ? normalizePendingEffectiveUpdate(raw.pendingEffectiveUpdate) : null;
+  const replacedInstruments = Array.isArray(raw.replacedInstruments)
+    ? raw.replacedInstruments.slice(0, 20).map(r => {
+        if (!r || typeof r !== 'object') return null;
+        const rid = sanitizeText(r.instrumentId, 80);
+        if (!rid) return null;
+        return Object.freeze({
+          instrumentId: rid,
+          code: sanitizeText(r.code, 40),
+          title: sanitizeText(r.title, 240),
+          status: 'SUBSTITUIDA',
+          replacedEffectiveFrom: sanitizeCivilDate(r.replacedEffectiveFrom),
+          versions: Array.isArray(r.versions) ? r.versions.slice(0, 20).map(normalizePublicDocumentVersion).filter(Boolean) : []
+        });
+      }).filter(Boolean)
+    : [];
+  const officialSha256 = /^[a-f0-9]{64}$/.test(String(raw.officialSha256 || '')) ? String(raw.officialSha256) : '';
 
   return Object.freeze({
     id,
@@ -176,12 +209,16 @@ export function normalizePublicDocument(raw) {
     publicUrl,
     order,
     versionLabel: sanitizeText(raw.versionLabel || '', 40),
+    officialDenomination: sanitizeText(raw.officialDenomination || raw.versionLabel || '', 200),
     editorialRevision: Number.isInteger(raw.editorialRevision) && raw.editorialRevision > 0 ? raw.editorialRevision : 1,
     approvedOn: sanitizeCivilDate(raw.approvedOn),
     effectiveFrom: sanitizeCivilDate(raw.effectiveFrom),
     publishedAt: Number.isSafeInteger(raw.publishedAt) ? raw.publishedAt : 0,
+    officialSha256,
+    pendingEffectiveUpdate,
     upcomingVersion,
-    historicalVersions
+    historicalVersions,
+    replacedInstruments
   });
 }
 
