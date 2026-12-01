@@ -597,7 +597,7 @@ export function renderResolveModal(u: NormUpdateView): string {
    <button type="button" data-admin-modal-close aria-label="Fechar formulário">×</button>
   </header>
   <p class="geapa-board-notice">Registre o resultado institucional da divergência. Tanto a nova revisão quanto a retomada sem alteração de conteúdo reiniciam integralmente o prazo de conferência e notificam os diretores.</p>
-  <form data-norm-resolve-form data-update-id="${esc(u.id)}" data-update-rev="${u.revision}">
+  <form data-norm-resolve-form data-update-id="${esc(u.id)}" data-update-rev="${u.revision}" data-prior-public-url="${esc(u.publicUrl || '')}">
    <label>Forma de resolução
     <select name="resolutionMode" data-norm-resolve-mode>
      <option value="REVISE_CONTENT">Submeter nova revisão da proposta (altera documento, resumo ou datas)</option>
@@ -617,6 +617,7 @@ export function renderResolveModal(u: NormUpdateView): string {
      <label>Data de início da vigência<input type="date" name="effectiveFrom" value="${esc(u.effectiveFrom)}"></label>
      <label>Nova ata comprobatória em PDF (opcional)<input type="file" name="minutesPdf" accept="application/pdf" data-norm-pdf-input="minutes"><small data-norm-pdf-hash="minutes"></small></label>
     ` : ''}
+    <label>Link público oficial opcional (HTTPS — informe somente nova URL ao substituir o PDF; deixe em branco para manter ou limpar ao trocar o PDF)<input type="url" name="publicUrl" placeholder="https://..." value=""></label>
    </fieldset>
    <div data-norm-form-feedback role="status" aria-live="polite"></div>
    <button type="submit">Revisar resolução</button>
@@ -869,7 +870,7 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
       payload.effectiveFrom = val('effectiveFrom') || null;
       payload.targetVersionLabel = val('targetVersionLabel') || '';
       if (val('officialDenomination')) payload.officialDenomination = val('officialDenomination');
-      payload.publicUrl = undefined;
+      payload.publicUrl = val('publicUrl') || (uploadedFiles.official ? '' : (e.target.dataset.priorPublicUrl || ''));
      }
      void runCommand('preview', payload, modal);
     }

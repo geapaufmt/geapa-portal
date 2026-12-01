@@ -202,4 +202,8 @@ test('Revoke modal and complementary instrument replacement selector render accu
  a(!updCompHtml.includes('value="REGIMENTO_GEAPA"'));
  const updRegHtml=mod.renderUpdateModal(mgmt,{...sampleManagement.instruments[0],activeUpdateId:null});
  a(!updRegHtml.includes('name="replacementTargetId"'));
+ const resHtml=mod.renderResolveModal(sampleManagement.instruments[0].updates[0]);
+ a(resHtml.includes('data-norm-resolve-form'));
+ a(resHtml.includes('data-prior-public-url="https://drive.google.com/file/d/SYN_V2_20261126/view"'));
+ a(resHtml.includes('name="publicUrl"'));
 });
