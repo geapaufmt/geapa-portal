@@ -207,3 +207,20 @@ test('Revoke modal and complementary instrument replacement selector render accu
  a(resHtml.includes('data-prior-public-url="https://drive.google.com/file/d/SYN_V2_20261126/view"'));
  a(resHtml.includes('name="publicUrl"'));
 });
+
+test('Register modal emits ES2024 RegExp v-flag compliant pattern for instrumentId',async()=>{
+ const mod=await loadUpdates();
+ const html=mod.renderRegisterModal(sampleManagement);
+ const dom=new JSDOM(html);
+ const input=dom.window.document.querySelector('input[name="instrumentId"]');
+ a(input);
+ const pat=input.getAttribute('pattern');
+ a.equal(pat,'[A-Za-z0-9_\\-]{3,40}');
+ const re=new RegExp('^(?:'+pat+')$','v');
+ for(const validId of ['NC_03_2026','SYN-NC_01','ABC','A'.repeat(40)]){
+  a.equal(re.test(validId),true,'Expected valid instrumentId: '+validId);
+ }
+ for(const invalidId of ['AB','A'.repeat(41),'NC 01','NC/01','NC.01']){
+  a.equal(re.test(invalidId),false,'Expected invalid instrumentId: '+invalidId);
+ }
+});

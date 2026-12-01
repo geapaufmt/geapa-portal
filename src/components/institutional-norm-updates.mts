@@ -513,7 +513,7 @@ export function renderRegisterModal(m: NormManagementView): string {
   </header>
   <p class="geapa-board-notice">Registro inicial de novo instrumento normativo sem substituir instrumentos anteriores. Exige ata de aprovação da Diretoria (art. 39 do Regimento).</p>
   <form data-norm-register-form>
-   <label>Identificador canônico<input name="instrumentId" required pattern="[A-Za-z0-9_-]{3,40}" placeholder="Ex.: NC_03_2026"></label>
+   <label>Identificador canônico<input name="instrumentId" required pattern="[A-Za-z0-9_\\-]{3,40}" placeholder="Ex.: NC_03_2026"></label>
    <label>Código do instrumento<input name="code" required maxlength="40" placeholder="Ex.: NC-03/2026"></label>
    <label>Título oficial<input name="title" required minlength="5" maxlength="240" placeholder="Ex.: Norma Complementar nº 03/2026"></label>
    <label>Descrição resumida<textarea name="description" required minlength="5" maxlength="1000"></textarea></label>
