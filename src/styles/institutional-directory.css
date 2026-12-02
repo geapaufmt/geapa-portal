@@ -1,18 +1,18 @@
 /* GEAPA Gestão Institucional, Normas e Atas (100% tokenized). */
 @layer modules {
 .institutional-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 1rem 0; }
-.institutional-tabs a { padding: 0.6rem 0.9rem; color: var(--geapa-text-secondary); border-radius: var(--geapa-radius-sm) var(--geapa-radius-sm) 0 0; border-bottom: 2px solid transparent; text-decoration: none; font-weight: 500; transition: background var(--geapa-motion-fast), color var(--geapa-motion-fast), border-color var(--geapa-motion-fast); }
-.institutional-tabs a[aria-current=page] { background: var(--geapa-p-green-50); color: var(--geapa-brand-primary); font-weight: 600; border-bottom-color: var(--geapa-brand-primary); }
-.institutional-tabs a:hover { background: var(--geapa-surface-subtle); color: var(--geapa-text-primary); }
+.institutional-tabs :is(a, button) { min-height: 44px; padding: 0.6rem 0.9rem; color: var(--geapa-text-secondary); background: transparent; border: 0; border-radius: var(--geapa-radius-sm) var(--geapa-radius-sm) 0 0; border-bottom: 2px solid transparent; text-decoration: none; font: inherit; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; transition: background var(--geapa-motion-fast), color var(--geapa-motion-fast), border-color var(--geapa-motion-fast); }
+.institutional-tabs :is(a[aria-current=page], button[aria-selected=true]) { background: var(--geapa-p-green-50); color: var(--geapa-brand-primary); font-weight: 600; border-bottom-color: var(--geapa-brand-primary); }
+.institutional-tabs :is(a, button):hover { background: var(--geapa-surface-subtle); color: var(--geapa-text-primary); }
 .institutional-search { display: flex; gap: 1rem; align-items: end; margin: 1rem 0; }
 .institutional-search label { display: grid; gap: 0.35rem; flex: 1; }
 .institutional-search input, .institutional-search select { min-height: 44px; width: 100%; box-sizing: border-box; }
 .institutional-pagination { display: flex; gap: 1rem; justify-content: end; margin-top: 1rem; }
 .institutional-hash { overflow-wrap: anywhere; }
 .geapa-record[data-institutional-card] { cursor: pointer; }
-.institutional-tabs a:focus-visible { outline: var(--geapa-focus-ring-width) solid var(--geapa-focus-ring-color); outline-offset: 3px; }
-@media(max-width:640px) { .institutional-search { display: grid; grid-template-columns: 1fr; } .institutional-tabs { gap: 0.25rem; } .institutional-tabs a { padding: 0.65rem; } .institutional-pagination { justify-content: space-between; } }
-@media(prefers-reduced-motion:reduce) { .institutional-tabs a { transition: none; } }
+.institutional-tabs :is(a, button):focus-visible { outline: var(--geapa-focus-ring-width) solid var(--geapa-focus-ring-color); outline-offset: 3px; }
+@media(max-width:640px) { .institutional-search { display: grid; grid-template-columns: 1fr; } .institutional-tabs { gap: 0.25rem; } .institutional-tabs :is(a, button) { padding: 0.65rem; } .institutional-pagination { justify-content: space-between; } }
+@media(prefers-reduced-motion:reduce) { .institutional-tabs :is(a, button) { transition: none; } }
 
 .geapa-record[data-institutional-card] { gap: 9px; align-self: start; }
 .geapa-record[data-institutional-card] p, .geapa-record[data-institutional-card] h3 { margin: 0; line-height: 1.45; }

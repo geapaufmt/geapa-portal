@@ -38,7 +38,8 @@
           </button>
         </div>
       </header>
-      <div class="portal-main">
+      <div class="portal-body">
+        <div class="sidebar-backdrop" data-close-sidebar hidden></div>
         <aside id="portal-sidebar" class="portal-sidebar" aria-label="Menu da galeria">
           <div class="sidebar-toolbar">
             <button id="sidebar-collapse-toggle" type="button" class="sidebar-collapse-btn" aria-expanded="true" aria-label="Recolher menu lateral">
@@ -50,9 +51,7 @@
             <button id="sair" type="button" class="danger-button">Sair da sessão</button>
           </div>
         </aside>
-        <div class="portal-content">
-          <main class="portal-body geapa-page" id="gallery-root" tabindex="-1"></main>
-        </div>
+        <main class="portal-shell geapa-page" id="gallery-root" tabindex="-1"></main>
       </div>
     </div>
     <script type="module" src="/design-system-gallery.mjs"></script>
