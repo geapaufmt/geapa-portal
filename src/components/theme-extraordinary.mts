@@ -8,9 +8,14 @@ export function registrationFields(mode:string, realized:boolean):string {
 }
 type Sections={tema:boolean;material:boolean;foto:boolean};
 type Status={tema:string;material:string;foto:string};
+function statusRotulo(raw:string):string {
+  const key=String(raw||'').trim().toUpperCase();
+  const labels:Record<string,string>={PENDENTE:'Pendência documental',NAO_RECONSTRUIDO:'Não reconstruído no histórico',OPCIONAL:'Opcional neste ciclo',NAO_SE_APLICA:'Não obrigatório neste ciclo',APROVADO:'Aprovado',RECEBIDO:'Recebido',REENVIADO:'Reenviado',DISPENSADO:'Dispensado',REGISTRO_DOCUMENTAL:'Registrado documentalmente',REFERENCIA_HISTORICA:'Referência histórica',AJUSTE_SOLICITADO:'Ajuste solicitado',ENVIADO:'Enviado',COMPLEMENTAR:'Informação complementar'};
+  return labels[key]||(raw||'Pendente');
+}
 export function administrativeForm(id:string, speaker:string, sections:Sections, status:Status, themeFields:string, realized:boolean, escape:Escape):string {
   const options=([['tema','Tema e eixos'],['material','Arquivo principal'],['foto','Foto']] as const)
-    .map(([key,label])=>'<option value="'+key+'" '+(sections[key]?'':'disabled')+'>'+label+' — '+escape(status[key]||'Pendente')+(sections[key]?'':' (indisponível)')+'</option>').join('');
+    .map(([key,label])=>'<option value="'+key+'" '+(sections[key]?'':'disabled')+'>'+label+' — '+escape(statusRotulo(status[key]||'PENDENTE'))+(sections[key]?'':' (indisponível)')+'</option>').join('');
   return '<form class="readonly-form" data-administrative-registration><input type="hidden" name="idApresentacao" value="'+escape(id)+'">'+
     '<p>Apresentador: '+escape(speaker)+'</p><label>O que deseja registrar?<select name="section" required><option value="">Selecione</option>'+options+'</select></label>'+
     '<fieldset data-section="tema" hidden disabled><legend>Tema e eixos</legend><p>'+(realized?'Preencha os campos ausentes. O conteúdo existente e os fatos históricos serão preservados.':'Preencha os campos ausentes. Quando completo, o tema seguirá o fluxo temático vigente.')+'</p>'+themeFields+'</fieldset>'+
@@ -42,7 +47,7 @@ export function protectExistingTheme(form:HTMLFormElement,item:Record<string,unk
   const fields:Record<string,string>={tituloApresentacao:'tema',observacoes:'resumoTema',eixoTematicoPrincipal:'eixoTematicoPrincipal',eixoTematicoSecundario:'eixoTematicoSecundario'};
   for(const [name,key] of Object.entries(fields)){
     const field=form.elements.namedItem(name) as HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement|null;
-    if(!field||!item[key])continue;
+    if(!field||!item[key]||(name==='tituloApresentacao'&&item.tituloPlaceholder===true))continue;
     // Disabled controls are omitted; the Core merges missing fields under CAS.
     field.disabled=true;field.dataset.preserved='true';
   }

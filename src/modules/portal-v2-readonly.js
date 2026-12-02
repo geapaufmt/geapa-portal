@@ -170,8 +170,9 @@
     });
     document.addEventListener('portal:open-presentation-regularize', function abrirRegularizacaoAtividade(evento) {
       var idAtividade = evento.detail && evento.detail.idAtividade;
+      var idApresentacao = evento.detail && evento.detail.idApresentacao;
       if (typeof idAtividade === 'string' && idAtividade.trim()) {
-        abrirRegistroAdministrativoPorAtividade(idAtividade.trim());
+        abrirRegistroAdministrativoPorAtividade(idAtividade.trim(), typeof idApresentacao === 'string' ? idApresentacao.trim() : '');
       }
     });
 
@@ -917,8 +918,29 @@
     return String((item || {}).idApresentacao || (item || {}).idJustificativa || (item || {}).idRegistroPresenca || (item || {}).idPendencia || (item || {}).idAtividade || '').trim();
   }
 
+  function rotuloChecklistStatus(statusRaw) {
+    var s = String(statusRaw || '').trim().toUpperCase();
+    var mapa = {
+      OPCIONAL: 'Opcional neste ciclo',
+      NAO_SE_APLICA: 'Sem obrigatoriedade',
+      NAO_RECONSTRUIDO: 'Não reconstruído no histórico',
+      REGISTRO_DOCUMENTAL: 'Registrado documentalmente',
+      REFERENCIA_HISTORICA: 'Referência histórica',
+      AJUSTE_SOLICITADO: 'Ajuste solicitado',
+      COMPLEMENTAR: 'Informação complementar',
+      ENVIADO: 'Aguardando análise',
+      RECEBIDO: 'Recebido',
+      REENVIADO: 'Reenviado',
+      APROVADO: 'Aprovado',
+      REPROVADO: 'Reprovado',
+      DISPENSADO: 'Dispensado',
+      PENDENTE: 'Pendente'
+    };
+    return mapa[s] || (statusRaw ? formatarValor(statusRaw) : 'Não informado');
+  }
+
   function montarItemChecklist(rotulo, statusRaw, detalheHtml, acoesHtml) {
-    var statusLabel = statusRaw ? formatarValor(statusRaw) : 'Não informado';
+    var statusLabel = rotuloChecklistStatus(statusRaw);
     var badgeHtml = seloSituacao(statusLabel, statusRaw || 'PENDENTE', 'presentation');
     return [
       '<div class="geapa-checklist-row">',
@@ -1093,6 +1115,7 @@
           acaoPrimaria = acoesLista[0];
           acoesSecundarias = [];
         }
+        var diagnosticoHtml = renderizarDiagnosticoRegularizacao(item, true);
         var material = renderizarLinkMaterialGestao(item) + renderizarHistoricoMaterial(item);
         var foto = renderizarFotoReuniao(item);
         var badges = montarBadgesPendencia(item, statusTitulo, statusMaterial, statusFoto);
@@ -1112,12 +1135,13 @@
           '<div>',
           dataPeriodo ? '<small>' + ui.escaparHtml(dataPeriodo) + '</small>' : '',
           '<p>Atividade: ' + ui.escaparHtml(formatarValor(tituloAtividade)) + '</p>',
-          '<h3>' + ui.escaparHtml(titulo) + '</h3>',
+          '<h3>' + ui.escaparHtml(item.tituloPlaceholder ? 'Título ainda não informado (marcador genérico)' : titulo) + '</h3>',
           apresentador ? '<p>Apresentador: ' + ui.escaparHtml(apresentador) + '</p>' : '',
           '</div>',
           '</div>',
           item.registroPosteriorTema ? '<p class="presentation-pendency-text">Registro documental posterior: '+ui.escaparHtml(item.registroPosteriorTema.title||item.registroPosteriorTema.summary||'')+' — sem aprovação temática.</p>' : '',
           resumoPendencias,
+          diagnosticoHtml,
           '<div class="geapa-checklist">' + checklistGestao + '</div>',
           (acaoPrimaria || acoesSecundarias.length)
             ? '<div class="presentation-card-actions">' + acaoPrimaria + (acoesSecundarias.length ? global.PortalDesign.actionDisclosure(acoesSecundarias.join('')) : '') + '</div>'
@@ -1179,10 +1203,20 @@
       'statusMaterial',
       'nomeArquivoMaterial',
       'linkMaterialPublico',
+      'linkMaterial',
       'statusFotoReuniao',
       'fotoReuniaoObrigatoria',
       'nomeArquivoFotoReuniao',
       'linkFotoReuniao',
+      'tituloPlaceholder',
+      'diagnosticoRegularizacao',
+      'realizacaoAtividadePendente',
+      'regularizacaoDocumental',
+      'canonicalMaterialFile',
+      'canonicalPhotoFile',
+      'canonicalMaterialBasis',
+      'canonicalPhotoRevision',
+      'canonicalBasis',
       'acaoRecomendada',
       'blocoTituloEixos',
       'blocoMaterial',
@@ -1298,10 +1332,51 @@
       APROVADO: 'aprovada',
       AJUSTE_SOLICITADO: 'com ajuste solicitado',
       DISPENSADO: 'dispensada',
-      HISTORICO: 'historica'
+      HISTORICO: 'historica',
+      OPCIONAL: 'opcional neste ciclo',
+      NAO_SE_APLICA: 'sem obrigatoriedade',
+      NAO_RECONSTRUIDO: 'nao reconstruida',
+      REFERENCIA_HISTORICA: 'com referencia historica'
     };
 
     return rotulos[status] || rotuloStatusFluxo(status);
+  }
+
+  function renderizarDiagnosticoRegularizacao(item, apenasImpedimento) {
+    var diag = item && item.diagnosticoRegularizacao;
+    if (!diag) return '';
+    var imps = Array.isArray(diag.impedimentos) ? diag.impedimentos : [];
+    if (apenasImpedimento && (!imps.length || item.acoesGestao?.podeRegistrarRegularizacaoTema === true)) return '';
+    var esc = ui.escaparHtml;
+    var partes = [];
+    if (Array.isArray(diag.pendencias) && diag.pendencias.length) {
+      partes.push('<p><strong>Pendências obrigatórias:</strong> ' + esc(diag.pendencias.join('; ')) + '</p>');
+    }
+    if (Array.isArray(diag.complementares) && diag.complementares.length) {
+      partes.push('<p><strong>Informações complementares ausentes:</strong> ' + esc(diag.complementares.join('; ')) + '</p>');
+    }
+    if (Array.isArray(diag.naoReconstruidos) && diag.naoReconstruidos.length) {
+      partes.push('<p><strong>Informação não reconstruída:</strong> ' + esc(diag.naoReconstruidos.join('; ')) + '</p>');
+    }
+    if (Array.isArray(diag.opcionais) && diag.opcionais.length) {
+      partes.push('<p><strong>Itens opcionais neste ciclo:</strong> ' + esc(diag.opcionais.join('; ')) + '</p>');
+    }
+    if (Array.isArray(diag.regularizados) && diag.regularizados.length) {
+      partes.push('<p><strong>Já regularizado:</strong> ' + esc(diag.regularizados.join('; ')) + '</p>');
+    }
+    imps.forEach(function (imp) {
+      partes.push(
+        '<div class="admin-impediment-item">' +
+          '<p><strong>Impedimento operacional:</strong> ' + esc(imp.titulo) + ' — ' + esc(imp.motivo) + '</p>' +
+          '<p><strong>Como resolver:</strong> ' + esc(imp.procedimento) + '</p>' +
+          '<p><strong>Competência necessária:</strong> ' + esc(imp.competencia) + '</p>' +
+          (imp.acaoDireta === 'realize' && item.idAtividade
+            ? '<button type="button" class="secondary-button compact-button" data-portal-v2-action="ir-realizacao-atividade" data-id-atividade="' + esc(item.idAtividade) + '">Ir para Registrar realização</button>'
+            : '') +
+        '</div>'
+      );
+    });
+    return partes.length ? '<div class="admin-diagnostic-block geapa-callout geapa-callout--info" data-presentation-diagnostic><div class="geapa-callout-body">' + partes.join('') + '</div></div>' : '';
   }
 
   function montarResumoPendencias(item, statusTitulo, statusMaterial, statusFoto) {
@@ -1320,9 +1395,13 @@
       });
     }
 
+    if ((item || {}).realizacaoAtividadePendente) {
+      adicionarUnico(resumo, 'Realização da atividade ainda não reconhecida; confirme em Registrar realização.');
+    }
+
     if (!resumo.length || statusEhPendente(statusTitulo)) {
       if (statusEhPendente(statusTitulo)) {
-        adicionarUnico(resumo, 'Aguardando envio do titulo/eixos pelo apresentador.');
+        adicionarUnico(resumo, (item || {}).tituloPlaceholder ? 'Título real da apresentação ainda não informado (marcador genérico).' : 'Título/eixos pendentes.');
       }
     }
 
@@ -1464,6 +1543,12 @@
       PENDENTE: 'pendente',
       NAO_ENVIADO: 'pendente',
       NAO_INFORMADO: 'pendente',
+      NAO_RECONSTRUIDO: 'não reconstruído no histórico',
+      OPCIONAL: 'opcional neste ciclo',
+      NAO_SE_APLICA: 'sem obrigatoriedade',
+      REGISTRO_DOCUMENTAL: 'registrado documentalmente',
+      REFERENCIA_HISTORICA: 'com referência histórica',
+      COMPLEMENTAR: 'informação complementar',
       ENVIADO: 'aguardando analise',
       RECEBIDO: 'aguardando analise',
       REENVIADO: 'aguardando analise',
@@ -1735,7 +1820,12 @@
       APROVADO: nome + ' aprovad' + (feminino ? 'a' : 'o') + '.',
       AJUSTE_SOLICITADO: 'Ajuste solicitado para ' + nome.toLowerCase() + '.',
       DISPENSADO: nome + ' dispensad' + (feminino ? 'a' : 'o') + '.',
-      HISTORICO: nome + ' mantid' + (feminino ? 'a' : 'o') + ' como historico.'
+      HISTORICO: nome + ' mantid' + (feminino ? 'a' : 'o') + ' como historico.',
+      OPCIONAL: nome + ' opcional neste ciclo.',
+      NAO_SE_APLICA: nome + ' sem obrigatoriedade neste ciclo.',
+      NAO_RECONSTRUIDO: nome + ' nao reconstruid' + (feminino ? 'a' : 'o') + ' no historico.',
+      REGISTRO_DOCUMENTAL: nome + ' registrad' + (feminino ? 'a' : 'o') + ' documentalmente.',
+      REFERENCIA_HISTORICA: nome + ' com referencia historica disponivel.'
     };
 
     return mensagens[normalizado] || (normalizado ? nome + ': ' + formatarValor(normalizado) + '.' : '');
@@ -1750,7 +1840,7 @@
   }
 
   function renderizarLinkMaterialGestao(item) { if(item.canonicalMaterialFile)return linkMaterialCanonico(item);
-    var url = normalizarUrlPublica((item || {}).linkMaterialPublico);
+    var url = normalizarUrlPublica((item || {}).linkMaterialPublico || (item || {}).linkMaterial);
     var rotulo = (item || {}).nomeArquivoMaterial || 'Abrir slide';
     var estado = montarEstadoEntregavel('slide', (item || {}).statusMaterial);
 
@@ -1871,6 +1961,14 @@
     }
 
     if (acao === 'alternar-todas-apresentacoes') {estado.apresentacoesTodas=!estado.apresentacoesTodas;carregarTela('admin-apresentacoes');return;}
+    if (acao === 'ir-realizacao-atividade') {
+      var idAtiv = alvo.getAttribute('data-id-atividade') || '';
+      if (idAtiv) {
+        fecharModal();
+        document.dispatchEvent(new CustomEvent('portal:open-activity-realize', { detail: { idAtividade: idAtiv } }));
+      }
+      return;
+    }
     if (acao === 'planejamento') {abrirPlanejamento();return;}
     if (acao === 'abrir-comprovante-canonico') {evento.preventDefault();abrirComprovanteCanonico(id);return;}
     if (acao === 'abrir-foto-canonica') {evento.preventDefault();abrirFotoCanonica(id,alvo.getAttribute('data-id-arquivo'));return;}
@@ -2104,7 +2202,7 @@
     var form=event.target;if(!form.matches('[data-theme-extraordinary-form]'))return;event.preventDefault();
     executarPostApresentacao('/v2/apresentacoes/titulo-eixo/revogar',{idApresentacao:new FormData(form).get('idApresentacao'),confirmed:true},{form:form,acao:'REVOGAR_REGULARIZACAO'});
   });
-  async function abrirRegistroAdministrativoPorAtividade(idAtividade) {
+  async function abrirRegistroAdministrativoPorAtividade(idAtividade, idApresentacaoAlvo) {
     var ticket = abrirModalBase('Registro administrativo extraordinário', '<p>Consultando apresentações elegíveis da atividade…</p>');
     try {
       var resposta = await api.apiGet('/v2/atividades/relacoes', { idAtividade: idAtividade });
@@ -2122,7 +2220,23 @@
         }
       });
       if (!elegiveis.length) {
-        atualizarModalConteudo('<p role="status">Nenhuma apresentação elegível com pendência documental encontrada para esta atividade.</p>', { geracaoModal: ticket });
+        var escBloq = ui.escaparHtml;
+        var diagnosticos = apresentacoes.map(function (item) {
+          var tituloCard = item.tituloPlaceholder ? 'Título ainda não informado (marcador genérico)' : (item.tema || item.tituloApresentacao || item.idApresentacao);
+          var blocoDiag = renderizarDiagnosticoRegularizacao(item, false);
+          return '<article class="admin-related-file">' +
+            '<strong>' + escBloq((item.nomeApresentador || item.idPessoaPrincipal || item.idApresentacao) + ' — ' + tituloCard) + '</strong>' +
+            (blocoDiag || '<p role="status">Registro administrativo extraordinário indisponível para esta apresentação.</p>') +
+            '</article>';
+        }).join('');
+        atualizarModalConteudo(
+          diagnosticos || '<p role="status">Nenhuma apresentação vinculada a esta atividade.</p>',
+          { geracaoModal: ticket }
+        );
+        return;
+      }
+      if (idApresentacaoAlvo && elegiveis.some(function (x) { return x.idApresentacao === idApresentacaoAlvo; })) {
+        abrirRegistroAdministrativo(idApresentacaoAlvo);
         return;
       }
       if (elegiveis.length === 1) {
@@ -2156,7 +2270,7 @@
       if(available.tema){
         try{
           const axes=await carregarEixos(id);
-          fields='<label>Título<input name="tituloApresentacao" maxlength="4000" value="'+esc(item.tema||'')+'"></label>'+
+          fields='<label>Título<input name="tituloApresentacao" maxlength="4000" value="'+esc(item.tituloPlaceholder?'':(item.tema||''))+'"></label>'+
             '<label>Resumo<textarea name="observacoes" maxlength="4000">'+esc(item.resumoTema||'')+'</textarea></label>'+
             montarSelectEixo('eixoTematicoPrincipal','Eixo principal',axes,item.eixoTematicoPrincipal,false)+
             (item.eixoSecundarioPermitido===false?'':montarSelectEixo('eixoTematicoSecundario','Eixo secundário',axes,item.eixoTematicoSecundario,false));
