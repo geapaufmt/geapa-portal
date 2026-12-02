@@ -50,10 +50,14 @@ export interface NotificationsBellOptions {
   };
 }
 
-export function formatNotificationDate(isoString: number | string): string {
+export function formatNotificationDate(isoString: number | string | null | undefined): string {
+  if (isoString === null || isoString === undefined || isoString === '' || isoString === 0 || isoString === '0') return '';
+  if (typeof isoString === 'number' && (!Number.isFinite(isoString) || isoString <= 0)) return '';
   try {
-    const d = new Date(isoString);
-    if (isNaN(d.getTime())) return '';
+    const numeric = typeof isoString === 'string' && /^\d+$/.test(isoString.trim()) ? Number(isoString.trim()) : isoString;
+    if (typeof numeric === 'number' && (!Number.isFinite(numeric) || numeric <= 0)) return '';
+    const d = new Date(numeric);
+    if (isNaN(d.getTime()) || d.getTime() <= 0) return '';
     return d.toLocaleDateString('pt-BR', {
       timeZone: 'America/Cuiaba',
       day: '2-digit',

@@ -525,7 +525,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
         '>',
         '<summary class="nav-group-title">',
         '<span>' + escaparHtml(grupo.label) + '</span>',
-        '<span class="nav-group-arrow" aria-hidden="true">&#9662;</span>',
+        '<span class="nav-group-arrow" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="geapa-svg-icon" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span>',
         '</summary>',
         '<div class="nav-group-items">',
         rotasDoGrupo.map(montarBotaoMenu).join(''),
@@ -548,13 +548,25 @@ import {accessIsPending} from './bootstrap-state.mjs';
   }
 
   function atualizarAcoesCabecalho(sessao) {
+    var autenticado = Boolean(sessao && sessao.autenticado);
+    var pendente = autenticado && accessIsPending(sessao);
     var acoes = document.querySelector('.header-session');
+    var homeGuest = document.querySelector('#tela-inicio [data-home-guest-actions]');
+    var homeMember = document.querySelector('#tela-inicio [data-home-member-actions]');
+    var homeLoginBtn = document.querySelector('#tela-inicio [data-route-target="login"]');
 
-    if (!acoes) {
-      return;
+    if (acoes) {
+      acoes.hidden = autenticado;
     }
-
-    acoes.hidden = Boolean(sessao && sessao.autenticado);
+    if (homeGuest) {
+      homeGuest.hidden = autenticado;
+    }
+    if (homeLoginBtn && !homeGuest) {
+      homeLoginBtn.hidden = autenticado;
+    }
+    if (homeMember) {
+      homeMember.hidden = !autenticado || pendente;
+    }
   }
 
   function montarBotaoMenu(rota) {
