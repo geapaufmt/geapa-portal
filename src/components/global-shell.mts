@@ -1,5 +1,5 @@
 // Presentation only: routes remain resolved by the existing navigation contract.
-import { esc, icon } from './design-system.mjs';
+import { esc, icon, statusBadge, statusToneFor } from './design-system.mjs';
 import { setupNotificationsBell } from './notifications-bell.mjs';
 
 type Route = { id: string; label: string; grupoMenu: string; status: string };
@@ -267,6 +267,50 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
     const hideGuestBanner = !c.authenticated && isPublicView && status.dataset.state !== 'ERROR';
     status.hidden = hideGuestBanner;
     el('session-retry').hidden = hideGuestBanner || c.authenticated === true || !['ERROR', 'BLOCKED'].includes(status.dataset.state || '');
+
+    const publicShowcase = document.querySelector<HTMLElement>('[data-public-home-showcase]');
+    const editorialBox = document.getElementById('home-editorial-content');
+    const memberDash = document.getElementById('member-home-dashboard');
+    const showMemberDash = Boolean(c.authenticated && !c.accessPending);
+    if (publicShowcase) publicShowcase.hidden = showMemberDash;
+    if (editorialBox) editorialBox.hidden = showMemberDash || editorialBox.dataset.homeEditorialPublished !== 'true';
+    if (memberDash) {
+      memberDash.hidden = !showMemberDash;
+      if (showMemberDash) {
+        const allAllowed = typeof nav.getAllowedRoutes === 'function' ? nav.getAllowedRoutes() : [];
+        const adminShortcuts = allAllowed.filter((r) => r.grupoMenu === 'gestao-geapa' && r.status === 'implementado');
+        const unreadText = document.getElementById('notifications-badge')?.hidden ? '0' : document.getElementById('notifications-badge')?.textContent || '0';
+        const accessLabel = status.textContent?.trim() || 'Ativo';
+        const dashSig = JSON.stringify([name.label, accessLabel, unreadText, routes.map((r) => r.id), adminShortcuts.map((r) => r.id)]);
+        if (memberDash.dataset.signature !== dashSig) {
+          memberDash.dataset.signature = dashSig;
+          memberDash.innerHTML =
+            `<header class="geapa-page-header"><div><p class="geapa-eyebrow">Área Pessoal · Portal GEAPA</p><h2>${esc(name.label)}</h2><p>Central pessoal de acompanhamento do seu vínculo, atividades e módulos autorizados.</p></div>` +
+            `<div class="geapa-page-actions"><button type="button" class="secondary-button" data-route-target="atividades">${icon('calendar', 16)} Próximas atividades</button><button type="button" class="primary-button" data-route-target="minha-situacao">${icon('shield', 16)} Meu vínculo</button></div></header>` +
+            `<div class="geapa-kpi-strip">` +
+            `<div class="geapa-kpi-card"><span class="geapa-kpi-label">Situação do acesso</span><div>${statusBadge(accessLabel, statusToneFor(accessLabel, 'membership'))}</div></div>` +
+            `<div class="geapa-kpi-card"><span class="geapa-kpi-label">Notificações não lidas</span><div class="geapa-kpi-value">${esc(unreadText)}</div><span class="geapa-kpi-meta">Consulte o sino no topo</span></div>` +
+            `<div class="geapa-kpi-card"><span class="geapa-kpi-label">Módulos pessoais</span><div class="geapa-kpi-value">${routes.length}</div><span class="geapa-kpi-meta">Disponíveis para sua conta</span></div>` +
+            (adminShortcuts.length ? `<div class="geapa-kpi-card"><span class="geapa-kpi-label">Gestão autorizada</span><div class="geapa-kpi-value">${adminShortcuts.length}</div><span class="geapa-kpi-meta">Áreas administrativas</span></div>` : '') +
+            `</div>` +
+            `<section class="geapa-member-shortcuts"><h3>Minha área pessoal</h3><div class="geapa-record-grid">${routes
+              .map(
+                (r) =>
+                  `<article class="geapa-record geapa-shortcut-card"><div class="geapa-record-head"><strong>${icon(PERSONAL_ICON_MAP[r.id] || 'fileText', 18)} ${esc(r.label)}</strong></div><div class="geapa-record-foot"><button type="button" class="secondary-button" data-route-target="${esc(r.id)}">Abrir ${esc(r.label)}</button></div></article>`
+              )
+              .join('')}</div></section>` +
+            (adminShortcuts.length
+              ? `<section class="geapa-member-shortcuts"><h3>Atalhos de Gestão autorizados</h3><div class="geapa-record-grid">${adminShortcuts
+                  .slice(0, 8)
+                  .map(
+                    (r) =>
+                      `<article class="geapa-record geapa-shortcut-card"><div class="geapa-record-head"><strong>${icon('shield', 17)} ${esc(r.label)}</strong></div><div class="geapa-record-foot"><button type="button" class="secondary-button" data-route-target="${esc(r.id)}">Acessar</button></div></article>`
+                  )
+                  .join('')}</div></section>`
+              : '');
+        }
+      }
+    }
   }
 
   button.addEventListener('click', () => {

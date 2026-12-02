@@ -100,45 +100,79 @@
         <main class="portal-shell view-inicio" id="portal-app">
 <p id="estado-acesso" class="status-message" role="status" aria-live="polite"></p><button id="session-retry" class="secondary-button" type="button" hidden>Atualizar acesso</button>
           <section class="public-home-panel geapa-page" id="tela-inicio" aria-labelledby="portal-title">
-            <p class="eyebrow">GEAPA</p>
-            <h1 id="portal-title">Portal GEAPA</h1>
-            <p class="intro">
-              Espaço institucional para conhecer o GEAPA, acompanhar atividades
-              abertas e acessar, com login, vínculos, apresentações e rotinas de
-              gestão autorizadas.
-            </p>
-            <div class="home-actions" data-home-guest-actions>
-              <button type="button" data-route-target="login">Entrar</button>
-              <button class="secondary-button" type="button" data-route-target="interesse">
-                Tenho interesse
-              </button>
-              <button class="secondary-button" type="button" data-route-target="processo-seletivo">
-                Processo seletivo
-              </button>
+            <div class="geapa-pattern geapa-pattern-editorial" data-public-home-showcase>
+              <div class="geapa-editorial-hero">
+                <div class="geapa-editorial-lead">
+                  <p class="eyebrow">Grupo de Estudos e Apoio à Produção Agrícola · UFMT</p>
+                  <h1 id="portal-title">Ciência agronômica, formação acadêmica e extensão institucional</h1>
+                  <p class="intro">
+                    Conheça a trajetória do GEAPA, os eixos temáticos orientativos, as normas vigentes e a agenda
+                    de atividades. Membros vinculados acompanham frequência, apresentações e rotinas de gestão com segurança.
+                  </p>
+                  <div class="home-actions" data-home-guest-actions>
+                    <button type="button" data-route-target="login">Entrar no Portal</button>
+                    <button class="secondary-button" type="button" data-route-target="interesse">Tenho interesse</button>
+                    <button class="secondary-button" type="button" data-route-target="normas">Documentos públicos</button>
+                    <button class="secondary-button" type="button" data-route-target="processo-seletivo">Processo seletivo</button>
+                  </div>
+                  <div class="home-actions" data-home-member-actions hidden>
+                    <button type="button" data-route-target="minha-situacao">Ir para Meu vínculo</button>
+                    <button class="secondary-button" type="button" data-route-target="atividades">Próximas atividades</button>
+                  </div>
+                </div>
+                <aside class="geapa-editorial-aside" aria-label="Identidade institucional do GEAPA">
+                  <div class="geapa-editorial-brand">
+                    <img src="/assets/icons/icon-192.png" alt="Logotipo oficial do GEAPA" width="56" height="56">
+                    <div>
+                      <strong>GEAPA · UFMT</strong>
+                      <span>Portal Institucional</span>
+                    </div>
+                  </div>
+                  <dl class="geapa-editorial-facts">
+                    <div>
+                      <dt>Institucional</dt>
+                      <dd><a href="#/sobre">Sobre o GEAPA e história</a></dd>
+                    </div>
+                    <div>
+                      <dt>Pesquisa e orientação</dt>
+                      <dd><a href="#/eixos-tematicos">Guia de eixos temáticos</a></dd>
+                    </div>
+                    <div>
+                      <dt>Transparência</dt>
+                      <dd><a href="#/documentos">Normas e documentos públicos</a></dd>
+                    </div>
+                    <div>
+                      <dt>Agenda</dt>
+                      <dd><a href="#/atividades">Próximas atividades abertas</a></dd>
+                    </div>
+                  </dl>
+                </aside>
+              </div>
+              <div class="public-home-grid">
+                <article>
+                  <span>Atividades e iniciativas</span>
+                  <strong>Acompanhe seminários, reuniões, apresentações e eventos abertos do grupo.</strong>
+                  <button type="button" class="secondary-button" data-route-target="atividades">Ver atividades</button>
+                </article>
+                <article>
+                  <span>Produção acadêmica</span>
+                  <strong>Explore os oito eixos temáticos que orientam estudos e apresentações no GEAPA.</strong>
+                  <button type="button" class="secondary-button" data-route-target="eixos-tematicos">Consultar eixos</button>
+                </article>
+                <article>
+                  <span>Transparência institucional</span>
+                  <strong>Consulte regimento, normas complementares vigentes, equipe e histórico oficial.</strong>
+                  <button type="button" class="secondary-button" data-route-target="normas">Consultar normas</button>
+                </article>
+                <article>
+                  <span>Ingresso e vínculo</span>
+                  <strong>Saiba como participar, acompanhar seu ingresso ou acessar seu vínculo ativo.</strong>
+                  <button type="button" class="secondary-button" data-route-target="sobre">Conhecer o GEAPA</button>
+                </article>
+              </div>
             </div>
-            <div class="home-actions" data-home-member-actions hidden>
-              <button type="button" data-route-target="minha-situacao">Ir para Meu vínculo</button>
-              <button class="secondary-button" type="button" data-route-target="atividades">Próximas atividades</button>
-            </div>
-            <div class="public-home-grid">
-              <article>
-                <span>Área pública</span>
-                <strong>Conheça o grupo, normas, diretoria, parceiros e processo seletivo.</strong>
-              </article>
-              <article>
-                <span>Meu vínculo</span>
-                <strong>Acompanhe cadastro, situação, frequência, apresentações e certificados.</strong>
-              </article>
-              <article>
-                <span>Atividades</span>
-                <strong>Acompanhe próximas atividades, apresentações e históricos permitidos.</strong>
-              </article>
-              <article>
-                <span>Gestão do GEAPA</span>
-                <strong>Acesso restrito para comunicação, secretaria, diretoria e administração.</strong>
-              </article>
-            </div>
-          <div id="home-editorial-content" class="geapa-home-editorial" hidden></div>
+            <div id="home-editorial-content" class="geapa-home-editorial" hidden></div>
+            <div id="member-home-dashboard" class="geapa-pattern geapa-pattern-dashboard" data-member-home-dashboard hidden></div>
           </section>
 
           <section class="access-panel geapa-page" id="tela-acesso" aria-labelledby="login-title" hidden><p class="eyebrow">Acesso</p><h1 id="login-title">Entrar no Portal GEAPA</h1><form id="acesso-form" class="access-form"><label for="email">E-mail</label><input id="email" type="email" autocomplete="username" required><label for="password">Senha</label><input id="password" type="password" autocomplete="current-password" required><button id="entrar-email" type="submit">Entrar</button></form><p id="mensagem-status" class="status-message" role="status" aria-live="polite">Use sua conta Google autorizada.</p></section>
