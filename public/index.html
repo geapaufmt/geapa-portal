@@ -77,10 +77,15 @@
         <div class="personal-menu" id="personal-menu" hidden>
           <button id="personal-toggle" type="button" aria-expanded="false" aria-controls="personal-panel" aria-label="Abrir menu pessoal"><span class="personal-avatar" aria-hidden="true">G</span><span class="personal-greeting">Minha conta</span><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="geapa-svg-icon personal-chevron" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></button>
           <div id="personal-panel" class="personal-panel" hidden>
-            <div id="usuario-contexto" class="personal-identity" hidden></div>
-            <p id="personal-status" role="status"></p>
+            <div class="personal-profile-head">
+              <div id="usuario-contexto" class="personal-identity" hidden></div>
+              <p id="personal-status" role="status"></p>
+            </div>
             <nav id="personal-links" aria-label="Área pessoal"></nav>
-            <div class="personal-session-actions"><button id="atualizar-acesso" type="button" class="secondary-button">Atualizar acesso</button><button id="sair" type="button" class="danger-button">Sair</button></div>
+            <div class="personal-session-actions">
+              <button id="atualizar-acesso" type="button" class="secondary-button personal-action-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="geapa-svg-icon" aria-hidden="true" focusable="false"><path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/></svg><span>Atualizar acesso</span></button>
+              <button id="sair" type="button" class="danger-button personal-logout-btn"><svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="geapa-svg-icon" aria-hidden="true" focusable="false"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" x2="9" y1="12" y2="12"/></svg><span>Sair da conta</span></button>
+            </div>
           </div>
         </div>
       </header>

@@ -1,9 +1,9 @@
 /* GEAPA Gestão Institucional, Normas e Atas (100% tokenized). */
 @layer modules {
-.institutional-tabs { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0; }
-.institutional-tabs a { padding: 0.6rem 0.85rem; color: var(--geapa-brand-earth-text); border-radius: var(--geapa-radius-sm); text-decoration: none; transition: background var(--geapa-motion-fast); }
-.institutional-tabs a[aria-current=page] { background: var(--geapa-p-green-50); color: var(--geapa-brand-primary); font-weight: 700; }
-.institutional-tabs a:hover { background: var(--geapa-brand-earth-soft); }
+.institutional-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 1rem 0; }
+.institutional-tabs a { padding: 0.6rem 0.9rem; color: var(--geapa-text-secondary); border-radius: var(--geapa-radius-sm) var(--geapa-radius-sm) 0 0; border-bottom: 2px solid transparent; text-decoration: none; font-weight: 500; transition: background var(--geapa-motion-fast), color var(--geapa-motion-fast), border-color var(--geapa-motion-fast); }
+.institutional-tabs a[aria-current=page] { background: var(--geapa-p-green-50); color: var(--geapa-brand-primary); font-weight: 600; border-bottom-color: var(--geapa-brand-primary); }
+.institutional-tabs a:hover { background: var(--geapa-surface-subtle); color: var(--geapa-text-primary); }
 .institutional-search { display: flex; gap: 1rem; align-items: end; margin: 1rem 0; }
 .institutional-search label { display: grid; gap: 0.35rem; flex: 1; }
 .institutional-search input, .institutional-search select { min-height: 44px; width: 100%; box-sizing: border-box; }

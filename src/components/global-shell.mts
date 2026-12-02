@@ -1,8 +1,18 @@
 // Presentation only: routes remain resolved by the existing navigation contract.
+import { esc, icon } from './design-system.mjs';
 import { setupNotificationsBell } from './notifications-bell.mjs';
+
 type Route = { id: string; label: string; grupoMenu: string; status: string };
 type Navigation = { getAllowedRoutes(): Route[]; getRotaAtual(): string; fecharMenu(): void };
 type Context = { authenticated?: boolean; accessPending?: boolean; enrollment?: boolean };
+
+const PERSONAL_ICON_MAP: Record<string, string> = {
+  'meu-perfil': 'user',
+  'minha-situacao': 'shield',
+  frequencia: 'clock',
+  'minhas-apresentacoes': 'clipboard',
+  ingresso: 'checkCircle'
+};
 
 export function personalRoutes(routes: Route[], context: Context): Route[] {
   if (!context.authenticated || context.accessPending) return [];
@@ -31,14 +41,125 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
     frame = document.querySelector<HTMLElement>('.portal-frame'),
     collapseBtn = document.getElementById('sidebar-collapse-toggle') as HTMLButtonElement | null;
 
+  let flyoutOrigin: HTMLElement | null = null;
+  let flyout = document.getElementById('sidebar-flyout');
+  if (!flyout && frame) {
+    flyout = document.createElement('div');
+    flyout.id = 'sidebar-flyout';
+    flyout.className = 'geapa-sidebar-flyout';
+    flyout.setAttribute('role', 'menu');
+    flyout.hidden = true;
+    frame.append(flyout);
+  }
+
+  let railTooltip = document.getElementById('sidebar-rail-tooltip');
+  if (!railTooltip && frame) {
+    railTooltip = document.createElement('div');
+    railTooltip.id = 'sidebar-rail-tooltip';
+    railTooltip.className = 'geapa-rail-tooltip';
+    railTooltip.setAttribute('role', 'tooltip');
+    railTooltip.hidden = true;
+    frame.append(railTooltip);
+  }
+
+  const isDesktopCollapsed = () =>
+    Boolean(
+      frame?.classList.contains('sidebar-collapsed') &&
+        (typeof matchMedia !== 'function' || matchMedia('(min-width: 900px)').matches)
+    );
+
+  const hideTooltip = () => {
+    if (railTooltip) {
+      railTooltip.hidden = true;
+      railTooltip.textContent = '';
+    }
+  };
+
+  const showTooltip = (target: HTMLElement) => {
+    if (!railTooltip || !isDesktopCollapsed() || (flyout && !flyout.hidden)) {
+      hideTooltip();
+      return;
+    }
+    const label = target.getAttribute('aria-label') || target.getAttribute('title') || target.textContent?.trim() || '';
+    if (!label) return;
+    const rect = target.getBoundingClientRect();
+    railTooltip.textContent = label;
+    railTooltip.style.setProperty('--tooltip-top', Math.round(rect.top + rect.height / 2) + 'px');
+    railTooltip.style.setProperty('--tooltip-left', Math.round(sidebar.getBoundingClientRect().right + 10) + 'px');
+    railTooltip.hidden = false;
+  };
+
+  const closeFlyout = (returnFocus = false) => {
+    if (!flyout) return;
+    flyout.hidden = true;
+    flyout.replaceChildren();
+    sidebar.querySelectorAll<HTMLElement>('.nav-group.flyout-open').forEach((g) => g.classList.remove('flyout-open'));
+    sidebar.querySelectorAll<HTMLElement>('[data-nav-group-toggle]').forEach((s) => s.removeAttribute('aria-expanded'));
+    const origin = flyoutOrigin;
+    flyoutOrigin = null;
+    if (returnFocus && origin?.isConnected) origin.focus({ preventScroll: true });
+  };
+
+  const openFlyout = (summaryEl: HTMLElement) => {
+    if (!flyout || !isDesktopCollapsed()) return;
+    const group = summaryEl.closest<HTMLElement>('.nav-group');
+    const itemsBox = group?.querySelector<HTMLElement>('.nav-group-items');
+    if (!group || !itemsBox) return;
+    if (flyoutOrigin === summaryEl && !flyout.hidden) {
+      closeFlyout(false);
+      return;
+    }
+    closeFlyout(false);
+    hideTooltip();
+
+    const title = summaryEl.getAttribute('aria-label') || summaryEl.textContent?.trim() || 'Navegação';
+    const headerDiv = document.createElement('div');
+    headerDiv.className = 'geapa-flyout-header';
+    headerDiv.textContent = title;
+
+    const listDiv = document.createElement('div');
+    listDiv.className = 'geapa-flyout-items';
+    for (const child of itemsBox.children) {
+      const clone = child.cloneNode(true) as HTMLElement;
+      clone.setAttribute('role', 'menuitem');
+      listDiv.append(clone);
+    }
+
+    flyout.replaceChildren(headerDiv, listDiv);
+    flyout.setAttribute('aria-label', title);
+    flyout.hidden = false;
+
+    const sRect = summaryEl.getBoundingClientRect();
+    const sideRect = sidebar.getBoundingClientRect();
+    const fHeight = flyout.offsetHeight || 220;
+    const maxTop = Math.max(12, window.innerHeight - fHeight - 16);
+    const clampedTop = Math.min(Math.max(12, Math.round(sRect.top)), maxTop);
+    flyout.style.setProperty('--flyout-top', clampedTop + 'px');
+    flyout.style.setProperty('--flyout-left', Math.round(sideRect.right + 8) + 'px');
+
+    group.classList.add('flyout-open');
+    summaryEl.setAttribute('aria-expanded', 'true');
+    flyoutOrigin = summaryEl;
+
+    const preferred =
+      flyout.querySelector<HTMLElement>('.nav-button.active, [aria-current="page"]') ||
+      flyout.querySelector<HTMLElement>('button:not(:disabled)');
+    preferred?.focus({ preventScroll: true });
+  };
+
   const SIDEBAR_STORAGE_KEY = 'geapa.ui.sidebarCollapsed';
   const applyCollapsed = (collapsed: boolean, persist = false) => {
     if (!frame || !collapseBtn) return;
     frame.classList.toggle('sidebar-collapsed', collapsed);
     collapseBtn.setAttribute('aria-expanded', String(!collapsed));
     collapseBtn.setAttribute('aria-label', collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral');
+    collapseBtn.setAttribute('title', collapsed ? 'Expandir menu lateral' : 'Recolher menu lateral');
     const textNode = collapseBtn.querySelector('span');
     if (textNode) textNode.textContent = collapsed ? 'Expandir' : 'Recolher menu';
+    if (!collapsed) {
+      closeFlyout(false);
+      hideTooltip();
+    }
     if (persist) {
       try {
         localStorage.setItem(SIDEBAR_STORAGE_KEY, collapsed ? '1' : '0');
@@ -59,6 +180,52 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
       applyCollapsed(!frame.classList.contains('sidebar-collapsed'), true);
     });
   }
+
+  sidebar.addEventListener('click', (e) => {
+    const summaryEl = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-nav-group-toggle]') : null;
+    if (!summaryEl || !isDesktopCollapsed()) return;
+    e.preventDefault();
+    openFlyout(summaryEl);
+  });
+
+  sidebar.addEventListener('pointerover', (e) => {
+    const target = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-nav-group-toggle], #sidebar-collapse-toggle') : null;
+    if (target) showTooltip(target);
+  });
+  sidebar.addEventListener('pointerout', (e) => {
+    const related = e.relatedTarget instanceof Element ? e.relatedTarget.closest('[data-nav-group-toggle], #sidebar-collapse-toggle') : null;
+    if (!related) hideTooltip();
+  });
+  sidebar.addEventListener('focusin', (e) => {
+    const target = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[data-nav-group-toggle], #sidebar-collapse-toggle') : null;
+    if (target) showTooltip(target);
+  });
+  sidebar.addEventListener('focusout', () => hideTooltip());
+
+  flyout?.addEventListener('click', (e) => {
+    const target = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-route-target], [data-geapa-explain]') : null;
+    if (!target || (target as HTMLButtonElement).disabled) return;
+    closeFlyout(false);
+  });
+
+  flyout?.addEventListener('keydown', (e) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End', 'Escape'].includes(e.key)) return;
+    e.preventDefault();
+    if (e.key === 'Escape') {
+      closeFlyout(true);
+      return;
+    }
+    const items = [...flyout.querySelectorAll<HTMLButtonElement>('button:not(:disabled)')];
+    if (!items.length) return;
+    const idx = items.indexOf(document.activeElement as HTMLButtonElement);
+    const next =
+      e.key === 'Home'
+        ? 0
+        : e.key === 'End'
+          ? items.length - 1
+          : (idx + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length;
+    items[next]?.focus();
+  });
 
   const close = (focus = false) => {
     panel.hidden = true;
@@ -88,20 +255,25 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
         const b = document.createElement('button');
         b.type = 'button';
         b.dataset.routeTarget = r.id;
-        b.textContent = r.label;
+        b.innerHTML = `${icon(PERSONAL_ICON_MAP[r.id] || 'fileText', 16)}<span>${esc(r.label)}</span>`;
         if (r.id === nav.getRotaAtual()) b.setAttribute('aria-current', 'page');
         links.append(b);
       }
       links.dataset.signature = signature;
     }
     el('personal-status').textContent = status.textContent;
-    el('session-retry').hidden = c.authenticated === true || !['ERROR', 'BLOCKED'].includes(status.dataset.state || '');
+    const portalApp = document.getElementById('portal-app');
+    const isPublicView = portalApp?.dataset?.routePublic === 'true';
+    const hideGuestBanner = !c.authenticated && isPublicView && status.dataset.state !== 'ERROR';
+    status.hidden = hideGuestBanner;
+    el('session-retry').hidden = hideGuestBanner || c.authenticated === true || !['ERROR', 'BLOCKED'].includes(status.dataset.state || '');
   }
 
   button.addEventListener('click', () => {
     update();
     if (panel.hidden) {
       nav.fecharMenu();
+      closeFlyout(false);
       const notifPanel = el('notifications-panel');
       if (notifPanel) {
         notifPanel.hidden = true;
@@ -119,13 +291,19 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
   });
   document.addEventListener('pointerdown', (e) => {
     if (!host.contains(e.target as Node)) close();
+    if (flyout && !flyout.hidden && !sidebar.contains(e.target as Node) && !flyout.contains(e.target as Node)) {
+      closeFlyout(false);
+    }
   });
   document.addEventListener('focusin', (e) => {
     if (!host.contains(e.target as Node)) close();
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      if (!panel.hidden) {
+      if (flyout && !flyout.hidden) {
+        e.preventDefault();
+        closeFlyout(true);
+      } else if (!panel.hidden) {
         e.preventDefault();
         close(true);
       } else if (toggle.getAttribute('aria-expanded') === 'true') {
@@ -155,13 +333,22 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
   });
   toggle.addEventListener('click', () => {
     close();
+    closeFlyout(false);
     if (toggle.getAttribute('aria-expanded') === 'true') {
       (sidebar.querySelector('summary,button,a') as HTMLElement | null)?.focus();
     }
   });
-  document.addEventListener('portal:menuupdated', update);
+  window.addEventListener('resize', () => {
+    closeFlyout(false);
+    hideTooltip();
+  });
+  document.addEventListener('portal:menuupdated', () => {
+    closeFlyout(false);
+    update();
+  });
   document.addEventListener('portal:navigationchange', () => {
     close();
+    closeFlyout(false);
     update();
     const title = document.querySelector<HTMLElement>('#portal-app section:not([hidden]) h2, #portal-app section:not([hidden]) h1');
     if (title) {
