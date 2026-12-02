@@ -248,8 +248,8 @@ function fmtDate(iso: string | null | undefined): string {
  return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
 
-function fmtDateTime(ms: number | null | undefined): string {
- if (!ms || !Number.isFinite(ms)) return '—';
+function fmtDateTime(ms: number | null | undefined, zeroLabel = '—'): string {
+ if (ms === null || ms === undefined || !Number.isFinite(ms) || ms <= 0) return ms === 0 ? zeroLabel : '—';
  try {
   return new Date(ms).toLocaleString('pt-BR', {timeZone: 'America/Cuiaba', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'}) + ' (Cuiabá)';
  } catch {
@@ -420,7 +420,7 @@ export function renderInstrumentWorkspace(m: NormManagementView, inst: NormInstr
    ['Data de aprovação institucional', fmtDate(v.approvedOn)],
    ['Data de início da vigência', fmtDate(v.effectiveFrom)],
    ['Data de submissão', fmtDateTime(v.submittedAt)],
-   ['Data de publicação no Portal', fmtDateTime(v.publishedAt)],
+   ['Data de publicação no Portal', fmtDateTime(v.publishedAt, 'Não comprovada eletronicamente')],
    ['Integração operacional ao Core', v.operationalIntegration.integrated ? fmtDateTime(v.coreIntegratedAt) : 'Não integrada automaticamente — ' + v.operationalIntegration.note],
    ['Responsável pelo registro', v.authorPersonId ? `${v.authorPersonId} (${v.authorRoleKey || ''})` : 'Registro canônico anterior'],
    ['Resultado da conferência', v.conferenceOutcome === 'NO_CONTESTATION_DEADLINE_ELAPSED' ? 'Concluída sem contestação pendente (publicação automática)' : 'Registro consolidado'],
@@ -434,7 +434,7 @@ export function renderInstrumentWorkspace(m: NormManagementView, inst: NormInstr
   ${detailSection('Ata comprobatória vinculada', renderMinutesSummary(v.minutesEvidence, 'VERSION', v.id))}
   ${v.editorialRevisions.length ? `<details><summary>Revisões editoriais anteriores (${v.editorialRevisions.length})</summary>${v.editorialRevisions.map(er => detailFacts([
    ['Revisão documental', String(er.editorialRevision)],
-   ['Publicada em', fmtDateTime(er.publishedAt)],
+   ['Publicada em', fmtDateTime(er.publishedAt, 'Não comprovada eletronicamente')],
    ['Resumo', er.summary || '—'],
    ['SHA-256 preservado', er.officialFile?.sha256 || '—']
   ]) + (er.officialFile ? `<button type="button" class="secondary-button" data-norm-attachment="VERSION:${esc(v.id)}:${esc(er.officialFile.fileId)}">Baixar PDF rev. ${er.editorialRevision}</button><span data-norm-attachment-slot="${esc(er.officialFile.fileId)}"></span>` : '')).join('')}</details>` : ''}

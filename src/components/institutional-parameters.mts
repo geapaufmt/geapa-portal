@@ -1,4 +1,4 @@
-import {esc,header,badge,detailFacts,detailSection} from './design-system.mjs';
+import {esc,icon,header,badge,detailFacts,detailSection} from './design-system.mjs';
 export type ParameterCategory='GEAPA'|'PORTAL';
 export type Parameter={effect?:ParameterCategory;blockedReason?:string|null;id:string;title:string;description:string;module:string;type:string;documentaryValue:string;value:boolean|null;revision:number;mode:'DIRECT'|'AWARENESS'|'APPROVAL'|null;limits:string;consumer:string;actions:Record<string,boolean>;history:{at:number;action:string;reason:string;actorPersonId:string;revisionAfter:number;operationId:string}[];proposals?:Proposal[];competentRoles?:string[];updatedAt:number|null};
 type Proposal={mode?:Parameter['mode'];compatibility?:string;id:string;revision:number;state:string;value:boolean;reason:string;proposerPersonId:string;expiresAt:number;actions:string[]};
@@ -26,7 +26,7 @@ export function parameterCards(items:{parameter:Parameter;status:string}[],query
 }
 export function parameterDetail(p:Parameter):string{
  return detailSection('Configuração operacional',detailFacts([['Valor documental',p.documentaryValue],['Valor efetivo',values(p.value)],['Tipo',p.type],['Controle de alteração',mode(p.mode)],['Revisão',String(p.revision)],['Limites',p.limits],['Consumidor',p.consumer]]))+
- (p.actions.PROPOSE?'<button type="button" data-parameter-action="PROPOSE">'+(p.mode==='DIRECT'?'Alterar destaque':'Propor alteração')+'</button>':'<p role="note">🔒 '+esc(p.blockedReason||'Edição indisponível neste escopo.')+' Consulte <a href="#/admin/perfis-permissoes">Perfis e permissões</a>.</p>')+
+ (p.actions.PROPOSE?'<button type="button" data-parameter-action="PROPOSE">'+(p.mode==='DIRECT'?'Alterar destaque':'Propor alteração')+'</button>':'<p class="geapa-restricted-note" role="note">'+icon('lock',14)+' '+esc(p.blockedReason||'Edição indisponível neste escopo.')+' Consulte <a href="#/admin/perfis-permissoes">Perfis e permissões</a>.</p>')+
  (p.proposals?.length?detailSection('Propostas recentes',p.proposals.map(q=>`<article><h3>${esc(q.state)} · ${values(q.value)}</h3><p>${esc(q.reason)}</p><p>${esc(mode(q.mode??null))}${q.compatibility==='STALE_BASE'?' · Base superada; sem execução disponível.':''}</p><p>Responsável: ${esc(q.proposerPersonId)} · revisão ${q.revision}</p>${q.actions.map(action=>`<button type="button" data-parameter-action="${action}" data-parameter-proposal="${esc(q.id)}">${esc(actionLabel[action])}</button>`).join('')}</article>`).join('')):'')+
  detailSection('Histórico',p.history.length?p.history.map(h=>`<p>${esc(new Date(h.at).toLocaleString('pt-BR'))} · ${esc(h.action)} · ${esc(h.actorPersonId)} · revisão ${h.revisionAfter}</p><p>${esc(h.reason)}</p><small>Recibo ${esc(h.operationId)}</small>`).join(''):'<p>Nenhuma alteração registrada neste parâmetro.</p>');
 }
