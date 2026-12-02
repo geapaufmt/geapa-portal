@@ -1,4 +1,10 @@
 import { icon } from './ds-icons.mjs';
+import {
+  buildCompactWhatsNewHtml,
+  fetchChangelog,
+  findEditorialUpdate,
+  openChangelogDialog
+} from './changelog-viewer.mjs';
 
 export const UPDATE_BANNER_ID = 'geapa-pwa-update-banner';
 export const RELOAD_GUARD_KEY = 'geapa.pwa.reloadedRelease';
@@ -17,6 +23,7 @@ export interface AutoReloadSafety {
 export interface ReleaseVersionPayload {
   schemaVersion: number;
   releaseId: string;
+  editorialReleaseId?: string | null;
 }
 
 export interface PwaUpdateControllerOptions {
@@ -182,6 +189,11 @@ function readCurrentReleaseId(doc: Document): string {
   return meta?.getAttribute('content')?.trim() || '';
 }
 
+function readCurrentEditorialReleaseId(doc: Document): string {
+  const meta = doc.querySelector('meta[name="geapa-editorial-release"]');
+  return meta?.getAttribute('content')?.trim() || '';
+}
+
 function readSessionValue(storage: Storage | null | undefined, key: string): string {
   try {
     return storage?.getItem(key) ?? '';
@@ -275,6 +287,7 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
   installDirtyTracking(doc);
 
   const currentRelease = readCurrentReleaseId(doc);
+  const currentEditorialRelease = readCurrentEditorialReleaseId(doc);
   if (currentRelease && readSessionValue(sessionStore, RELOAD_GUARD_KEY) === currentRelease) {
     removeSessionValue(sessionStore, RELOAD_GUARD_KEY);
   }
@@ -284,23 +297,58 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
   let lastCheckAt = 0;
   let dismissedForSession = false;
   let pendingReleaseId: string | null = null;
+  let pendingEditorialId: string | null = null;
+  let loadedNotesForEditorial: string | null = null;
   let registrationRef: ServiceWorkerRegistration | null = null;
   let waitingWorkerRef: ServiceWorker | null = null;
   let periodicTimer: ReturnType<typeof setInterval> | null = null;
   let channel: BroadcastChannel | null = null;
+  let hadController = Boolean(nav?.serviceWorker?.controller);
 
   const hideBanner = () => {
     const existing = doc.getElementById(UPDATE_BANNER_ID);
     if (existing) existing.hidden = true;
   };
 
-  const broadcastUpdate = (releaseId: string | null) => {
+  const broadcastUpdate = (releaseId: string | null, editorialReleaseId: string | null = pendingEditorialId) => {
     if (!releaseId || !channel) return;
     try {
-      channel.postMessage({ type: 'UPDATE_AVAILABLE', releaseId });
+      channel.postMessage({ type: 'UPDATE_AVAILABLE', releaseId, editorialReleaseId });
     } catch {
       // BroadcastChannel opcional.
     }
+  };
+
+  const renderWhatsNewSection = (banner: HTMLElement, editorialId: string | null) => {
+    const existingSlot = banner.querySelector('[data-pwa-whats-new]');
+    if (!editorialId || (currentEditorialRelease && editorialId === currentEditorialRelease)) {
+      existingSlot?.remove();
+      loadedNotesForEditorial = null;
+      return;
+    }
+    if (loadedNotesForEditorial === editorialId && existingSlot) {
+      return;
+    }
+    loadedNotesForEditorial = editorialId;
+    void fetchChangelog(fetchFn).then((manifest) => {
+      if (disposed || pendingEditorialId !== editorialId) return;
+      const currentBanner = doc.getElementById(UPDATE_BANNER_ID);
+      if (!currentBanner || currentBanner.hidden) return;
+      const entry = findEditorialUpdate(manifest, editorialId);
+      currentBanner.querySelector('[data-pwa-whats-new]')?.remove();
+      if (!entry) return;
+      const copyEl = currentBanner.querySelector('.geapa-update-banner-copy');
+      if (!copyEl) return;
+      const wrapper = doc.createElement('div');
+      wrapper.innerHTML = buildCompactWhatsNewHtml(entry);
+      const section = wrapper.firstElementChild;
+      if (!section) return;
+      section.querySelector<HTMLElement>('[data-pwa-open-changelog]')?.addEventListener('click', (ev) => {
+        const trigger = ev.currentTarget instanceof HTMLElement ? ev.currentTarget : null;
+        void openChangelogDialog({ documentRef: doc, fetchImpl: fetchFn, triggerEl: trigger });
+      });
+      copyEl.append(section);
+    });
   };
 
   const executeReload = (targetRelease: string) => {
@@ -335,6 +383,7 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     const target = pendingReleaseId || 'waiting-sw';
     if (currentRelease && target === currentRelease && !waitingWorkerRef) {
       pendingReleaseId = null;
+      pendingEditorialId = null;
       hideBanner();
       return;
     }
@@ -348,16 +397,26 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     }
 
     if (!dismissedForSession || forceBanner) {
-      renderBanner(doc, applyUpdate, dismissBanner);
+      const banner = renderBanner(doc, applyUpdate, dismissBanner);
+      if (banner) {
+        renderWhatsNewSection(banner, pendingEditorialId);
+      }
     }
   };
 
-  const markUpdateAvailable = (releaseId: string | null, waitingWorker?: ServiceWorker | null) => {
+  const markUpdateAvailable = (
+    releaseId: string | null,
+    waitingWorker?: ServiceWorker | null,
+    editorialReleaseId?: string | null
+  ) => {
     if (disposed) return;
     if (waitingWorker) waitingWorkerRef = waitingWorker;
     if (releaseId) pendingReleaseId = releaseId;
     else if (!pendingReleaseId) pendingReleaseId = 'waiting-sw';
-    broadcastUpdate(pendingReleaseId);
+    if (editorialReleaseId !== undefined) {
+      pendingEditorialId = editorialReleaseId && editorialReleaseId.trim() ? editorialReleaseId.trim() : null;
+    }
+    broadcastUpdate(pendingReleaseId, pendingEditorialId);
     evaluatePendingUpdate();
   };
 
@@ -385,9 +444,12 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       if (!res?.ok) return false;
       const payload = (await res.json()) as Partial<ReleaseVersionPayload> | null;
       const nextId = typeof payload?.releaseId === 'string' ? payload.releaseId.trim() : '';
+      const nextEditorialId = typeof payload?.editorialReleaseId === 'string' && payload.editorialReleaseId.trim()
+        ? payload.editorialReleaseId.trim()
+        : null;
       if (!nextId || nextId.includes('@@')) return false;
       if (currentRelease && nextId !== currentRelease) {
-        markUpdateAvailable(nextId, registrationRef?.waiting ?? waitingWorkerRef);
+        markUpdateAvailable(nextId, registrationRef?.waiting ?? waitingWorkerRef, nextEditorialId);
         return true;
       }
       return false;
@@ -453,13 +515,18 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
 
   const onControllerChange = () => {
     if (disposed) return;
+    if (!hadController) {
+      hadController = true;
+      return;
+    }
     const safety = canSafelyAutoReload(doc, localStore);
     const target = pendingReleaseId || 'sw-controller-change';
     if (safety.safe && readSessionValue(sessionStore, RELOAD_GUARD_KEY) !== target) {
       executeReload(target);
     } else if (!dismissedForSession) {
       pendingReleaseId = target;
-      renderBanner(doc, applyUpdate, dismissBanner);
+      const banner = renderBanner(doc, applyUpdate, dismissBanner);
+      if (banner) renderWhatsNewSection(banner, pendingEditorialId);
     }
   };
 
@@ -467,10 +534,15 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     try {
       channel = new globalThis.BroadcastChannel(UPDATE_CHANNEL_NAME);
       (channel as unknown as { unref?: () => void }).unref?.();
-      channel.addEventListener('message', (event: MessageEvent<{ type?: string; releaseId?: string }>) => {
+      channel.addEventListener('message', (event: MessageEvent<{ type?: string; releaseId?: string; editorialReleaseId?: string | null }>) => {
         if (event?.data?.type === 'UPDATE_AVAILABLE' && typeof event.data.releaseId === 'string') {
           if (!currentRelease || event.data.releaseId !== currentRelease) {
             pendingReleaseId = event.data.releaseId;
+            if (event.data.editorialReleaseId !== undefined) {
+              pendingEditorialId = event.data.editorialReleaseId && event.data.editorialReleaseId.trim()
+                ? event.data.editorialReleaseId.trim()
+                : null;
+            }
             evaluatePendingUpdate();
           }
         }

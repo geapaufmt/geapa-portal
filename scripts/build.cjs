@@ -107,10 +107,11 @@ function injectFontVersions(cssText, assetHashes) {
   });
 }
 
-function stampHtmlAssets(html, assetHashes, releaseId) {
-  let stamped = html.replace(/(<meta\s+name=["']theme-color["'][^>]*>)/i, `$1\n    <meta name="geapa-release" content="${releaseId}">`);
+function stampHtmlAssets(html, assetHashes, releaseId, editorialReleaseId) {
+  const releaseMetas = `<meta name="geapa-release" content="${releaseId}">\n    <meta name="geapa-editorial-release" content="${editorialReleaseId || ''}">`;
+  let stamped = html.replace(/(<meta\s+name=["']theme-color["'][^>]*>)/i, `$1\n    ${releaseMetas}`);
   if (!stamped.includes('name="geapa-release"')) {
-    stamped = stamped.replace('</head>', `  <meta name="geapa-release" content="${releaseId}">\n</head>`);
+    stamped = stamped.replace('</head>', `  ${releaseMetas}\n</head>`);
   }
   stamped = stamped.replace(/(<(?:link|script|img)\b[^>]*?\b(?:href|src)=["'])([^"']+)(["'])/gi, (full, prefix, rawUrl, suffix) => {
     if (/^(?:[a-z][a-z0-9+.-]*:|\/\/|#)/i.test(rawUrl)) return full;
@@ -121,6 +122,20 @@ function stampHtmlAssets(html, assetHashes, releaseId) {
     return `${prefix}${base}?v=${ver}${suffix}`;
   });
   return stamped;
+}
+
+function readEditorialReleaseId(changelogBuf) {
+  const parsedChangelog = JSON.parse(changelogBuf.toString('utf8'));
+  if (parsedChangelog?.schemaVersion !== 1 || !Array.isArray(parsedChangelog.updates)) {
+    throw Error('CHANGELOG_SCHEMA');
+  }
+  const currentId = typeof parsedChangelog.currentEditorialId === 'string' && parsedChangelog.currentEditorialId.trim()
+    ? parsedChangelog.currentEditorialId.trim()
+    : null;
+  if (currentId && !parsedChangelog.updates.some((u) => u && u.id === currentId)) {
+    throw Error('CHANGELOG_UNKNOWN_CURRENT_ID: ' + currentId);
+  }
+  return currentId;
 }
 
 for (const target of env ? [env] : ['dev', 'prod']) {
@@ -193,10 +208,16 @@ for (const target of env ? [env] : ['dev', 'prod']) {
     staticVersions[staticPath] = ver;
   }
 
+  const changelogRow = rowByUrl.get('/changelog.json');
+  const editorialReleaseId = changelogRow
+    ? readEditorialReleaseId(readResolvedBuffer(resolveSource(changelogRow, target)))
+    : null;
+
   const releasePayload = Buffer.from(JSON.stringify({
     schemaVersion: 1,
     environment: target,
     releaseId,
+    editorialReleaseId,
     cacheName: 'geapa-static-' + releaseId,
     assets: staticVersions
   }, null, 2) + '\n', 'utf8');
@@ -210,7 +231,7 @@ for (const target of env ? [env] : ['dev', 'prod']) {
     const row = rowByUrl.get(htmlUrl);
     if (!row) continue;
     const rawHtml = readResolvedBuffer(resolveSource(row, target)).toString('utf8');
-    const stampedHtml = stampHtmlAssets(rawHtml, assetHashes, releaseId);
+    const stampedHtml = stampHtmlAssets(rawHtml, assetHashes, releaseId, editorialReleaseId);
     writeOut(row.url, Buffer.from(stampedHtml, 'utf8'), { includeInFingerprint: false });
   }
 

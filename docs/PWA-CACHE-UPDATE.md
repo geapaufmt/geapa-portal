@@ -43,3 +43,10 @@ Este documento descreve a infraestrutura transversal de consistência de cache, 
 ## 3. Sidebar e `prefers-reduced-motion: reduce`
 
 Regras `@media(prefers-reduced-motion:reduce)` em `src/styles/design-system.css` devem remover exclusivamente animações e transições (`transition: none`), sem aplicar `transform: translateX(...)` nem ocultar `.portal-sidebar`, preservando a visibilidade da sidebar (expandida e recolhida) em desktop e o drawer funcional em mobile.
+
+## 4. Histórico de atualizações e "O que há de novo"
+
+- **Fonte editorial (`public/changelog.json`):** lista cronológica estática em JSON versionada no Portal (`schemaVersion: 1`, `currentEditorialId`, `updates[]` com `id`, `releaseRef`, `publishedDate`, `title`, `summary` e categorias `design`, `functional` e `technical`), servida fora do cache do Service Worker com `Cache-Control: no-cache` e sem qualquer leitura/escrita em Firestore ou Core.
+- **Separação entre versão técnica e editorial:** `scripts/build.cjs` calcula `releaseId` determinístico sem circularidade com `/changelog.json`, propaga `editorialReleaseId` em `/release-version.json` e injeta `<meta name="geapa-editorial-release">` em `index.html` e `membros.html`. Correções técnicas menores mantêm o mesmo `currentEditorialId` vigente sem multiplicar registros artificiais.
+- **Integração no aviso adiado (`src/components/pwa-updater.mts`):** quando há atualização com notas editoriais diferentes da versão instalada e o reload foi adiado por formulário ou operação em curso, o banner `#geapa-pwa-update-banner` exibe de forma não bloqueante o resumo **"O que há de novo"** e o atalho `"Ver histórico completo"`. A atualização automática quando ocioso e o comportamento sem notas permanecem preservados sem confirmação obrigatória.
+- **Consulta permanente (`src/components/changelog-viewer.mts`):** acessível no menu da conta pelo item `"Histórico de atualizações"` (`#historico-atualizacoes`), exibindo a versão instalada de forma discreta e todas as entradas em ordem cronológica decrescente via diálogo acessível em Design System V2 (`#geapa-changelog-dialog`).
