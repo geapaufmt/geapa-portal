@@ -501,7 +501,7 @@ button:focus-visible {
 }
 
 .compact-button {
-  min-height: 40px;
+  min-height: var(--geapa-control-min-height);
   padding: 0 14px;
   font-size: 0.92rem;
 }

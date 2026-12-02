@@ -58,7 +58,7 @@ body {
 }
 
 /* Replace only the legacy outer panel of these views, not other modules. */
-#tela-placeholder:has(.geapa-admin),
+#tela-placeholder:has(.geapa-admin, .geapa-page-header, .norm-management-workspace, .geapa-act-workspace),
 #tela-admin-membros:has(.geapa-admin),
 #tela-admin-solicitacoes-vinculo:has(.geapa-admin) {
   background: transparent;
@@ -70,7 +70,7 @@ body {
   margin-inline: auto;
 }
 
-#tela-placeholder:has(.geapa-admin)::before,
+#tela-placeholder:has(.geapa-admin, .geapa-page-header, .norm-management-workspace, .geapa-act-workspace)::before,
 #tela-admin-membros:has(.geapa-admin)::before,
 #tela-admin-solicitacoes-vinculo:has(.geapa-admin)::before {
   display: none;
