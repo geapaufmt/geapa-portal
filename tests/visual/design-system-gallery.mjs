@@ -74,10 +74,10 @@ const sectionHtml = [
     <h2>Paleta Institucional e Tipografia Local Inter</h2>
     <p class="intro">Verde profundo <code>#183F32</code>, verde institucional <code>#1F6B45</code>, verde suave <code>#DCEBE0</code> e terra discreto <code>#8A6545</code> sobre superfícies claras <code>#F5F7F6</code> / <code>#FFFFFF</code>.</p>
     <div class="summary-grid">
-      <div class="summary-item">${DS.statusBadge('completed', 'Contraste Texto 13.7:1 (#202A25 / #FFFFFF)')}</div>
-      <div class="summary-item">${DS.statusBadge('info', 'Foco Escuro 9.47:1 (#DCEBE0 / #183F32)')}</div>
-      <div class="summary-item">${DS.statusBadge('pending', 'Padrão Ergonômico 44px')}</div>
-      <div class="summary-item">${DS.statusBadge('unavailable', 'Borda de Controle 3.18:1 (#83918A)')}</div>
+      <div class="summary-item">${DS.statusBadge('Contraste Texto 13.7:1 (#202A25 / #FFFFFF)', 'completed')}</div>
+      <div class="summary-item">${DS.statusBadge('Foco Escuro 9.47:1 (#DCEBE0 / #183F32)', 'info')}</div>
+      <div class="summary-item">${DS.statusBadge('Padrão Ergonômico 44px', 'pending')}</div>
+      <div class="summary-item">${DS.statusBadge('Borda de Controle 3.18:1 (#83918A)', 'unavailable')}</div>
     </div>
   </section>`,
 
@@ -150,6 +150,22 @@ const sectionHtml = [
         <a class="public-v2-link" href="#sec-records">Ver eixos temáticos</a>
       </div>
     </div>
+  </section>`,
+
+  `<section id="sec-patterns" class="situation-card">
+    <p class="eyebrow">7 · Modelos Compartilhados de Composição (Etapa 3.1)</p>
+    <h2>Page Patterns, Mapeamento Semântico &amp; Datas pt-BR</h2>
+    <div class="geapa-metrics">
+      <div><dt>Data civil pt-BR</dt><dd>${DS.esc(DS.formatDatePtBr('2026-12-02'))}</dd></div>
+      <div><dt>Instante Cuiabá</dt><dd>${DS.esc(DS.formatDateTimePtBr('2026-12-02T15:30:00Z'))}</dd></div>
+      <div><dt>Perfil incompleto</dt><dd>${DS.statusBadge('Cadastro incompleto', DS.statusToneFor('CADASTRO_INCOMPLETO', 'profile'))}</dd></div>
+      <div><dt>Cargo sem ocupante</dt><dd>${DS.statusBadge('Sem ocupante informado', DS.statusToneFor('Sem ocupante informado', 'board'))}</dd></div>
+    </div>
+    ${DS.patternSettings({
+      headerHtml: '<h3>Modelo Configurações (patternSettings)</h3>',
+      rowsHtml: '<article class="geapa-setting-row"><div class="geapa-setting-info"><h3>Destacar próxima atividade</h3><p>Exemplo de linha compacta de configuração semântica sobre canvas #F5F7F6.</p></div><div class="geapa-setting-value"><span class="geapa-setting-effective">SIM</span>' + DS.statusBadge('Integrado', 'completed') + '</div><div class="geapa-setting-actions"><button type="button" class="secondary-button compact-button">Gerenciar</button></div></article>'
+    })}
+    ${DS.techDetails('Divulgação progressiva de detalhes técnicos (techDetails)', [['Protocolo canônico', 'GAL-2026-31'], ['SHA-256 ilustrativo', '3feb6456a8b1b01b...']])}
   </section>`
 ].join('');
 

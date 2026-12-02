@@ -180,3 +180,63 @@ test('Notifications and Norms never render 1969/1970 on publishedAt: 0, authenti
   assert(sw.includes('/assets/fonts/inter-latin-wght-normal.woff2'));
   assert(!sw.includes("'/index.html'") && !sw.includes('"/index.html"'));
 });
+
+test('Etapa 3.1: 7 Page Patterns, statusToneFor semântico e formatação pt-BR sem ISO cru', async () => {
+  const ds = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-ui/design-system.mjs')).href);
+
+  for (const fn of ['patternList', 'patternDetail', 'patternForm', 'patternDashboard', 'patternLibrary', 'patternSettings', 'patternEditorial', 'techDetails', 'statusToneFor', 'formatDatePtBr', 'formatDateTimePtBr']) {
+    assert.equal(typeof ds[fn], 'function', `design-system.mjs must export ${fn}`);
+  }
+
+  assert.equal(ds.statusToneFor('CADASTRO_INCOMPLETO', 'profile'), 'pending');
+  assert.equal(ds.statusToneFor('Sem ocupante informado', 'board'), 'neutral');
+  assert.equal(ds.statusToneFor('Vago', 'board'), 'pending');
+  assert.equal(ds.statusToneFor('MEMBRO_EFETIVO', 'tenure'), 'completed');
+  assert.equal(ds.statusToneFor('EGRESS', 'tenure'), 'neutral');
+  assert.equal(ds.statusToneFor('REVOKED', 'norm'), 'unavailable');
+
+  assert.equal(ds.formatDatePtBr('2026-12-02'), '02/12/2026');
+  const formattedTs = ds.formatDateTimePtBr('2026-12-02T15:30:00.000Z');
+  assert(/02\/12\/2026/.test(formattedTs));
+  assert(!/2026-12-02T/.test(formattedTs));
+
+  const tech = ds.techDetails('Referência técnica', [['ID', 'ABC-123']]);
+  assert(tech.includes('class="geapa-tech-details"'));
+  assert(tech.includes('ABC-123'));
+
+  const settings = ds.patternSettings({ headerHtml: '<h2>Parâmetros</h2>', rowsHtml: '<div class="geapa-setting-row">Linha</div>' });
+  assert(settings.includes('geapa-pattern-settings') && settings.includes('geapa-settings-list'));
+});
+
+test('Etapa 3.1: sidebar rail 68px, flyout acessível, canvas aberto e abas sem cor marrom', () => {
+  const tokensCss = read('src/styles/tokens.css');
+  assert(/--geapa-sidebar-collapsed:\s*68px/.test(tokensCss));
+
+  const dsCss = read('src/styles/design-system.css');
+  assert(dsCss.includes('#portal-app > section:not(#tela-acesso)'));
+  assert(dsCss.includes('.sidebar-collapsed'));
+  assert(dsCss.includes('.geapa-sidebar-flyout'));
+  assert(dsCss.includes('.geapa-rail-tooltip'));
+  assert(dsCss.includes('.geapa-pattern-editorial'));
+
+  const instCss = read('src/styles/institutional-directory.css');
+  assert(!/color:\s*#71320b|background:\s*#f9ece3/i.test(instCss));
+
+  const shellSrc = read('src/components/global-shell.mts');
+  assert(shellSrc.includes('sidebar-flyout'));
+  assert(shellSrc.includes('sidebar-rail-tooltip'));
+  assert(shellSrc.includes('ArrowDown'));
+  assert(shellSrc.includes('Escape'));
+
+  const readonlySrc = read('src/modules/portal-v2-readonly.js');
+  assert(readonlySrc.includes('formatarDataHoraPtBr(ultimaAtualizacao)'));
+  assert(readonlySrc.includes('geapa-checklist'));
+  assert(readonlySrc.includes('geapa-frequency-table'));
+
+  for (const rel of ['dist/prod/index.html', 'dist/prod/assets/act-ui/public-pages.mjs']) {
+    const out = read(rel);
+    for (const forbidden of ['Portão B.1', 'prototypes/design-v2', 'v2-proto', '@example.invalid']) {
+      assert(!out.includes(forbidden), `${rel} must not contain ${forbidden}`);
+    }
+  }
+});

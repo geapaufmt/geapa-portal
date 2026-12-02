@@ -83,11 +83,35 @@ Guia oficial de identidade visual, tokens, componentes, acessibilidade e reaprov
 
 ---
 
-## 6. Regras Obrigatórias para Frentes Futuras
+## 6. Modelos de Composição, Navegação Lateral e Políticas de UX (Etapa 3.1)
+
+### 6.1 Navegação Lateral Expandida, Trilho de 68px, Submenu Flutuante e Drawer Mobile
+- **Desktop expandido (`>= 900px`):** barra lateral permanentemente encaixada (`256px`), com grupos `<details class="nav-group">` claramente demarcados e grupo ativo indicado por `.nav-group.has-active`.
+- **Trilho recolhido (`68px`, `.sidebar-collapsed`):** controlado por `--geapa-sidebar-collapsed: 68px`, exibindo exclusivamente os ícones SVG canônicos (`44px × 44px`). Ao acionar um grupo no trilho, o componente `#sidebar-flyout` abre um submenu flutuante acessível (`role="menu"`, navegação por `ArrowUp`, `ArrowDown`, `Home`, `End`, `Escape` com retorno de foco e fechamento automático em clique externo ou troca de rota); botões de grupo e links exibem tooltip acessível (`#sidebar-rail-tooltip`) no foco/hover.
+- **Mobile (`< 900px`):** `.portal-sidebar` opera em drawer deslizante acionado por `#menu-toggle`, ocultando `.sidebar-toolbar` e mantendo o drawer completo legível independente do estado recolhido salvo no desktop.
+- **Canvas aberto (`#F5F7F6`):** todas as rotas internas em `#portal-app > section:not(#tela-acesso)` utilizam diretamente o fundo geral `#F5F7F6` até `--geapa-container-max` (`1200px`), reservando `#FFFFFF` para cards, formulários e painéis delimitados. Em rotas públicas sem sessão autenticada (`data-route-public="true"`), avisos de login (`#estado-acesso` em estado `BLOCKED`) permanecem silenciosos no estado, sem banners intrusivos na Home pública.
+
+### 6.2 Os 7 Page Patterns Compartilhados (`src/components/ds-primitives.mts`)
+1. `patternList`: listagens administrativas e públicas (cabeçalho com ação primária direta, `.geapa-list-toolbar-box`, contagem, grade `.geapa-record-grid` e `pagination`).
+2. `patternDetail`: inspeção de registro em página ou modal com lead, fatos, ações delimitadas e `techDetails`.
+3. `patternForm`: fluxos de edição com superfície limpa de leitura (`max-width: 820px`).
+4. `patternDashboard`: painéis pessoais (`Member Home`, `Minha frequência`) com `.geapa-kpi-strip`, checklists `.geapa-checklist` e tabelas compactas `.geapa-table`.
+5. `patternLibrary`: bibliotecas documentais (`Normas e documentos`, `Eixos temáticos`, `Perfis e permissões`) com foco nos instrumentos vigentes e arquivos/históricos recolhidos.
+6. `patternSettings`: listas compactas `.geapa-settings-list` / `.geapa-setting-row` para parâmetros operacionais.
+7. `patternEditorial`: Home pública com hero institucional, cartão de identidade lateral com logotipo oficial e pilares editoriais usando os mesmos tokens da Direção A.
+
+### 6.3 Mapeamento Semântico (`statusToneFor`), Datas em `pt-BR` e Divulgação Progressiva
+- **`statusToneFor(value, domain)`:** centraliza a correspondência de estados por domínio (`completed` verde para ativo/vigente/deferido; `pending` âmbar para cadastro incompleto/em análise/pendente/vago; `neutral` cinza para egressos/desligados/`Sem ocupante informado`/opcional; `unavailable` vermelho apenas para erros/revogados/bloqueios).
+- **`formatDatePtBr` e `formatDateTimePtBr`:** todo campo exibido em tela (incluindo `Atualizado em:`, vigências, históricos e detalhamentos) formata datas civis como `dd/mm/aaaa` e carimbos no fuso `America/Cuiaba`, vedando ISO 8601 cru em interfaces de usuário.
+- **`techDetails`:** IDs internos (`PES-*`, `ID do modelo`, UUIDs) e hashes SHA-256 são exibidos de forma secundária (`.geapa-record-subid`) ou dentro de `<details class="geapa-tech-details">`.
+
+---
+
+## 7. Regras Obrigatórias para Frentes Futuras
 
 As frentes paralelas (**Mandatos**, **Comunicações V2**, **RH Frequência** e futuras extensões) **DEVEM**:
 
-1. Utilizar exclusivamente classes e helpers do Design System V2 (`tokens.css`, `design-system.mjs`, `design-system.css`, `portal-design.css`) — **sem** criar tokens paralelos, **sem** hexes literais fora de `tokens.css` e **sem** arquivos CSS paralelos para botões/cards/modais.
-2. Utilizar `PortalDesign.icon(...)` para qualquer nova iconografia.
+1. Utilizar exclusivamente classes, Page Patterns (`patternList`, `patternDetail`, `patternForm`, `patternDashboard`, `patternLibrary`, `patternSettings`, `patternEditorial`) e helpers do Design System V2 (`tokens.css`, `design-system.mjs`, `design-system.css`, `portal-design.css`) — **sem** criar tokens paralelos, **sem** hexes literais fora de `tokens.css` e **sem** arquivos CSS paralelos para botões/cards/modais.
+2. Utilizar `PortalDesign.icon(...)` para qualquer nova iconografia e `statusToneFor` + `formatDatePtBr` / `formatDateTimePtBr` para estados e datas.
 3. Respeitar os guardrails verificáveis executando `npm run verify` e `node scripts/check-reproducible.cjs` antes de qualquer PR.
 4. Consultar a galeria viva executando `node tests/visual/serve.cjs` e abrindo `http://127.0.0.1:4178/design-system-gallery.html`.
