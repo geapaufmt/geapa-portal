@@ -197,7 +197,7 @@ body {
 }
 
 .view-situacao {
-  max-width: 1080px;
+  max-width: var(--geapa-container-max);
   margin: 0;
 }
 
@@ -229,7 +229,7 @@ body {
 }
 
 .view-placeholder {
-  max-width: 1080px;
+  max-width: var(--geapa-container-max);
   margin: 0;
 }
 

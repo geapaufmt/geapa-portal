@@ -40,8 +40,11 @@ export function pageOf<T>(items: readonly T[], page: number, size = 20) {
 export const activeFilters = (filters: Record<string, unknown>): number =>
   Object.entries(filters).filter(([key, value]) => key !== 'ordem' && key !== 'texto' && String(value ?? '').trim()).length;
 
-export function header(title: string, description: string, actionsHtml = '', headingId = '', eyebrow = 'Gestão do GEAPA'): string {
-  return `<header class="geapa-page-header"><div><p class="geapa-eyebrow">${esc(eyebrow)}</p><h2${headingId ? ` id="${esc(headingId)}"` : ''}>${esc(title)}</h2><p>${esc(description)}</p></div>${actionsHtml ? `<details class="geapa-page-options" data-geapa-options><summary>Opções ${icon('chevronDown', 16)}</summary><div class="geapa-page-options-panel">${actionsHtml}</div></details>` : ''}</header>`;
+export function header(title: string, description: string, actionsHtml = '', headingId = '', eyebrow = 'Gestão do GEAPA', primaryActionsHtml = ''): string {
+  const controls = primaryActionsHtml || actionsHtml
+    ? `<div class="geapa-page-actions">${primaryActionsHtml}${actionsHtml ? `<details class="geapa-page-options" data-geapa-options><summary>Opções ${icon('chevronDown', 16)}</summary><div class="geapa-page-options-panel">${actionsHtml}</div></details>` : ''}</div>`
+    : '';
+  return `<header class="geapa-page-header"><div><p class="geapa-eyebrow">${esc(eyebrow)}</p><h2${headingId ? ` id="${esc(headingId)}"` : ''}>${esc(title)}</h2>${description ? `<p>${esc(description)}</p>` : ''}</div>${controls}</header>`;
 }
 
 export function sortField(value: string, dates = true): string {
@@ -189,6 +192,97 @@ export function timelineList(entries: readonly { title: string; meta?: string | 
 
 export function dataTable(options: { caption: string; columns: readonly string[]; rowsHtml: string }): string {
   return `<div class="geapa-table-wrap"><table class="geapa-table"><caption class="sr-only">${esc(options.caption)}</caption><thead><tr>${options.columns.map((c) => `<th scope="col">${esc(c)}</th>`).join('')}</tr></thead><tbody>${options.rowsHtml}</tbody></table></div>`;
+}
+
+/** Divulgação progressiva para metadados técnicos, hashes e identificadores internos. */
+export function techDetails(summaryLabel: string, items: readonly (readonly [string, unknown])[]): string {
+  const body = detailFacts(items);
+  if (!body) return '';
+  return `<details class="geapa-tech-details"><summary>${esc(summaryLabel)}</summary>${body}</details>`;
+}
+
+/* =========================================================================
+   Page Patterns compartilhados (7 modelos oficiais de composição)
+   ========================================================================= */
+
+export function patternList(options: {
+  headerHtml: string;
+  noticeHtml?: string | undefined;
+  toolbarHtml?: string | undefined;
+  statusHtml?: string | undefined;
+  bodyHtml: string;
+  paginationHtml?: string | undefined;
+  className?: string | undefined;
+}): string {
+  const cls = options.className ? `geapa-pattern geapa-pattern-list ${esc(options.className)}` : 'geapa-pattern geapa-pattern-list';
+  return `<div class="${cls}">${options.headerHtml}${options.noticeHtml ?? ''}${options.toolbarHtml ? `<div class="geapa-list-toolbar-box">${options.toolbarHtml}</div>` : ''}${options.statusHtml ?? ''}${options.bodyHtml}${options.paginationHtml ?? ''}</div>`;
+}
+
+export function patternDetail(options: {
+  headerHtml: string;
+  leadHtml?: string | undefined;
+  sectionsHtml: string;
+  actionsHtml?: string | undefined;
+  technicalHtml?: string | undefined;
+  className?: string | undefined;
+}): string {
+  const cls = options.className ? `geapa-pattern geapa-pattern-detail ${esc(options.className)}` : 'geapa-pattern geapa-pattern-detail';
+  return `<div class="${cls}">${options.headerHtml}${options.leadHtml ?? ''}${options.sectionsHtml}${options.actionsHtml ? `<div class="geapa-pattern-detail-actions">${options.actionsHtml}</div>` : ''}${options.technicalHtml ?? ''}</div>`;
+}
+
+export function patternForm(options: {
+  headerHtml?: string | undefined;
+  noticeHtml?: string | undefined;
+  bodyHtml: string;
+  actionsHtml?: string | undefined;
+  className?: string | undefined;
+}): string {
+  const cls = options.className ? `geapa-pattern geapa-pattern-form ${esc(options.className)}` : 'geapa-pattern geapa-pattern-form';
+  return `<div class="${cls}">${options.headerHtml ?? ''}${options.noticeHtml ?? ''}<div class="geapa-pattern-form-surface">${options.bodyHtml}</div>${options.actionsHtml ?? ''}</div>`;
+}
+
+export function patternDashboard(options: {
+  headerHtml: string;
+  noticeHtml?: string | undefined;
+  kpiHtml?: string | undefined;
+  bodyHtml: string;
+  className?: string | undefined;
+}): string {
+  const cls = options.className ? `geapa-pattern geapa-pattern-dashboard ${esc(options.className)}` : 'geapa-pattern geapa-pattern-dashboard';
+  return `<div class="${cls}">${options.headerHtml}${options.noticeHtml ?? ''}${options.kpiHtml ? `<div class="geapa-kpi-strip">${options.kpiHtml}</div>` : ''}${options.bodyHtml}</div>`;
+}
+
+export function patternLibrary(options: {
+  headerHtml: string;
+  noticeHtml?: string | undefined;
+  mainHtml: string;
+  archiveHtml?: string | undefined;
+  className?: string | undefined;
+}): string {
+  const cls = options.className ? `geapa-pattern geapa-pattern-library ${esc(options.className)}` : 'geapa-pattern geapa-pattern-library';
+  return `<div class="${cls}">${options.headerHtml}${options.noticeHtml ?? ''}<div class="geapa-library-main">${options.mainHtml}</div>${options.archiveHtml ? `<div class="geapa-library-archive">${options.archiveHtml}</div>` : ''}</div>`;
+}
+
+export function patternSettings(options: {
+  headerHtml: string;
+  noticeHtml?: string | undefined;
+  tabsHtml?: string | undefined;
+  toolbarHtml?: string | undefined;
+  statusHtml?: string | undefined;
+  rowsHtml: string;
+  className?: string | undefined;
+}): string {
+  const cls = options.className ? `geapa-pattern geapa-pattern-settings ${esc(options.className)}` : 'geapa-pattern geapa-pattern-settings';
+  return `<div class="${cls}">${options.headerHtml}${options.tabsHtml ?? ''}${options.noticeHtml ?? ''}${options.toolbarHtml ? `<div class="geapa-list-toolbar-box">${options.toolbarHtml}</div>` : ''}${options.statusHtml ?? ''}<div class="geapa-settings-list">${options.rowsHtml}</div></div>`;
+}
+
+export function patternEditorial(options: {
+  heroHtml: string;
+  sectionsHtml: string;
+  className?: string | undefined;
+}): string {
+  const cls = options.className ? `geapa-pattern geapa-pattern-editorial ${esc(options.className)}` : 'geapa-pattern geapa-pattern-editorial';
+  return `<div class="${cls}">${options.heroHtml}${options.sectionsHtml}</div>`;
 }
 
 export { icon, statusBadge };

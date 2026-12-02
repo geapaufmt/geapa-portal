@@ -101,6 +101,110 @@ export function statusBadge(label: unknown, tone: StatusTone = 'neutral', showIc
   return `<span class="geapa-badge ${meta.cls}">${showIcon ? icon(meta.icon, 13) : ''}<span>${esc(text)}</span></span>`;
 }
 
+const COMPLETED_TOKENS = new Set([
+  'VIGENTE', 'ACTIVE', 'ATIVO', 'ATIVA', 'APPROVED', 'APROVADO', 'APROVADA',
+  'COMPLETED', 'CONCLUIDO', 'CONCLUIDA', 'PUBLISHED', 'PUBLICADA', 'PUBLICADO',
+  'REALIZADA', 'REALIZADO', 'OCCURRED', 'ENACTED', 'EFETIVADA', 'EFETIVADO',
+  'CADASTRO_COMPLETO', 'EM_EXERCICIO', 'MEMBRO_EFETIVO', 'INTEGRATED', 'INTEGRADO',
+  'PRESENTE', 'PRESENTE_PRESENCIAL', 'PRESENTE_REMOTO', 'REGULAR', 'APLICADA',
+  'DISPONIVEL', 'COMPLETO', 'PUBLICACAO_EM_VIGOR', 'PUBLICACAO_NO_PRAZO'
+]);
+
+const PENDING_TOKENS = new Set([
+  'PENDING', 'PENDENTE', 'CADASTRO_INCOMPLETO', 'INCOMPLETE', 'INCOMPLETO',
+  'IN_CONFERENCE', 'EM_CONFERENCIA', 'EM_CONFERENCIA_ADMINISTRATIVA',
+  'CONTESTED', 'CONTESTADO', 'CONTESTADA', 'AJUSTE_SOLICITADO',
+  'COMPLEMENTO_SOLICITADO', 'AGUARDANDO_COMPLEMENTO', 'ATUALIZACAO_VIGENTE_PENDENTE',
+  'CONSENT_PENDING', 'DEFENSE_PENDING', 'FORA_DO_PRAZO', 'SUSPENSO', 'SUSPENSAO',
+  'SUSPENSAO_VOLUNTARIA', 'SUSPENSAO_TEMPORARIA', 'MEMBRO_EM_ESPERA', 'VACANT', 'VAGO',
+  'CONFERIR_REGISTROS', 'PENDENCIA', 'CORRECTIONS_REQUESTED', 'CORRECOES_SOLICITADAS',
+  'EVIDENCE_PENDING', 'AGUARDANDO_EVIDENCIAS', 'AGUARDANDO_MANIFESTACAO_DO_INTERESSADO',
+  'AGUARDANDO_ACEITE', 'CONFERIR'
+]);
+
+const INFO_TOKENS = new Set([
+  'OPEN', 'ABERTO', 'ABERTA', 'EM_ANALISE', 'EM_DELIBERACAO', 'SCHEDULED', 'AGENDADA',
+  'AGENDADO', 'VIGENCIA_FUTURA', 'MEMBRO_INGRESSANTE', 'PREVISTO', 'PREVISTA',
+  'FUTURE', 'READY_TO_PUBLISH', 'READY_FOR_ENACTMENT', 'PLANNED', 'PLANEJADO',
+  'PLANEJADA', 'INVITED', 'ACCEPTED', 'RECEBIDO', 'IN_REVIEW', 'UNDER_REVIEW',
+  'RASCUNHO_EM_EDICAO', 'CONDITIONAL', 'HABILITADA_SOB_CONDICOES'
+]);
+
+const UNAVAILABLE_TOKENS = new Set([
+  'REJECTED', 'INDEFERIDA', 'INDEFERIDO', 'CANCELLED', 'CANCELADA', 'CANCELADO',
+  'REVOKED', 'REVOGADA', 'REVOGADO', 'EXPIRED', 'EXPIRADO', 'EXPIRADA', 'FALTA',
+  'AUSENTE', 'DESLIGADO', 'DESLIGADA', 'DESLIGAMENTO', 'DECLINED', 'RECUSADO',
+  'RECUSADA', 'ERROR', 'BLOCKED', 'INSUFFICIENT_MANIFESTATIONS', 'SUSPENDED_COMPOSITION',
+  'REPROVADO', 'REPROVADA'
+]);
+
+/** Resolve o tom semântico considerando o domínio e o significado institucional (nunca cegamente). */
+export function statusToneFor(value: unknown, domain = 'common'): StatusTone {
+  const norm = String(value ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toUpperCase()
+    .replace(/[^A-Z0-9]+/g, '_')
+    .replace(/^_|_$/g, '');
+  if (!norm) return 'neutral';
+  if (domain === 'profile' && norm.includes('INCOMPLETO')) return 'pending';
+  if (domain === 'profile' && norm.includes('COMPLETO')) return 'completed';
+  if (domain === 'board' && norm === 'SEM_OCUPANTE_INFORMADO') return 'neutral';
+  if (domain === 'board' && norm === 'VAGO') return 'pending';
+  if (domain === 'norm' && norm.includes('ATUALIZACAO_JA_VIGENTE')) return 'pending';
+  if (COMPLETED_TOKENS.has(norm)) return 'completed';
+  if (PENDING_TOKENS.has(norm)) return 'pending';
+  if (UNAVAILABLE_TOKENS.has(norm)) return 'unavailable';
+  if (INFO_TOKENS.has(norm)) return 'info';
+  if (norm.includes('PENDENT') || norm.includes('AJUSTE') || norm.includes('ATRAS') || norm.includes('CONTEST')) return 'pending';
+  if (norm.includes('ERRO') || norm.includes('CANCEL') || norm.includes('INDEFER') || norm.includes('REVOG') || norm.includes('REPROV')) return 'unavailable';
+  if (norm.includes('APROV') || norm.includes('VIGENT') || norm.includes('ATIV') || norm.includes('CONCLU') || norm.includes('PUBLICAD')) return 'completed';
+  return 'neutral';
+}
+
+/** Formata data civil (YYYY-MM-DD) ou timestamp/ISO como DD/MM/AAAA em fuso Cuiabá. */
+export function formatDatePtBr(value: unknown, emptyLabel = 'Não informada'): string {
+  if (value === null || value === undefined || value === '' || value === 0 || value === '0') return emptyLabel;
+  const raw = String(value).trim();
+  if (/^\d{2}\/\d{2}\/\d{4}/.test(raw)) return raw.slice(0, 10);
+  const civil = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+  if (civil) return `${civil[3]}/${civil[2]}/${civil[1]}`;
+  const parsed = typeof value === 'number' ? value : (/^\d+$/.test(raw) ? Number(raw) : Date.parse(raw));
+  if (!Number.isFinite(parsed) || parsed <= 0) return emptyLabel;
+  try {
+    return new Intl.DateTimeFormat('pt-BR', {
+      timeZone: 'America/Cuiaba',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric'
+    }).format(new Date(parsed));
+  } catch {
+    return emptyLabel;
+  }
+}
+
+/** Formata data e hora em pt-BR (Cuiabá) sem exibir timestamps ISO brutos. */
+export function formatDateTimePtBr(value: unknown, emptyLabel = 'Não informada'): string {
+  if (value === null || value === undefined || value === '' || value === 0 || value === '0') return emptyLabel;
+  const raw = String(value).trim();
+  if (/^(\d{4})-(\d{2})-(\d{2})$/.test(raw)) return formatDatePtBr(raw, emptyLabel);
+  const parsed = typeof value === 'number' ? value : (/^\d+$/.test(raw) ? Number(raw) : Date.parse(raw));
+  if (!Number.isFinite(parsed) || parsed <= 0) return emptyLabel;
+  try {
+    return new Date(parsed).toLocaleString('pt-BR', {
+      timeZone: 'America/Cuiaba',
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit'
+    }) + ' (Cuiabá)';
+  } catch {
+    return emptyLabel;
+  }
+}
+
 /** Formata data civil YYYY-MM-DD em DD/MM/AAAA sem deriva de fuso. */
 export function formatCivilDatePt(iso: string | null | undefined): string {
   if (!iso) return 'Não informada';

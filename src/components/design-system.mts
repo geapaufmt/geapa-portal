@@ -1,6 +1,6 @@
 /** Fachada compartilhada do Design System V2. Preserva contratos e window.PortalDesign. */
 export { icon, iconButton, type IconName } from './ds-icons.mjs';
-export { stateLabel, statusBadge, formatCivilDatePt, formatInstitutionalTimestamp, type StatusTone } from './ds-status.mjs';
+export { stateLabel, statusBadge, statusToneFor, formatCivilDatePt, formatInstitutionalTimestamp, formatDatePtBr, formatDateTimePtBr, type StatusTone } from './ds-status.mjs';
 export {
   academicSemesterLabel,
   esc,
@@ -30,7 +30,15 @@ export {
   skeleton,
   receiptBox,
   timelineList,
-  dataTable
+  dataTable,
+  techDetails,
+  patternList,
+  patternDetail,
+  patternForm,
+  patternDashboard,
+  patternLibrary,
+  patternSettings,
+  patternEditorial
 } from './ds-primitives.mjs';
 export {
   confirmAdministrative,
@@ -46,7 +54,7 @@ export {
 } from './ds-dialogs.mjs';
 
 import { icon, iconButton } from './ds-icons.mjs';
-import { stateLabel, statusBadge, formatCivilDatePt, formatInstitutionalTimestamp } from './ds-status.mjs';
+import { stateLabel, statusBadge, statusToneFor, formatCivilDatePt, formatInstitutionalTimestamp, formatDatePtBr, formatDateTimePtBr } from './ds-status.mjs';
 import {
   academicSemesterLabel,
   esc,
@@ -74,7 +82,15 @@ import {
   skeleton,
   receiptBox,
   timelineList,
-  dataTable
+  dataTable,
+  techDetails,
+  patternList,
+  patternDetail,
+  patternForm,
+  patternDashboard,
+  patternLibrary,
+  patternSettings,
+  patternEditorial
 } from './ds-primitives.mjs';
 import {
   confirmAdministrative,
@@ -121,14 +137,25 @@ declare global {
       iconButton: typeof iconButton;
       stateLabel: typeof stateLabel;
       statusBadge: typeof statusBadge;
+      statusToneFor: typeof statusToneFor;
       formatCivilDatePt: typeof formatCivilDatePt;
       formatInstitutionalTimestamp: typeof formatInstitutionalTimestamp;
+      formatDatePtBr: typeof formatDatePtBr;
+      formatDateTimePtBr: typeof formatDateTimePtBr;
       callout: typeof callout;
       emptyState: typeof emptyState;
       skeleton: typeof skeleton;
       receiptBox: typeof receiptBox;
       timelineList: typeof timelineList;
       dataTable: typeof dataTable;
+      techDetails: typeof techDetails;
+      patternList: typeof patternList;
+      patternDetail: typeof patternDetail;
+      patternForm: typeof patternForm;
+      patternDashboard: typeof patternDashboard;
+      patternLibrary: typeof patternLibrary;
+      patternSettings: typeof patternSettings;
+      patternEditorial: typeof patternEditorial;
     };
   }
 }
@@ -165,13 +192,24 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     iconButton,
     stateLabel,
     statusBadge,
+    statusToneFor,
     formatCivilDatePt,
     formatInstitutionalTimestamp,
+    formatDatePtBr,
+    formatDateTimePtBr,
     callout,
     emptyState,
     skeleton,
     receiptBox,
     timelineList,
-    dataTable
+    dataTable,
+    techDetails,
+    patternList,
+    patternDetail,
+    patternForm,
+    patternDashboard,
+    patternLibrary,
+    patternSettings,
+    patternEditorial
   });
 }
