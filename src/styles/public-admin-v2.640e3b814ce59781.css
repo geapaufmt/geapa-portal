@@ -1,4 +1,5 @@
 /* GEAPA Editor de Conteúdo Público (100% tokenized). */
+@layer modules {
 #portal-app.view-public-admin #tela-public-admin { display: block; }
 #tela-public-admin { padding: clamp(16px, 3vw, 36px); max-width: var(--geapa-container-max); margin: auto; width: 100%; box-sizing: border-box; }
 #public-admin-content { color: var(--geapa-text-primary); overflow-wrap: anywhere; }
@@ -28,3 +29,4 @@
 .editor-preview[hidden] { display: none; }
 .editor-dirty { font-size: var(--geapa-text-sm); color: var(--geapa-brand-earth-text); font-weight: 600; }
 @media(max-width:640px) { .editor-grid { grid-template-columns: minmax(0, 1fr); } .editor-section { padding: 14px; } .editor-toolbar button { flex: 1 1 45%; } .editor-tabs button { flex: 1; } }
+}

@@ -412,6 +412,10 @@
     if (typeof ui.montarLoadingLocal === 'function') {
       return ui.montarLoadingLocal(mensagem);
     }
+    if (global.PortalDesign && typeof global.PortalDesign.skeleton === 'function') {
+      return '<div class="geapa-readonly-loading">' + global.PortalDesign.skeleton(3) +
+        '<p class="geapa-detail-note">' + ui.escaparHtml(mensagem) + '</p></div>';
+    }
 
     return '<p class="empty-state readonly-skeleton">' + ui.escaparHtml(mensagem) + '</p>';
   }

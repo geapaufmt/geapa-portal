@@ -1,4 +1,5 @@
 /* Gestão V2 de solicitações voluntárias de vínculo e cadastro de membros (100% tokenized). */
+@layer modules {
 .vinculo-solicitacoes-host {
   margin-top: 1rem;
 }
@@ -364,4 +365,5 @@
   .member-registration-wide {
     grid-column: auto;
   }
+}
 }

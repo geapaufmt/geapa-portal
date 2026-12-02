@@ -66,7 +66,9 @@ test('All CSS modules outside tokens.css contain zero hex literals and zero unde
   const cssFiles = fs.readdirSync(path.join(ROOT, 'src/styles')).filter((f) => f.endsWith('.css'));
 
   for (const file of cssFiles) {
-    const clean = stripCssComments(read(`src/styles/${file}`));
+    const raw = read(`src/styles/${file}`);
+    assert(/@layer\s+(?:tokens|base|components|layout|modules)\b/.test(raw), `${file} must declare a @layer for deterministic precedence`);
+    const clean = stripCssComments(raw);
     if (file !== 'tokens.css') {
       const hexes = clean.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
       assert.deepEqual(hexes, [], `${file} must not contain raw hex color literals`);

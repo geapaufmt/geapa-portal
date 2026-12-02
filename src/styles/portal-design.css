@@ -1,5 +1,6 @@
 /* GEAPA Portal Design V2 — Área Pública, Área Pessoal e Fluxos Interativos (100% tokenized). */
 /* Opt-in interaction: only cards with an existing primary action. */
+@layer modules {
 [data-geapa-card] {
   transition: transform 200ms var(--geapa-motion-ease), box-shadow 200ms var(--geapa-motion-ease), border-color 200ms var(--geapa-motion-ease);
   cursor: pointer;
@@ -843,4 +844,5 @@
 .geapa-team-person {
   height: auto;
   color: var(--geapa-text-primary);
+}
 }

@@ -656,14 +656,16 @@ import {accessIsPending} from './bootstrap-state.mjs';
       return;
     }
 
+    var dsCallout = global.PortalDesign && typeof global.PortalDesign.callout === 'function'
+      ? global.PortalDesign.callout({ tone: 'unauthorized', title: rota.label || 'Rota indisponível', message: mensagem, role: 'note' })
+      : '';
+
     container.innerHTML = [
       '<p class="eyebrow">Acesso restrito</p>',
-      '<h2>',
-      escaparHtml(rota.label || 'Rota indisponível'),
-      '</h2>',
-      '<p class="intro">',
-      escaparHtml(mensagem),
-      '</p>',
+      dsCallout ? dsCallout : (
+        '<h2>' + escaparHtml(rota.label || 'Rota indisponível') + '</h2>' +
+        '<p class="intro">' + escaparHtml(mensagem) + '</p>'
+      ),
       rota.id === 'admin-frequencia-rh' && resolveRouteAccess(getSessaoAtual(), resolverRota('consulta-providencia')).ok
         ? '<p><a href="#/frequencia/providencia">Consultar providência individual</a></p>' : '',
       '<button class="secondary-button" type="button" data-route-target="',

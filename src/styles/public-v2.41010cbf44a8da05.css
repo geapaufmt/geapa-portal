@@ -1,4 +1,5 @@
 /* GEAPA Área Pública Editorial (Direção A + Composição Editorial Direção B sobre tokens.css) */
+@layer modules {
 .public-v2 {
   color: var(--geapa-text-primary);
   max-width: 1120px;
@@ -279,4 +280,5 @@
   .public-v2-card {
     transition: none;
   }
+}
 }

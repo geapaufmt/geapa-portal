@@ -1,5 +1,6 @@
 /* GEAPA Design System V2 — Tokens centralizados em tokens.css. */
 
+@layer components {
 body {
   font-family: var(--geapa-font-sans);
   color: var(--geapa-text-primary);
@@ -2158,3 +2159,4 @@ body:has([data-axis-public]) #session-retry { display: none; }
 
 @media(max-width:700px){.modal-backdrop.geapa-priority-notice-modal{align-items:center;padding:14px}.geapa-priority-notice-modal .geapa-priority-notice-panel{padding:0 18px 18px;max-height:calc(100dvh - 28px)}}
 @media(max-width:520px){.geapa-priority-notice-actions{flex-direction:column-reverse}.geapa-priority-notice-actions button,.geapa-priority-notice-document .geapa-priority-notice-link,.geapa-priority-notice-document button{width:100%}}
+}

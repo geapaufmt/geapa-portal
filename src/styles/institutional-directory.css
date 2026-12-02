@@ -1,4 +1,5 @@
 /* GEAPA Gestão Institucional, Normas e Atas (100% tokenized). */
+@layer modules {
 .institutional-tabs { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0; }
 .institutional-tabs a { padding: 0.6rem 0.85rem; color: var(--geapa-brand-earth-text); border-radius: var(--geapa-radius-sm); text-decoration: none; transition: background var(--geapa-motion-fast); }
 .institutional-tabs a[aria-current=page] { background: var(--geapa-p-green-50); color: var(--geapa-brand-primary); font-weight: 700; }
@@ -80,3 +81,4 @@
 .norm-version-card { display: grid; gap: 10px; }
 .geapa-document-history { margin-top: 10px; font-size: var(--geapa-text-sm); }
 .geapa-document-history ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+}

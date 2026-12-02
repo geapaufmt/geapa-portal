@@ -1,3 +1,4 @@
+@layer modules {
 .record-actions,
 .record-window {
   box-sizing: border-box;
@@ -264,4 +265,5 @@
   .record-window {
     scroll-behavior: auto;
   }
+}
 }
