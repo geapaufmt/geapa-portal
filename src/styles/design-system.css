@@ -2847,6 +2847,10 @@ body:has([data-axis-public]) #session-retry { display: none; }
   gap: 8px;
 }
 
+#portal-app :is(h1, h2)[tabindex="-1"]:focus:not(:focus-visible) {
+  outline: none;
+}
+
 @media(max-width:700px){.modal-backdrop.geapa-priority-notice-modal{align-items:center;padding:14px}.geapa-priority-notice-modal .geapa-priority-notice-panel{padding:0 18px 18px;max-height:calc(100dvh - 28px)}}
 @media(max-width:520px){.geapa-priority-notice-actions{flex-direction:column-reverse}.geapa-priority-notice-actions button,.geapa-priority-notice-document .geapa-priority-notice-link,.geapa-priority-notice-document button{width:100%}}
 }
