@@ -21,3 +21,16 @@
 - Priorizar simplicidade, reutilização, eliminação de redundâncias e manutenção de uma única fonte de autoridade.
 - Carregar contexto complementar progressivamente, conforme a necessidade da tarefa.
 - Preservar os controles de segurança, integridade, autorização, testes e rastreabilidade existentes.
+
+## Design System V2 (uso obrigatório)
+
+Novas funcionalidades, rotas e ajustes de interface no Portal GEAPA **DEVEM** reutilizar a linguagem visual consolidada em [docs/DESIGN-SYSTEM.md](docs/DESIGN-SYSTEM.md):
+
+- **Design Tokens (`src/styles/tokens.css`):** único local permitido para cores, tipografia (`Inter` local), espaçamentos, raios e elevações. Proibido declarar cores hexadecimais literais ou tokens paralelos fora de `tokens.css`.
+- **Biblioteca de Componentes (`src/components/design-system.mts` / `ds-*.mts`):** reutilizar cabeçalhos, botões, cartões, badges, diálogos, tabelas, callouts, skeletons e recibos via `PortalDesign` / módulos `ds-*`.
+- **7 *Page Patterns*:** adotar `patternList`, `patternDetail`, `patternForm`, `patternDashboard`, `patternLibrary`, `patternSettings` ou `patternEditorial` sobre o canvas aberto `#F5F7F6`.
+- **Contêiner Global Centralizado:** utilizar o contêiner compartilhado `.portal-body` + `.portal-shell` (`--geapa-container-max: 1200px`) centralizado na área útil com `--geapa-page-gutter` responsivo (`32px` desktop, `24px` tablet, `16px` mobile) e conteúdo interno alinhado à esquerda, sem wrappers ou regras de margem divergentes por rota.
+- **Iconografia SVG Canônica:** utilizar exclusivamente `icon(...)` (`ds-icons.mts` — SVG Lucide local). Proibido usar emojis funcionais na interface.
+- **Formatação de Datas:** utilizar `formatDatePtBr` e `formatDateTimePtBr` (ou equivalentes em `pt-BR` / Cuiabá `-04:00`), vedada a exibição de timestamps ISO crus ao usuário.
+- **Indicadores Semânticos:** mapear estados exclusivamente por `statusToneFor` e `statusBadge` com divulgação progressiva de detalhes técnicos via `techDetails`.
+- **Acessibilidade, Responsividade e CI:** atender contraste WCAG 2.2 AA, alvos táteis mínimos de `44px`, navegação por teclado (`Escape` e retorno de foco em modais/menus) e preservar verdes os guardrails automatizados em `tests/design-system-v2.test.cjs`. Qualquer exceção técnica deve ser justificada e documentada explicitamente em `docs/design-v2/`.
