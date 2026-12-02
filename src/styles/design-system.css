@@ -1,5 +1,4 @@
-/* GEAPA identity. Scoped rollout: administration and the existing action dialogs. */
-:root{--geapa-green:#167D0A;--geapa-brown:#5C371A;--geapa-ink:#030302;--geapa-paper:#fff;--geapa-surface:#f7f8f5;--geapa-border:#d9ded4;--geapa-muted:#525b50;--geapa-green-soft:#edf6eb;--geapa-brown-soft:#f6efe8;--geapa-radius:12px}
+/* GEAPA Design System V2 — Tokens centralizados em tokens.css. */
 /* Replace only the legacy outer panel of these views, not other modules. */
 #tela-placeholder:has(>.geapa-admin),#tela-admin-membros:has(.geapa-admin){background:transparent;border:0;box-shadow:none;padding:0;max-width:1180px;width:100%;margin-inline:auto}
 #tela-placeholder:has(>.geapa-admin)::before,#tela-admin-membros:has(.geapa-admin)::before{display:none}

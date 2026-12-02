@@ -1,29 +1,4 @@
-:root {
-  --green-950: #0d2f20;
-  --green-800: #18583a;
-  --green-700: #1f6b45;
-  --green-600: #2d8a5a;
-  --green-100: #e7f4ec;
-  --green-050: #f5fbf7;
-  --ink: #183126;
-  --muted: #5f746a;
-  --border: #c8ded1;
-  --warning-bg: #fff7df;
-  --warning-border: #ead38a;
-  --white: #ffffff;
-  --geapa-brown: #8a6a3f;
-  --shadow: 0 18px 45px rgba(18, 61, 42, 0.12);
-  --shadow-soft: 0 8px 22px rgba(18, 61, 42, 0.09);
-  --shadow-strong: 0 16px 40px rgba(13, 47, 32, 0.26);
-  --portal-header-height: 72px;
-  --portal-header-divider-height: 5px;
-  --portal-sidebar-width: 320px;
-  --portal-panel-radius: 8px;
-  --portal-panel-padding: clamp(18px, 2.6vw, 28px);
-  --portal-panel-border: rgba(31, 107, 69, 0.22);
-  --portal-panel-stripe: linear-gradient(90deg, var(--green-800), var(--geapa-brown) 66%, #e1bc6a);
-  --portal-row-hover: rgba(231, 244, 236, 0.64);
-}
+/* Tokens definidos exclusivamente em src/styles/tokens.css */
 
 /* Gestão V2 de solicitações voluntárias de vínculo. */
 .vinculo-solicitacoes-host { margin-top: 1rem; }
