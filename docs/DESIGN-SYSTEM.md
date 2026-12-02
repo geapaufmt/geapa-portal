@@ -117,3 +117,4 @@ As frentes paralelas (**Mandatos**, **Comunicações V2**, **RH Frequência** e 
 2. Utilizar `PortalDesign.icon(...)` para qualquer nova iconografia e `statusToneFor` + `formatDatePtBr` / `formatDateTimePtBr` para estados e datas.
 3. Respeitar os guardrails verificáveis executando `npm run verify` e `node scripts/check-reproducible.cjs` antes de qualquer PR.
 4. Consultar a galeria viva executando `node tests/visual/serve.cjs` e abrindo `http://127.0.0.1:4178/design-system-gallery.html`.
+5. Consultar a arquitetura de cache, versionamento por hash, atualização automática da PWA e comportamento acessível da sidebar em [PWA-CACHE-UPDATE.md](PWA-CACHE-UPDATE.md).
