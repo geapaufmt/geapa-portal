@@ -34,3 +34,14 @@ Novas funcionalidades, rotas e ajustes de interface no Portal GEAPA **DEVEM** re
 - **Formatação de Datas:** utilizar `formatDatePtBr` e `formatDateTimePtBr` (ou equivalentes em `pt-BR` / Cuiabá `-04:00`), vedada a exibição de timestamps ISO crus ao usuário.
 - **Indicadores Semânticos:** mapear estados exclusivamente por `statusToneFor` e `statusBadge` com divulgação progressiva de detalhes técnicos via `techDetails`.
 - **Acessibilidade, Responsividade e CI:** atender contraste WCAG 2.2 AA, alvos táteis mínimos de `44px`, navegação por teclado (`Escape` e retorno de foco em modais/menus) e preservar verdes os guardrails automatizados em `tests/design-system-v2.test.cjs`. Qualquer exceção técnica deve ser justificada e documentada explicitamente em `docs/design-v2/`.
+
+## Notas de atualização e histórico de versões
+
+Publicações que introduzam mudanças relevantes para os usuários do Portal GEAPA devem incluir ou atualizar o registro editorial correspondente em `public/changelog.json` (atualizando `currentEditorialId` apenas quando houver mudança editorial perceptível). Pequenos ajustes internos ou refatorações sem impacto ao usuário podem reutilizar a mesma entrada editorial vigente.
+
+As notas registradas devem:
+
+- Utilizar linguagem clara e acessível, evitando jargões técnicos desnecessários.
+- Descrever exclusivamente mudanças efetivamente implementadas e publicadas.
+- Evitar dados privados, credenciais, identificadores internos sensíveis e detalhes de segurança/regras que não devam ser expostos publicamente.
+- Organizar as melhorias por categoria (`design` para Design e experiência, `functional` para Melhorias funcionais e `technical` para Melhorias técnicas).

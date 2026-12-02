@@ -949,6 +949,15 @@
       "devSource": "config/variants/dev/public/assets/promotion-physical.mjs.template"
     },
     {
+      "url": "/changelog.json",
+      "environments": [
+        "prod",
+        "dev"
+      ],
+      "source": "public/changelog.json",
+      "devSource": "public/changelog.json"
+    },
+    {
       "url": "/firebase-config.json",
       "environments": [
         "prod",
@@ -1362,6 +1371,14 @@
         "dev"
       ],
       "generated": "build/typescript/pwa-updater.mjs"
+    },
+    {
+      "url": "/assets/act-ui/changelog-viewer.mjs",
+      "environments": [
+        "prod",
+        "dev"
+      ],
+      "generated": "build/typescript/changelog-viewer.mjs"
     },
     {
       "url": "/assets/vendor/jspdf.umd.min.js",

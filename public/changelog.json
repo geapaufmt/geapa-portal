@@ -1,0 +1,47 @@
+{
+  "schemaVersion": 1,
+  "currentEditorialId": "2026.12.02",
+  "updates": [
+    {
+      "id": "2026.12.02",
+      "releaseRef": "2026.12.02",
+      "publishedDate": "2026-12-02",
+      "title": "Modernização do Portal GEAPA",
+      "summary": "Nova identidade visual, organização aprimorada das páginas, atualização automática mais segura e melhorias nos fluxos de apresentações, normas e eixos temáticos.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Nova identidade visual, com cores, tipografia e iconografia padronizadas.",
+            "Menu lateral recolhível, com navegação por ícones.",
+            "Nova página inicial personalizada.",
+            "Reorganização das interfaces pessoais e administrativas.",
+            "Melhor apresentação de cartões, tabelas, formulários e indicadores.",
+            "Padronização do alinhamento e da composição das páginas.",
+            "Melhorias na utilização em computadores, tablets e celulares."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Aperfeiçoamento da regularização administrativa de apresentações.",
+            "Melhorias na identificação e atualização dos instrumentos normativos.",
+            "Correções na gestão dos eixos temáticos.",
+            "Correção da automação de publicação normativa.",
+            "Adequação do tratamento das fotografias das apresentações."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Infraestrutura visual compartilhada e reutilizável.",
+            "Atualização automática das versões do Portal.",
+            "Aprimoramento do gerenciamento de cache.",
+            "Proteção de formulários durante atualizações.",
+            "Melhorias de acessibilidade, estabilidade e desempenho."
+          ]
+        }
+      }
+    }
+  ]
+}

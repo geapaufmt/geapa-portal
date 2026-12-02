@@ -1,5 +1,6 @@
 // Presentation only: routes remain resolved by the existing navigation contract.
 import { esc, icon, statusBadge, statusToneFor } from './design-system.mjs';
+import { openChangelogDialog } from './changelog-viewer.mjs';
 import { setupNotificationsBell } from './notifications-bell.mjs';
 
 type Route = { id: string; label: string; grupoMenu: string; status: string };
@@ -330,6 +331,10 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
   });
 
   el('session-retry').addEventListener('click', () => el('atualizar-acesso').click());
+  document.getElementById('historico-atualizacoes')?.addEventListener('click', () => {
+    close();
+    void openChangelogDialog({ triggerEl: button });
+  });
   panel.addEventListener('click', (e) => {
     if ((e.target as HTMLElement).closest('button')) close();
   });
