@@ -1272,11 +1272,43 @@ body {
 /* =========================================================================
    Shell Global V2 — Barra superior leve + Sidebar verde profundo recolhível
    ========================================================================= */
+.portal-frame {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  overflow-x: clip;
+  --portal-header-height: var(--geapa-header-height);
+  --portal-sidebar-width: var(--geapa-sidebar-width);
+}
+
+.portal-main {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.portal-content {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.portal-body {
+  width: min(calc(100% - 32px), var(--geapa-container-max));
+  margin: 0 auto;
+  padding: 20px 0 32px;
+  min-width: 0;
+}
+
 .portal-header,
 .portal-header.header-collapsed {
   position: sticky;
   top: 0;
   transform: none;
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 14px;
+  flex-wrap: nowrap;
+  width: 100%;
   height: auto;
   min-height: var(--geapa-header-height);
   padding: 10px 24px;
@@ -1285,16 +1317,35 @@ body {
   border-bottom: 1px solid var(--geapa-border-subtle);
   box-shadow: var(--geapa-shadow-sm);
   z-index: var(--geapa-z-sticky);
+  box-sizing: border-box;
 }
 
 .portal-header .menu-toggle span {
+  display: block;
+  width: 20px;
+  height: 2px;
+  border-radius: var(--geapa-radius-full);
   background: var(--geapa-text-primary);
 }
 
 .portal-header .menu-toggle {
-  border-color: var(--geapa-border-subtle);
+  display: inline-flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  flex: 0 0 44px;
+  gap: 4px;
+  width: 44px;
+  min-width: 44px;
+  max-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: var(--geapa-radius-md);
+  border: 1px solid var(--geapa-border-subtle);
   background: var(--geapa-surface-card);
   color: var(--geapa-text-primary);
+  cursor: pointer;
 }
 
 .portal-header .menu-toggle:hover,
@@ -1304,7 +1355,16 @@ body {
   outline-offset: var(--geapa-focus-ring-offset);
 }
 
-.portal-brand { gap: 12px; color: var(--geapa-text-primary); }
+.portal-brand {
+  display: flex;
+  align-items: center;
+  flex: 1 1 auto;
+  min-width: 0;
+  gap: 12px;
+  color: var(--geapa-text-primary);
+}
+.portal-brand > div { min-width: 0; }
+.portal-brand strong, .portal-brand small { display: block; overflow-wrap: break-word; }
 .portal-logo { object-fit: contain; flex: none; border-radius: var(--geapa-radius-sm); }
 .portal-brand strong { font-size: 1.05rem; color: var(--geapa-text-primary); font-weight: 700; }
 .portal-brand small { font-size: 0.72rem; letter-spacing: 0.1em; color: var(--geapa-brand-earth-text); font-weight: 700; }
@@ -1413,11 +1473,16 @@ body {
   align-items: center;
   justify-content: center;
   position: relative;
+  flex: 0 0 44px;
   background: var(--geapa-surface-card);
   border: 1px solid var(--geapa-border-strong);
   border-radius: 50%;
   width: 44px;
+  min-width: 44px;
+  max-width: 44px;
   height: 44px;
+  min-height: 44px;
+  max-height: 44px;
   padding: 0;
   color: var(--geapa-text-primary);
   box-shadow: none;
@@ -1545,12 +1610,48 @@ body {
 
 /* Sidebar Verde Profundo (#183F32) com foco claro (#DCEBE0) */
 .portal-sidebar {
+  position: fixed;
+  inset: var(--portal-header-height) auto 0 0;
+  width: min(var(--portal-sidebar-width), 88vw);
+  z-index: var(--geapa-z-drawer);
+  display: flex;
+  flex-direction: column;
   overflow-y: auto;
   padding: 14px 12px;
   background: var(--geapa-surface-nav);
   color: var(--geapa-surface-nav-text);
   border-right: 1px solid var(--geapa-surface-nav-border);
-  box-shadow: none;
+  box-shadow: var(--geapa-shadow-md);
+  transform: translateX(-102%);
+  transition: transform var(--geapa-motion-fast), width var(--geapa-motion-fast);
+  box-sizing: border-box;
+}
+
+.portal-frame.sidebar-open .portal-sidebar {
+  transform: none;
+}
+
+.portal-sidebar .nav-actions {
+  margin-top: auto;
+  padding-top: 14px;
+  border-top: 1px solid var(--geapa-surface-nav-border);
+}
+
+.portal-sidebar #sair.danger-button {
+  width: 100%;
+  min-height: 44px;
+  border: 1px solid var(--geapa-status-error-border);
+  border-radius: var(--geapa-radius-md);
+  background: var(--geapa-action-danger-bg);
+  color: var(--geapa-action-danger-fg);
+  font: inherit;
+  font-weight: 600;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+
+.portal-sidebar #sair.danger-button:hover {
+  background: var(--geapa-action-danger-hover);
 }
 
 .sidebar-toolbar {
@@ -1582,8 +1683,9 @@ body {
 }
 
 .portal-nav { overflow: visible; flex: none; }
-.nav-group { border: 0; box-shadow: none; background: transparent; margin-bottom: 8px; }
-.nav-group-title {
+.portal-sidebar .nav-group,
+.portal-sidebar .nav-group[open] { border: 0; box-shadow: none; background: transparent; margin-bottom: 8px; padding: 0; }
+.portal-sidebar .nav-group-title {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -1597,11 +1699,17 @@ body {
   min-height: 40px;
   background: transparent;
 }
-.nav-group-title:hover { background: var(--geapa-surface-nav-hover); color: var(--geapa-surface-nav-text); }
-.nav-group-arrow { display: inline-flex; transition: transform var(--geapa-motion-fast); }
-.nav-group[open] .nav-group-arrow { transform: rotate(180deg); }
+.portal-sidebar .nav-group-title:hover { background: var(--geapa-surface-nav-hover); color: var(--geapa-surface-nav-text); }
+.portal-sidebar .nav-group-arrow { display: inline-flex; transition: transform var(--geapa-motion-fast); }
+.portal-sidebar .nav-group[open] .nav-group-arrow { transform: rotate(180deg); }
 
-.nav-button {
+.portal-sidebar .nav-button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  text-align: left;
+  text-decoration: none;
   border-radius: var(--geapa-radius-md);
   color: var(--geapa-surface-nav-text);
   background: transparent;
@@ -1612,9 +1720,9 @@ body {
   font-weight: 500;
   transition: background var(--geapa-motion-fast), transform var(--geapa-motion-fast);
 }
-.nav-button:hover { background: var(--geapa-surface-nav-hover); color: var(--geapa-surface-nav-text); transform: translateX(2px); }
-.nav-button.active,
-.nav-button[aria-current=page] { background: var(--geapa-surface-nav-active); color: var(--geapa-surface-nav-text); font-weight: 600; }
+.portal-sidebar .nav-button:hover { background: var(--geapa-surface-nav-hover); color: var(--geapa-surface-nav-text); transform: translateX(2px); }
+.portal-sidebar .nav-button.active,
+.portal-sidebar .nav-button[aria-current=page] { background: var(--geapa-surface-nav-active); color: var(--geapa-surface-nav-text); font-weight: 600; }
 
 /* Foco visível em superfície escura da sidebar (contraste >= 9.47:1) */
 .portal-sidebar :is(button, a, summary):focus-visible {
@@ -1917,13 +2025,13 @@ body:has([data-axis-public]) #session-retry { display: none; }
 .geapa-page-options-panel:has(.geapa-restricted, [data-board-menu-action]) { max-height: min(580px, 65dvh); overflow-y: auto; overscroll-behavior: contain; }
 .geapa-page-options-panel:has([data-board-menu-action]) > button { white-space: normal; overflow-wrap: anywhere; min-width: 0; max-width: 100%; text-align: left; }
 
-#geapa-module-navigation .geapa-module-tabs > a { min-height: 44px; display: inline-flex; align-items: center; }
+#geapa-module-navigation .geapa-module-tabs > a { min-height: 44px; display: inline-flex; align-items: center; overflow-wrap: break-word; word-break: normal; }
 #geapa-module-navigation .geapa-restricted { max-width: 100%; min-width: 0; }
-#geapa-module-navigation .geapa-restricted > button[disabled] { flex: 1; min-width: 0; width: auto; overflow-wrap: anywhere; }
+#geapa-module-navigation .geapa-restricted > button[disabled] { flex: 1; min-width: 0; width: auto; overflow-wrap: break-word; word-break: normal; }
 
 @media(max-width:700px) {
   #geapa-module-navigation .geapa-module-tabs { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  #geapa-module-navigation .geapa-module-tabs > a { font-size: 0.9rem; min-width: 0; overflow-wrap: anywhere; }
+  #geapa-module-navigation .geapa-module-tabs > a { font-size: 0.9rem; min-width: 0; overflow-wrap: break-word; word-break: normal; }
 }
 
 @media(max-width:650px) {

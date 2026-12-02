@@ -63,8 +63,9 @@
     /* =====================================================================
        Camada 2: Tokens Semânticos — Direção A (Institucional Contemporânea)
        ===================================================================== */
-    --geapa-brand-primary:    var(--geapa-p-green-700);
-    --geapa-brand-deep:       var(--geapa-p-green-900);
+    --geapa-brand-primary:       var(--geapa-p-green-700);
+    --geapa-brand-primary-hover: var(--geapa-p-green-900);
+    --geapa-brand-deep:          var(--geapa-p-green-900);
     --geapa-brand-soft:       var(--geapa-p-green-100);
     --geapa-brand-earth:      var(--geapa-p-earth-600);
     --geapa-brand-earth-text: var(--geapa-p-earth-700);
@@ -98,12 +99,15 @@
 
     --geapa-action-primary-bg:       var(--geapa-p-green-700);
     --geapa-action-primary-bg-hover: var(--geapa-p-green-900);
+    --geapa-action-primary-hover:    var(--geapa-p-green-900);
     --geapa-action-primary-fg:       var(--geapa-p-white);
     --geapa-action-secondary-bg:     var(--geapa-p-white);
+    --geapa-action-secondary-hover:  var(--geapa-p-neutral-100);
     --geapa-action-secondary-fg:     var(--geapa-p-neutral-900);
     --geapa-action-secondary-border: var(--geapa-p-neutral-300);
     --geapa-action-danger-bg:        var(--geapa-p-red-700);
     --geapa-action-danger-bg-hover:  var(--geapa-p-red-800);
+    --geapa-action-danger-hover:     var(--geapa-p-red-800);
     --geapa-action-danger-fg:        var(--geapa-p-white);
 
     /* Estados semânticos (sempre pareados com ícone SVG + texto) */
@@ -116,6 +120,9 @@
     --geapa-status-error-bg:       var(--geapa-p-red-100);
     --geapa-status-error-fg:       var(--geapa-p-red-800);
     --geapa-status-error-border:   var(--geapa-p-red-200);
+    --geapa-status-danger-bg:      var(--geapa-p-red-100);
+    --geapa-status-danger-fg:      var(--geapa-p-red-800);
+    --geapa-status-danger-border:  var(--geapa-p-red-200);
     --geapa-status-info-bg:        var(--geapa-p-blue-100);
     --geapa-status-info-fg:        var(--geapa-p-blue-800);
     --geapa-status-info-border:    var(--geapa-p-blue-200);
@@ -156,7 +163,9 @@
     --geapa-radius-md:   10px;
     --geapa-radius-lg:   14px;
     --geapa-radius-full: 9999px;
+    --geapa-radius-pill: var(--geapa-radius-full);
 
+    --geapa-shadow-xs: 0 1px 1px rgba(22, 30, 26, 0.04);
     --geapa-shadow-sm: 0 1px 2px rgba(22, 30, 26, 0.05);
     --geapa-shadow-md: 0 6px 18px rgba(22, 30, 26, 0.07);
     --geapa-shadow-lg: 0 18px 44px rgba(17, 42, 34, 0.16);
@@ -176,6 +185,7 @@
     --geapa-z-toast:          1100;
     --geapa-z-auth-loading:   2000;
 
+    --geapa-motion-ease: cubic-bezier(0.2, 0, 0, 1);
     --geapa-motion-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
     --geapa-motion-base: 220ms cubic-bezier(0.2, 0, 0, 1);
 

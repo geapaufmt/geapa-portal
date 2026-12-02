@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Galeria Design System V2 — GEAPA</title>
+    <link rel="stylesheet" href="/assets/act-ui/tokens.css" data-geapa-tokens>
+    <link rel="stylesheet" href="/style.9ae9da92320b5588.css">
+    <link rel="stylesheet" href="/assets/act-ui/member-flows.css">
+    <link rel="stylesheet" href="/assets/css/public-v2.41010cbf44a8da05.css">
+    <link rel="stylesheet" href="/assets/act-ui/design-system.css" data-geapa-design>
+    <link rel="stylesheet" href="/assets/act-ui/portal-design.css">
+    <link rel="stylesheet" href="/assets/act-ui/institutional-directory.css">
+    <link rel="stylesheet" href="/assets/act-ui/record-actions.css">
+  </head>
+  <body>
+    <div class="portal-frame" id="gallery-frame">
+      <header class="portal-header">
+        <button class="menu-toggle" id="menu-toggle" type="button" aria-label="Abrir menu" aria-controls="portal-sidebar" aria-expanded="false">
+          <span aria-hidden="true"></span><span aria-hidden="true"></span><span aria-hidden="true"></span>
+        </button>
+        <div class="portal-brand">
+          <img class="portal-logo" src="/assets/icons/icon-192.png" alt="GEAPA" width="44" height="44">
+          <div>
+            <strong>Portal GEAPA — Galeria Design System V2</strong>
+            <small>DIREÇÃO A · INSTITUCIONAL CONTEMPORÂNEA</small>
+          </div>
+        </div>
+        <div class="notifications-menu">
+          <button id="notifications-toggle" class="notifications-toggle" type="button" aria-label="Notificações institucionais">
+            <span class="notifications-icon" id="gallery-bell-slot" aria-hidden="true"></span>
+          </button>
+        </div>
+        <div class="personal-menu">
+          <button id="personal-toggle" class="personal-toggle" type="button" aria-expanded="false">
+            <span class="personal-avatar" aria-hidden="true">GP</span>
+            <span class="personal-greeting">Presidência · DEV</span>
+          </button>
+        </div>
+      </header>
+      <div class="portal-main">
+        <aside id="portal-sidebar" class="portal-sidebar" aria-label="Menu da galeria">
+          <div class="sidebar-toolbar">
+            <button id="sidebar-collapse-toggle" type="button" class="sidebar-collapse-btn" aria-expanded="true" aria-label="Recolher menu lateral">
+              <span id="gallery-collapse-label">Recolher menu</span>
+            </button>
+          </div>
+          <nav class="portal-nav" id="gallery-sidebar-nav"></nav>
+          <div class="nav-actions">
+            <button id="sair" type="button" class="danger-button">Sair da sessão</button>
+          </div>
+        </aside>
+        <div class="portal-content">
+          <main class="portal-body geapa-page" id="gallery-root" tabindex="-1"></main>
+        </div>
+      </div>
+    </div>
+    <script type="module" src="/design-system-gallery.mjs"></script>
+  </body>
+</html>

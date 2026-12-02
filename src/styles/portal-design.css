@@ -150,15 +150,49 @@
   background: var(--geapa-action-secondary-bg);
 }
 
+.geapa-page button.danger-button,
+.geapa-directory button.danger-button {
+  background: var(--geapa-action-danger-bg);
+  border-color: var(--geapa-action-danger-bg);
+  color: var(--geapa-action-danger-fg);
+}
+
+.geapa-page .geapa-page-options > summary {
+  color: var(--geapa-action-primary-fg);
+  background: var(--geapa-action-primary-bg);
+  border: 1px solid var(--geapa-action-primary-bg);
+  border-radius: var(--geapa-radius-md);
+  padding: 10px 14px;
+}
+
+.geapa-page .geapa-page-options-panel :is(button, a) {
+  background: transparent;
+  color: var(--geapa-text-primary);
+  border: 0;
+  width: 100%;
+  justify-content: flex-start;
+  text-align: left;
+  font-weight: 500;
+}
+
 @media(hover:hover) {
   .geapa-page button:hover:not(:disabled),
   .geapa-directory button:hover:not(:disabled) {
     box-shadow: var(--geapa-shadow-sm);
     background: var(--geapa-action-primary-hover);
   }
+  .geapa-page button.danger-button:hover:not(:disabled),
+  .geapa-directory button.danger-button:hover:not(:disabled) {
+    background: var(--geapa-action-danger-hover);
+    border-color: var(--geapa-action-danger-hover);
+  }
   .geapa-page :is(.secondary-button, .ghost-button):hover:not(:disabled),
   .geapa-directory .secondary-button:hover:not(:disabled) {
     background: var(--geapa-action-secondary-hover);
+  }
+  .geapa-page .geapa-page-options-panel :is(button, a):hover:not(:disabled) {
+    background: var(--geapa-surface-subtle);
+    box-shadow: none;
   }
 }
 

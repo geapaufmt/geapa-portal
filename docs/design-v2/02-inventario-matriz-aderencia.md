@@ -125,3 +125,18 @@ O Portal registra **57 rotas oficiais** em `src/session/navigation.mjs` (43 na m
 - **Suítes aninhadas explícitas:** **0** (os testes usam `test(...)` no nível raiz do arquivo).
 - **Casos individuais de teste:** **508** (`508 passed, 0 failed, 0 skipped`).
 - **Assets compilados:** `dist/dev` = 154 arquivos (`2.396.546` bytes; CSS = `170.377` bytes); `dist/prod` = 153 arquivos (`2.393.787` bytes; CSS = `170.377` bytes).
+
+---
+
+## 5. Estado Pós-Implementação (Convergência Final — Ondas 0 a 5)
+
+Após a execução integral das Ondas 0 a 5 na branch `feature/design-system-v2`:
+
+| Indicador de Aderência | Linha de Base (`dfec3ad`) | Estado Pós-Onda 5 | Método de Verificação |
+|---|---:|---:|---|
+| Arquivos CSS com cores hexadecimais literais fora de `tokens.css` | 8 arquivos CSS | **0 arquivos CSS (`0` hexes fora de `tokens.css`)** | `tests/design-system-v2.test.cjs` |
+| Variáveis `--geapa-*` indefinidas referenciadas em CSS | Múltiplas redefinições | **0 indefinidas (100% resolvidas em `tokens.css`)** | `tests/design-system-v2.test.cjs` |
+| Emojis funcionais (`🔔`, `🔒`, `ⓘ`, `✓`) em HTML/TS/JS ativos | Presentes em shell/módulos | **0 emojis funcionais** (substituídos por Lucide SVG local) | `tests/design-system-v2.test.cjs` |
+| Fonte tipográfica institucional | Mista (`system-ui` / `Arial`) | **Inter variável hospedada localmente (`100%` dos ambientes)** | `tests/design-system-v2.test.cjs` |
+| Tamanhos de `src/styles/portal.css` (remoção de legado morto e duplicado) | `76.362` bytes (`3.889` linhas, `99` hexes, `17` `!important`) | **`58.086` bytes (`3.106` linhas, `0` hexes, `1` `!important` em `[hidden]`)** | Inspeção direta pós-Onda 5 |
+| Unidades implementadas na matriz (`28/28`) convergidas para `tokens.css` e classes V2 | `7/28` consistentes (`25,0%`) | **`28/28` unidades ativas convergidas (`100,0%`) sobre `tokens.css` e API DS V2** *(mantidas as 15 rotas placeholder catalogadas no Core)* | Auditoria + `tests/design-system-v2.test.cjs` |
