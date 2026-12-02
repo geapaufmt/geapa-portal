@@ -239,8 +239,8 @@
       return buscarTela(definicao, container, cacheKey, true, timingHooks, managementTiming);
     }
 
-    renderizarBase(container, definicao, montarLoadingLocalReadonly('Carregando dados da view V2...'));
-    ui.mostrarLoading('Carregando view V2...');
+    renderizarBase(container, definicao, montarLoadingLocalReadonly('Carregando informações...'));
+    ui.mostrarLoading('Carregando painel...');
     return buscarTela(definicao, container, cacheKey, false, timingHooks, managementTiming);
   }
 
@@ -255,7 +255,7 @@
         importarTimingLeituraGestaoApresentacoesDev_(managementTiming, resposta);
         if (typeof hooks.onResponse === 'function') hooks.onResponse();
         if (!resposta.ok) {
-          throw new Error(resposta.message || 'Nao foi possivel carregar a view V2.');
+          throw new Error(resposta.message || 'Não foi possível carregar os dados.');
         }
 
         salvarCachePortal(cacheKey, resposta.data || {}, TTL_CACHE_PRIVADO_MS);
@@ -278,7 +278,7 @@
         renderizarBase(
           container,
           definicao,
-          '<p class="empty-state readonly-error">' + ui.escaparHtml(erro.message || 'Erro controlado ao carregar a view V2.') + '</p>'+(definicao.idRota==='admin-justificativas'?'<button type="button" data-portal-v2-action="justificativas-primeira">Atualizar lista</button>':definicao.idRota==='minhas-apresentacoes'?'<button type="button" data-portal-v2-action="apresentacoes-self-primeira">Atualizar lista</button>':'')
+          '<p class="empty-state readonly-error">' + ui.escaparHtml(erro.message || 'Erro controlado ao carregar os dados.') + '</p>'+(definicao.idRota==='admin-justificativas'?'<button type="button" data-portal-v2-action="justificativas-primeira">Atualizar lista</button>':definicao.idRota==='minhas-apresentacoes'?'<button type="button" data-portal-v2-action="apresentacoes-self-primeira">Atualizar lista</button>':'')
         );
         if (typeof hooks.onError === 'function') hooks.onError(erro);
         return false;
