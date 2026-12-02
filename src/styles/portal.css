@@ -175,35 +175,32 @@ body {
   display: flex;
   justify-content: space-between;
   gap: 12px;
-  width: min(1180px, calc(100% - 32px));
-  margin: 0 auto;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  box-sizing: border-box;
   border-top: 1px solid var(--border);
-  padding: 14px 0 18px;
+  padding: 14px var(--geapa-page-gutter) 18px;
   color: var(--muted);
   font-size: 0.86rem;
 }
 
 .portal-shell {
   width: 100%;
+  max-width: var(--geapa-container-max);
   min-width: 0;
-  margin: 0;
+  margin: 0 auto;
   padding: 0;
+  box-sizing: border-box;
+  text-align: left;
 }
 
 .view-inicio,
-.view-login {
-  max-width: 760px;
-  margin: 40px auto;
-}
-
-.view-situacao {
-  max-width: var(--geapa-container-max);
-  margin: 0;
-}
-
+.view-login,
+.view-situacao,
 .view-atividades {
-  max-width: 1180px;
-  margin: 0;
+  max-width: var(--geapa-container-max);
+  margin: 0 auto;
 }
 
 .environment-badge {
@@ -230,7 +227,7 @@ body {
 
 .view-placeholder {
   max-width: var(--geapa-container-max);
-  margin: 0;
+  margin: 0 auto;
 }
 
 .public-home-panel,
@@ -2835,11 +2832,6 @@ textarea[aria-invalid="true"] {
   :root {
     --portal-header-height: 76px;
     --portal-sidebar-width: 320px;
-  }
-
-  .portal-body {
-    width: min(100% - 24px, 1080px);
-    padding: 16px 0;
   }
 
   .portal-sidebar {

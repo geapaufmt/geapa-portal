@@ -2,8 +2,9 @@
 @layer modules {
 .public-v2 {
   color: var(--geapa-text-primary);
-  max-width: 1120px;
-  margin: 0 auto;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
 }
 
 .public-v2 h1 {

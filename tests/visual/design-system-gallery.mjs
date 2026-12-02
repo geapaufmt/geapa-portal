@@ -153,8 +153,9 @@ const sectionHtml = [
   </section>`,
 
   `<section id="sec-patterns" class="situation-card">
-    <p class="eyebrow">7 · Modelos Compartilhados de Composição (Etapa 3.1)</p>
-    <h2>Page Patterns, Mapeamento Semântico &amp; Datas pt-BR</h2>
+    <p class="eyebrow">7 · Modelos Compartilhados de Composição &amp; Alinhamento Global (Etapa 3.1)</p>
+    <h2>Page Patterns, Contêiner Centralizado &amp; Semântica pt-BR</h2>
+    <p class="intro">Todas as páginas públicas, pessoais e administrativas compartilham o contêiner <code>.portal-shell</code> (<code>max-width: 1200px</code>) centralizado na área útil ao lado da sidebar (expandida <code>268px</code>, trilho <code>68px</code> ou drawer), com margens laterais responsivas de <code>32px</code> (desktop), <code>24px</code> (tablet) e <code>16px</code> (mobile) e conteúdo interno alinhado à esquerda.</p>
     <div class="geapa-metrics">
       <div><dt>Data civil pt-BR</dt><dd>${DS.esc(DS.formatDatePtBr('2026-12-02'))}</dd></div>
       <div><dt>Instante Cuiabá</dt><dd>${DS.esc(DS.formatDateTimePtBr('2026-12-02T15:30:00Z'))}</dd></div>

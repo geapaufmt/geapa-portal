@@ -62,14 +62,20 @@
   font-size: var(--geapa-text-base);
   line-height: 1.55;
   width: 100%;
-  max-width: var(--geapa-container-max);
-  margin: 16px auto;
+  max-width: 100%;
+  margin: 0;
   padding: 0;
   background: transparent;
   border: 0;
   box-shadow: none;
   border-radius: 0;
   min-width: 0;
+  text-align: left;
+}
+
+.portal-shell.geapa-page {
+  max-width: var(--geapa-container-max);
+  margin-inline: auto;
 }
 
 .geapa-page::before {
@@ -391,7 +397,7 @@
 
 /* Informative home/directory cards intentionally have no interactive affordance. */
 #tela-inicio.geapa-page {
-  padding: 24px 0;
+  padding: 0;
 }
 
 .geapa-page .public-home-grid {
@@ -448,9 +454,11 @@
   line-height: 1.55;
   color: var(--geapa-text-primary);
   background: var(--geapa-surface-canvas);
-  max-width: 1120px;
-  margin: 32px auto;
-  padding: 0 20px;
+  width: 100%;
+  max-width: calc(var(--geapa-container-max) + 2 * var(--geapa-page-gutter));
+  margin: 24px auto;
+  padding: 0 var(--geapa-page-gutter);
+  box-sizing: border-box;
 }
 
 .geapa-directory-hero {
@@ -628,7 +636,6 @@
 }
 
 @media(max-width:700px) {
-  .geapa-page { margin: 12px auto; }
   .geapa-page .situation-topbar { flex-wrap: wrap; }
   .geapa-page :is(.public-home-grid, .activities-list, .profile-form-grid, .member-registration-grid) { grid-template-columns: 1fr; }
   .geapa-page :is(.situation-card, .vinculo-solicitacoes) { padding: 18px; }
@@ -637,7 +644,7 @@
   .geapa-page .activity-card-main { flex-wrap: wrap; }
   .geapa-page button, .geapa-directory button { min-height: 44px; }
   .geapa-directory #people { grid-template-columns: 1fr; }
-  .geapa-directory { margin: 20px auto; }
+  .geapa-directory { margin: 16px auto; }
   .geapa-page .profile-header-actions { width: 100%; }
 }
 

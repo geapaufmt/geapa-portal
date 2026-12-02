@@ -1,7 +1,7 @@
 /* GEAPA Editor de Conteúdo Público (100% tokenized). */
 @layer modules {
 #portal-app.view-public-admin #tela-public-admin { display: block; }
-#tela-public-admin { padding: clamp(16px, 3vw, 36px); max-width: var(--geapa-container-max); margin: auto; width: 100%; box-sizing: border-box; }
+#tela-public-admin { padding: 0; max-width: 100%; margin: 0; width: 100%; box-sizing: border-box; }
 #public-admin-content { color: var(--geapa-text-primary); overflow-wrap: anywhere; }
 #public-admin-content h1 { font-family: var(--geapa-font-display); font-size: clamp(1.6rem, 4vw, 2.25rem); margin: 0.2em 0; color: var(--geapa-brand-deep); }
 #public-admin-content p { line-height: 1.6; color: var(--geapa-text-secondary); }

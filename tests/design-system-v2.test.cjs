@@ -240,3 +240,27 @@ test('Etapa 3.1: sidebar rail 68px, flyout acessível, canvas aberto e abas sem 
     }
   }
 });
+
+test('Etapa 3.1: centralização global compartilhada, margens responsivas 32/24/16px e origem uniforme dos Page Patterns', () => {
+  const tokensCss = read('src/styles/tokens.css');
+  assert(/--geapa-container-max:\s*1200px/.test(tokensCss));
+  assert(/--geapa-container-form:\s*820px/.test(tokensCss));
+  assert(/--geapa-page-gutter:\s*32px/.test(tokensCss));
+
+  const dsCss = read('src/styles/design-system.css');
+  assert(dsCss.includes('--geapa-page-gutter: 16px'));
+  assert(dsCss.includes('--geapa-page-gutter: 24px'));
+  assert(dsCss.includes('--geapa-page-gutter: 32px'));
+  assert(/\.portal-shell\s*\{[^}]*max-width:\s*var\(--geapa-container-max\)[^}]*margin-inline:\s*auto/s.test(dsCss));
+  assert(/\.geapa-pattern-settings\s*\{[^}]*margin-inline:\s*0/s.test(dsCss));
+
+  const portalCss = read('src/styles/portal.css');
+  assert(!/\.view-inicio,\s*\.view-login\s*\{\s*max-width:\s*760px;/m.test(portalCss));
+  assert(!/\.view-placeholder\s*\{\s*max-width:\s*var\(--geapa-container-max\);\s*margin:\s*0;/m.test(portalCss));
+
+  const publicCss = read('src/styles/public-v2.41010cbf44a8da05.css');
+  assert(!/\.public-v2\s*\{[^}]*max-width:\s*1120px/s.test(publicCss));
+
+  const doc = read('docs/DESIGN-SYSTEM.md');
+  assert(doc.includes('32px') && doc.includes('24px') && doc.includes('16px'));
+});

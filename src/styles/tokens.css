@@ -175,6 +175,9 @@
     --geapa-sidebar-collapsed:  68px;
     --geapa-control-min-height: 44px;
     --geapa-container-max:      1200px;
+    --geapa-container-form:     820px;
+    --geapa-container-reading:  760px;
+    --geapa-page-gutter:        32px;
 
     --geapa-z-dropdown:       40;
     --geapa-z-sticky:         50;
