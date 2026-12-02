@@ -1,7 +1,41 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.02",
+  "currentEditorialId": "2026.12.02.1",
   "updates": [
+    {
+      "id": "2026.12.02.1",
+      "releaseRef": "2026.12.02.1",
+      "publishedDate": "2026-12-02",
+      "title": "Aprimoramento da gestão e regularização de apresentações",
+      "summary": "Melhorias no acompanhamento das apresentações do ciclo vigente, com diagnósticos mais claros de pendências e impedimentos, acesso direto à regularização e preservação integral dos registros históricos.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Tradução de estados técnicos de continuidade e pendências para descrições claras em português.",
+            "Distinção visual entre pendência obrigatória, informação complementar, item opcional e histórico não reconstruído.",
+            "Navegação direta dos avisos de impedimento para a confirmação de realização da atividade."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Liberação da regularização administrativa extraordinária para apresentações realizadas do ciclo vigente.",
+            "Acesso compartilhado e consistente ao registro extraordinário na Gestão de Apresentações e nos detalhes da atividade.",
+            "Permissão de preenchimento de título real quando houver marcador genérico e preservação automática de temas aprovados.",
+            "Correção da leitura e do envio administrativo de slides e fotografias opcionais."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Unificação da avaliação de elegibilidade e impedimentos diretamente no núcleo institucional.",
+            "Deduplicação de pendências entre pré-agendas promovidas e apresentações já realizadas.",
+            "Preservação estrita dos registros históricos encerrados, cancelamentos, frequência e cotas."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.02",
       "releaseRef": "2026.12.02",

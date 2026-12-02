@@ -16,7 +16,7 @@
     details: {},
     filters: {},
     order: "date-desc", page: 1, filtersOpen: false,
-    detailRequest: 0, sessionGeneration: 0
+    detailRequest: 0, sessionGeneration: 0, pendingFocus: null
   };
 
   function clearAdminAtividadesState(){state.sessionGeneration++;state.loading=false;state.activities=[];state.details={};state.filterOptions={};if(state.active){var el=getContainer();if(el)el.textContent='';}state.active=false;}
@@ -43,6 +43,19 @@
     document.addEventListener('portal:apresentacoes-atualizadas', function onPresentationsUpdated() {
       state.details = {};
       if (state.active) loadActivities(true);
+    });
+    document.addEventListener('portal:open-activity-realize', function onOpenActivityRealize(event) {
+      var idAtividade = event.detail && event.detail.idAtividade;
+      if (typeof idAtividade !== 'string' || !idAtividade.trim()) return;
+      idAtividade = idAtividade.trim();
+      if (state.active) {
+        openDetail(idAtividade, true, 'realize');
+        return;
+      }
+      state.pendingFocus = { idAtividade: idAtividade, focusAction: 'realize' };
+      if (typeof navigation.irPara === 'function') {
+        navigation.irPara('admin-atividades');
+      }
     });
     if (typeof navigation.getRotaAtual === 'function' && navigation.getRotaAtual() === 'admin-atividades') {
       state.active = true;
@@ -89,6 +102,11 @@
     var sorted=ds.ordered(filtered,state.order,{title:v=>v.tituloPublico||'',date:v=>/^\d{4}-\d{2}-\d{2}/.test(v.dataAtividade||'')?v.dataAtividade:'',id:v=>v.idAtividade});
     var page=ds.pageOf(sorted,state.page);state.page=page.page;
     renderShell(renderFilters()+ds.summary(page.total,page.total===1?'atividade encontrada':'atividades encontradas',page.page,page.pages)+renderTable(page.items)+ds.pagination(page.page,page.pages,'data-admin-activities-page'));
+    if (state.pendingFocus && state.pendingFocus.idAtividade) {
+      var pending = state.pendingFocus;
+      state.pendingFocus = null;
+      openDetail(pending.idAtividade, true, pending.focusAction || 'realize');
+    }
   }
 
   function renderFilters() {
@@ -134,12 +152,35 @@
     }).join('')+'</div>';
   }
 
+  function translatePendingChip(item) {
+    var kind = pendingKind(item);
+    var status = item && typeof item === 'object' && typeof item.status === 'string' ? item.status : '';
+    var statusUpper = status.toUpperCase();
+    if (kind === 'CONTINUIDADE') {
+      var contLabels = {
+        BLOCKED: 'Continuidade pré-realização bloqueada',
+        CONNECTED: 'Continuidade operacional vinculada',
+        PLANNING_REFERENCE_REQUIRED: 'Aguardando conclusão do planejamento'
+      };
+      return (item && item.statusRotulo) || contLabels[statusUpper] || ('Continuidade: ' + formatLabel(status));
+    }
+    var statusLabels = {
+      OPCIONAL: 'Opcional neste ciclo',
+      NAO_SE_APLICA: 'Sem obrigatoriedade',
+      NAO_RECONSTRUIDO: 'Não reconstruído no histórico',
+      REGISTRO_DOCUMENTAL: 'Registrado documentalmente',
+      REFERENCIA_HISTORICA: 'Referência histórica'
+    };
+    var labelStatus = statusLabels[statusUpper] || formatLabel(status);
+    return formatLabel(kind || 'PENDENCIA') + (labelStatus ? ': ' + labelStatus : '');
+  }
+
   function renderPending(pending) {
     var items = Array.isArray(pending) ? pending : [];
     return items.length ? items.map(function(item) {
-      var kind = pendingKind(item);
-      var status = item && typeof item === 'object' && typeof item.status === 'string' ? item.status : '';
-      return '<span class="geapa-badge geapa-badge--pending">' + escape(formatLabel(kind || 'PENDENCIA')) + (status ? ': ' + escape(formatLabel(status)) : '') + '</span>';
+      var statusUpper = String((item && item.status) || '').toUpperCase();
+      var badgeCls = ['OPCIONAL', 'NAO_SE_APLICA', 'CONNECTED'].indexOf(statusUpper) >= 0 ? 'geapa-badge geapa-badge--neutral' : 'geapa-badge geapa-badge--pending';
+      return '<span class="' + badgeCls + '">' + escape(translatePendingChip(item)) + '</span>';
     }).join('') : '<span class="geapa-badge geapa-badge--neutral">Sem pendências</span>';
   }
 
@@ -171,6 +212,29 @@
       if(command){state.details[id]={...(state.details[id]||{}),canonicalActivityRevision:data.revision};executeStateAction(command,id,optionsButton);return;}
       openDetail(id,true,action);
     }});return;}
+    var regularizeFocusButton = event.target.closest('[data-admin-presentation-regularize]');
+    if (regularizeFocusButton) {
+      event.preventDefault();
+      document.dispatchEvent(new CustomEvent('portal:open-presentation-regularize', {
+        detail: {
+          idAtividade: regularizeFocusButton.getAttribute('data-id-atividade') || '',
+          idApresentacao: regularizeFocusButton.getAttribute('data-id-apresentacao') || '',
+          anchor: regularizeFocusButton
+        }
+      }));
+      return;
+    }
+    var realizeFocusButton = event.target.closest('[data-admin-focus-realize]');
+    if (realizeFocusButton) {
+      event.preventDefault();
+      var formRealize = document.querySelector('[data-admin-realization-form]');
+      if (formRealize) {
+        formRealize.scrollIntoView({ block: 'start' });
+        var firstInput = formRealize.querySelector('select,input,textarea,button');
+        if (firstInput) firstInput.focus();
+      }
+      return;
+    }
     var openButton = event.target.closest('[data-admin-open]');
     var actionButton = event.target.closest('[data-admin-state-action]');
     var clearButton = event.target.closest('[data-admin-clear-filters]');
@@ -336,6 +400,18 @@
     }).join('') + '</dl><p class="section-note">Esses campos sao protegidos e exigem fluxo proprio para alteracao.</p></section>';
   }
 
+  function describeSectionState(kind, status, hasLink) {
+    var s = String(status || 'PENDENTE').toUpperCase();
+    if (s === 'OPCIONAL') return 'Opcional neste ciclo (sem obrigatoriedade)';
+    if (s === 'NAO_SE_APLICA') return 'Sem obrigatoriedade configurada';
+    if (s === 'NAO_RECONSTRUIDO') return 'Informação não reconstruída no histórico';
+    if (['APROVADO', 'DISPENSADO', 'RECEBIDO', 'REENVIADO', 'REGISTRO_DOCUMENTAL', 'REFERENCIA_HISTORICA'].indexOf(s) >= 0) {
+      return 'Regularizada / registrada (' + formatLabel(s) + ')';
+    }
+    if (hasLink) return 'Referência histórica disponível';
+    return 'Pendência documental (' + formatLabel(s) + ')';
+  }
+
   function renderRelations(detail) {
     var activity = detail.atividade || {};
     var presentations = Array.isArray(detail.apresentacoes) ? detail.apresentacoes : [];
@@ -348,16 +424,45 @@
       '<section class="admin-related-data"><h3>Vinculos e pendencias</h3>',
       '<p><strong>Apresentacoes:</strong> ' + presentations.length + ' &nbsp; <strong>Envolvidos:</strong> ' + involved.length + '</p>',
       presentations.map(function(presentation) {
+        var diag = presentation.diagnosticoRegularizacao || null;
+        var slideLink = presentation.linkMaterialPublico || presentation.linkMaterial || '';
+        var temaTexto = presentation.tituloPlaceholder ? '' : (presentation.tituloApresentacao || presentation.tema || '');
+        var impHtml = (diag && Array.isArray(diag.impedimentos) && diag.impedimentos.length && !presentation.acoesGestao?.podeRegistrarRegularizacaoTema)
+          ? '<div class="admin-diagnostic-block geapa-callout geapa-callout--info" data-admin-diagnostic><div class="geapa-callout-body">' +
+              (diag.pendencias && diag.pendencias.length ? '<p><strong>Pendências obrigatórias:</strong> ' + escape(diag.pendencias.join('; ')) + '</p>' : '') +
+              (diag.complementares && diag.complementares.length ? '<p><strong>Informações complementares ausentes:</strong> ' + escape(diag.complementares.join('; ')) + '</p>' : '') +
+              (diag.naoReconstruidos && diag.naoReconstruidos.length ? '<p><strong>Não reconstruído no histórico:</strong> ' + escape(diag.naoReconstruidos.join('; ')) + '</p>' : '') +
+              (diag.opcionais && diag.opcionais.length ? '<p><strong>Itens opcionais neste ciclo:</strong> ' + escape(diag.opcionais.join('; ')) + '</p>' : '') +
+              (diag.regularizados && diag.regularizados.length ? '<p><strong>Já regularizado:</strong> ' + escape(diag.regularizados.join('; ')) + '</p>' : '') +
+              diag.impedimentos.map(function(imp) {
+                return '<div class="admin-impediment-item"><p><strong>Impedimento operacional:</strong> ' + escape(imp.titulo) + ' — ' + escape(imp.motivo) + '</p>' +
+                  '<p><strong>Como resolver:</strong> ' + escape(imp.procedimento) + '</p>' +
+                  '<p><strong>Competência necessária:</strong> ' + escape(imp.competencia) + '</p>' +
+                  (imp.acaoDireta === 'realize' && detail.podeRegistrarRealizacao ? '<button type="button" class="secondary-button compact-button" data-admin-focus-realize="1">Ir para Registrar realização</button>' : '') +
+                  '</div>';
+              }).join('') +
+            '</div></div>'
+          : '';
+        var regularizeBtn = presentation.acoesGestao && presentation.acoesGestao.podeRegistrarRegularizacaoTema === true
+          ? '<div><button type="button" class="secondary-button compact-button" data-admin-presentation-regularize="1" data-id-atividade="' + escape(activity.idAtividade || '') + '" data-id-apresentacao="' + escape(presentation.idApresentacao || '') + '">Registro administrativo extraordinário</button></div>'
+          : '';
         return '<article class="admin-related-file"><strong>' + escape(presentation.idApresentacao || 'Apresentacao') + '</strong>' +
           (presentation.nomeApresentador ? '<p><strong>Apresentador:</strong> ' + escape(presentation.nomeApresentador) + '</p>' : '') +
-          (presentation.tituloApresentacao || presentation.tema ? '<p><strong>Tema:</strong> ' + escape(presentation.tituloApresentacao || presentation.tema) + '</p>' : '') +
-          '<div><span>Slide: ' + escape(formatLabel(presentation.statusMaterial || 'PENDENTE')) + '</span>' +
-          (presentation.canonicalMaterialFile ? '<a class="secondary-button compact-button" href="#" data-portal-v2-action="abrir-material-canonico" data-id-apresentacao="' + escape(presentation.idApresentacao) + '" target="_blank" rel="noopener noreferrer">Abrir slide</a>' : presentation.linkMaterial ? '<a class="secondary-button compact-button" href="' + escape(presentation.linkMaterial) + '" target="_blank" rel="noopener noreferrer">Abrir slide</a>' : '') + '</div>' +
-          '<div><span>Foto da reuniao: ' + escape(formatLabel(presentation.statusFotoReuniao || 'PENDENTE')) + '</span>' +
+          '<p><strong>Tema/título:</strong> ' + escape(temaTexto || (presentation.tituloPlaceholder ? 'Não informado (marcador genérico "Apresentação de Membro")' : 'Não informado')) + ' — ' + escape(describeSectionState('tema', presentation.statusTituloEixo, !!temaTexto)) + '</p>' +
+          '<div><span>Slide: ' + escape(describeSectionState('material', presentation.statusMaterial, !!slideLink)) + '</span>' +
+          (presentation.canonicalMaterialFile ? '<a class="secondary-button compact-button" href="#" data-portal-v2-action="abrir-material-canonico" data-id-apresentacao="' + escape(presentation.idApresentacao) + '" target="_blank" rel="noopener noreferrer">Abrir slide</a>' : slideLink ? '<a class="secondary-button compact-button" href="' + escape(slideLink) + '" target="_blank" rel="noopener noreferrer">Abrir slide</a>' : '') + '</div>' +
+          '<div><span>Foto da reuniao: ' + escape(describeSectionState('foto', presentation.statusFotoReuniao, !!presentation.linkFotoReuniao)) + '</span>' +
           (presentation.canonicalPhotoFile ? '<a class="secondary-button compact-button" href="#" data-portal-v2-action="abrir-foto-canonica" data-id-apresentacao="' + escape(presentation.idApresentacao) + '" target="_blank" rel="noopener noreferrer">Abrir foto</a>' : presentation.linkFotoReuniao ? '<a class="secondary-button compact-button" href="' + escape(presentation.linkFotoReuniao) + '" target="_blank" rel="noopener noreferrer">Abrir foto</a>' : '') + '</div>' +
+          regularizeBtn +
+          impHtml +
           '</article>';
       }).join(''),
-      pending.length ? '<div>' + pending.map(function(item) { return '<span class="admin-pending-chip">' + escape(formatLabel(item.tipo)) + ': ' + escape(formatLabel(item.status)) + '</span>'; }).join('') + '</div>' : '<p class="section-note">Sem pendencias vinculadas.</p>',
+      pending.length ? '<div>' + pending.map(function(item) {
+        var extra = Array.isArray(item.motivosDescritos) && item.motivosDescritos.length
+          ? ' (' + item.motivosDescritos.map(function(m) { return m.label || m.code; }).join('; ') + ')'
+          : '';
+        return '<span class="geapa-badge geapa-badge--pending">' + escape(translatePendingChip(item) + extra) + '</span>';
+      }).join('') + '</div>' : '<p class="geapa-badge geapa-badge--neutral">Sem pendências vinculadas</p>',
       '</section>'
     ].join('');
   }
