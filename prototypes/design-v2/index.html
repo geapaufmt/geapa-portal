@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="pt-BR" data-direction="A">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>GEAPA — Protótipo Design System V2 (Etapa 1)</title>
+  <link rel="icon" href="/assets/icons/icon-192.png" type="image/png">
+  <link rel="stylesheet" href="/styles/tokens.css">
+  <link rel="stylesheet" href="/styles/components.css">
+  <link rel="stylesheet" href="/styles/prototype.css">
+</head>
+<body>
+  <div class="proto-eval-bar" role="region" aria-label="Controles de avaliação do protótipo">
+    <div class="proto-eval-brand">
+      <span class="proto-eval-pill">Protótipo Local • Dados Sintéticos</span>
+      <strong class="proto-eval-title">Design System V2 — Etapa 1</strong>
+    </div>
+
+    <div class="proto-eval-controls">
+      <div class="proto-control-group" role="group" aria-label="Direção estética">
+        <span class="proto-control-label">Direção:</span>
+        <button type="button" class="proto-seg-btn" data-set-direction="A" aria-pressed="true">A · Institucional</button>
+        <button type="button" class="proto-seg-btn" data-set-direction="B" aria-pressed="false">B · Acadêmica</button>
+        <button type="button" class="proto-seg-btn" data-set-direction="C" aria-pressed="false">C · Agrícola Tech</button>
+      </div>
+
+      <div class="proto-control-group" role="group" aria-label="Modo de visualização">
+        <span class="proto-control-label">Modo:</span>
+        <button type="button" class="proto-seg-btn" data-set-mode="prototype" aria-pressed="true">Protótipo</button>
+        <button type="button" class="proto-seg-btn" data-set-mode="compare" aria-pressed="false">Antes e Depois</button>
+        <button type="button" class="proto-seg-btn" data-set-mode="gallery" aria-pressed="false">Galeria (26)</button>
+      </div>
+
+      <div class="proto-control-group" role="group" aria-label="Sessão simulada">
+        <span class="proto-control-label">Perfil:</span>
+        <button type="button" class="proto-seg-btn" data-set-session="public" aria-pressed="false">Visitante</button>
+        <button type="button" class="proto-seg-btn" data-set-session="member" aria-pressed="true">Membro / Diretoria</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="proto-root" class="v2-app-shell"></div>
+
+  <div id="v2-modal-host" class="v2-modal-backdrop" hidden></div>
+  <div id="v2-drawer-host" class="v2-drawer-backdrop" hidden></div>
+  <div id="v2-confirm-host" class="v2-confirm-backdrop" hidden></div>
+  <div id="v2-toast-region" class="v2-toast-region" aria-live="polite" aria-relevant="additions text"></div>
+
+  <script type="module" src="/scripts/main.mjs"></script>
+</body>
+</html>
