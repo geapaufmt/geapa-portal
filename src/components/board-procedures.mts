@@ -1,6 +1,6 @@
 import {filesDetail,mountFileDownloads,type DocumentFile} from './institutional-document-files.mjs';
 import {emptyGovernanceQuery} from './institutional-governance-search.mjs';
-import {esc,badge,actionDisclosure,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
+import {esc,statusBadge,actionDisclosure,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
 export type ProcedureContext={type:string;personId?:string;functionId?:string;boardId:string};
 let pendingContext:ProcedureContext|undefined;
 export function queueProcedureContext(value:ProcedureContext):void{pendingContext={...value};}
@@ -21,15 +21,16 @@ export function procedureRecoveryFeedback(message:string):string{
 }
 export function procedureCards(v:ProcedureCatalog):string{
  const rows=v.records.filter(r=>r.kind==='BOARD_PROCEDURE'&&r.procedure);
+ const procTone=(st:string)=>st==='APPROVED'||st==='ENACTED'?'completed':st==='REJECTED'||st==='CANCELLED'?'unavailable':['DEFENSE_PENDING','CONSENT_PENDING','READY_FOR_ENACTMENT'].includes(st)?'pending':st==='OPEN'?'info':'neutral';
  const cards=rows.map(r=>{
   const p=r.procedure!,actions=(r.actions||[]).filter(a=>Object.hasOwn(actionLabels,a));
   const primary=actions.find(a=>['BP_CONSENT','BP_DEFEND','BP_ACK','BP_VOTE','BP_CLOSE','BP_ENACT','BP_OPEN','BP_CLEARANCE'].includes(a));
   const button=(a:string)=>`<button type="button" data-procedure-action="${esc(a)}" aria-haspopup="dialog">${esc(actionLabels[a])}</button>`;
   const details=`<button type="button" data-procedure-detail="${esc(r.id)}" aria-haspopup="dialog">Histórico e detalhes</button>`;
   const next=primary?actionLabels[primary]:r.presentation?.nextActor?'Aguardar '+r.presentation.nextActor:'Consultar situação e condições';
-  return `<article class="geapa-record geapa-board-card" data-procedure-card="${esc(r.id)}"><header class="geapa-record-head"><h3>${esc(r.title)}</h3>${badge(stateLabels[p.state]||p.state)}</header>${detailFacts([['Interessado',r.presentation?.personName||p.target.personId],['Gestão',r.presentation?.boardName||p.boardId],['Prazo',p.deadline?stamp(p.deadline):'Sem prazo informado'],['Próxima providência',next]])}<footer class="geapa-record-foot">${primary?button(primary):details}${actionDisclosure((primary?details:'')+actions.filter(a=>a!==primary).map(button).join(''))}</footer></article>`;
+  return `<article class="geapa-record geapa-board-card" data-procedure-card="${esc(r.id)}"><header class="geapa-record-head"><h3>${esc(r.title)}</h3>${statusBadge(stateLabels[p.state]||p.state,procTone(p.state))}</header>${detailFacts([['Interessado',r.presentation?.personName||p.target.personId],['Gestão',r.presentation?.boardName||p.boardId],['Prazo',p.deadline?stamp(p.deadline):'Sem prazo informado'],['Próxima providência',next]])}<footer class="geapa-record-foot">${primary?button(primary):details}${actionDisclosure((primary?details:'')+actions.filter(a=>a!==primary).map(button).join(''))}</footer></article>`;
  });
- return `<section data-board-procedures><h2>Procedimentos</h2>${v.procedureTypes?.length?'<button type="button" data-procedure-new>Novo procedimento</button>':''}${actionDisclosure('<button type="button" data-procedure-recover>Consultar último envio</button>')}<div class="geapa-record-grid">${cards.join('')}</div><p role="status" data-procedure-result></p></section>`;
+ return `<section data-board-procedures><h2>Procedimentos</h2><div class="minute-toolbar">${v.procedureTypes?.length?'<button type="button" class="primary-button" data-procedure-new>Novo procedimento</button>':''}${actionDisclosure('<button type="button" data-procedure-recover>Consultar último envio</button>')}</div><div class="geapa-record-grid">${cards.join('')}</div><p role="status" data-procedure-result></p></section>`;
 }
 export function procedureDetail(r:ProcedureRecord,catalog?:ProcedureCatalog):string{
  const p=r.procedure;if(!p)return '';

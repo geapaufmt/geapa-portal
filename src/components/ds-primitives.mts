@@ -195,8 +195,8 @@ export function dataTable(options: { caption: string; columns: readonly string[]
 }
 
 /** Divulgação progressiva para metadados técnicos, hashes e identificadores internos. */
-export function techDetails(summaryLabel: string, items: readonly (readonly [string, unknown])[]): string {
-  const body = detailFacts(items);
+export function techDetails(summaryLabel: string, items: readonly (readonly [string, unknown])[], extraHtml = ''): string {
+  const body = detailFacts(items) + extraHtml;
   if (!body) return '';
   return `<details class="geapa-tech-details"><summary>${esc(summaryLabel)}</summary>${body}</details>`;
 }

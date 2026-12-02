@@ -1062,56 +1062,48 @@
         var podeRevisarTitulo = statusPermiteRevisaoTitulo(statusTitulo);
         var podeRejeitarTitulo = statusPermiteRejeicaoTitulo(statusTitulo);
         var podeRevisarMaterial = statusPermiteRevisaoMaterial(statusMaterial);
-        var acoesTitulo = [
-
-          acoesGestao.podeRevogarRegularizacaoTema === true ? '<span class="status-pill">Regularização autorizada</span>'+botaoAcao('revogar-tema',id,'Revogar autorização','secondary') : '',
+        var acoesLista = [
+          acoesGestao.podeRevogarRegularizacaoTema === true ? botaoAcao('revogar-tema',id,'Revogar autorização','secondary') : '',
           acoesGestao.podeRegistrarRegularizacaoTema === true ? botaoAcao('registrar-tema',id,'Registro administrativo extraordinário','secondary') : '',
-          item.registroPosteriorTema ? '<p>Registro documental posterior: '+ui.escaparHtml(item.registroPosteriorTema.title||item.registroPosteriorTema.summary||'')+' — sem aprovação temática.</p>' : '',
-          acoesGestao.podeAprovarTituloEixo === true && podeRevisarTitulo
-            ? botaoAcao('revisar-titulo-aprovar', id, 'Aprovar titulo/eixos', 'primary')
-            : '',
-          acaoGestaoAtiva(acoesGestao, ['podeEditarAprovarTituloEixo', 'podeEditarEAprovarTituloEixo']) && podeRevisarTitulo
-            ? botaoAcao('revisar-titulo-editar-aprovar', id, 'Editar e aprovar', 'secondary')
-            : '',
-          acoesGestao.podeSolicitarAjusteTituloEixo === true && podeRevisarTitulo
-            ? botaoAcao('revisar-titulo-ajuste', id, 'Solicitar ajuste', 'warning')
-            : '',
-          acaoGestaoAtiva(acoesGestao, ['podeReprovarTituloEixo', 'podeRejeitarPropostaTema']) && podeRejeitarTitulo
-            ? botaoAcao('revisar-titulo-reprovar', id, 'Rejeitar proposta de tema', 'warning')
-            : ''
-        ].join('');
-        var acoesMaterial = [
-          acoesGestao.podeAprovarMaterial === true && podeRevisarMaterial
-            ? botaoAcao('revisar-material-aprovar', id, 'Aprovar slide', 'primary')
-            : '',
-          acoesGestao.podeSolicitarAjusteMaterial === true && podeRevisarMaterial
-            ? botaoAcao('revisar-material-ajuste', id, 'Solicitar ajuste do slide', 'warning')
-            : '',
-          acoesGestao.podeDispensarMaterial === true
-            ? botaoAcao('revisar-material-dispensar', id, 'Dispensar slide', 'warning')
-            : ''
-        ].join('');
-        var acoesFoto = [
-          acoesGestao.podeEnviarFotoReuniao === true
-            ? botaoAcao('foto-reuniao', id, statusFoto === 'AJUSTE_SOLICITADO' ? 'Reenviar foto' : 'Enviar foto da reuniao', 'primary')
-            : '',
-          acoesGestao.podeAprovarFotoReuniao === true && statusPermiteRevisaoFoto(statusFoto)
-            ? botaoAcao('revisar-foto-aprovar', id, 'Aprovar foto', 'primary')
-            : '',
-          acoesGestao.podeSolicitarAjusteFotoReuniao === true && statusPermiteRevisaoFoto(statusFoto)
-            ? botaoAcao('revisar-foto-ajuste', id, 'Solicitar ajuste da foto', 'warning')
-            : '',
-          acoesGestao.podeDispensarFotoReuniao === true
-            ? botaoAcao('revisar-foto-dispensar', id, 'Dispensar foto', 'warning')
-            : ''
-        ].join('');
-        var acoes = (item.canonicalMaterialityAvailable?botaoAcao('classificar-tema',id,'Classificar alteração do tema','secondary'):'') + (item.canonicalFinalizationAvailable?botaoAcao('finalizacao',id,'Título final e divulgação','secondary'):'') + (item.canonicalCalendarAvailable?botaoAcao('agenda',id,'Agenda da apresentação','secondary'):'') + (item.canonicalCompatibilityAvailable?botaoAcao('compatibilidade',id,'Compatibilidade temática','secondary'):'') + (item.canonicalDynamicAvailable?botaoAcao('dinamica',id,'Dinâmica e histórico','secondary'):'') + acoesTitulo + acoesMaterial + acoesFoto + (item.canonicalRealizationAvailable?botaoAcao('realizacao',id,'Realização e histórico','secondary'):'');
+          acoesGestao.podeAprovarTituloEixo === true && podeRevisarTitulo ? botaoAcao('revisar-titulo-aprovar', id, 'Aprovar titulo/eixos', 'primary') : '',
+          acaoGestaoAtiva(acoesGestao, ['podeEditarAprovarTituloEixo', 'podeEditarEAprovarTituloEixo']) && podeRevisarTitulo ? botaoAcao('revisar-titulo-editar-aprovar', id, 'Editar e aprovar', 'secondary') : '',
+          acoesGestao.podeSolicitarAjusteTituloEixo === true && podeRevisarTitulo ? botaoAcao('revisar-titulo-ajuste', id, 'Solicitar ajuste', 'warning') : '',
+          acaoGestaoAtiva(acoesGestao, ['podeReprovarTituloEixo', 'podeRejeitarPropostaTema']) && podeRejeitarTitulo ? botaoAcao('revisar-titulo-reprovar', id, 'Rejeitar proposta de tema', 'warning') : '',
+          acoesGestao.podeAprovarMaterial === true && podeRevisarMaterial ? botaoAcao('revisar-material-aprovar', id, 'Aprovar slide', 'primary') : '',
+          acoesGestao.podeSolicitarAjusteMaterial === true && podeRevisarMaterial ? botaoAcao('revisar-material-ajuste', id, 'Solicitar ajuste do slide', 'warning') : '',
+          acoesGestao.podeDispensarMaterial === true ? botaoAcao('revisar-material-dispensar', id, 'Dispensar slide', 'warning') : '',
+          acoesGestao.podeEnviarFotoReuniao === true ? botaoAcao('foto-reuniao', id, statusFoto === 'AJUSTE_SOLICITADO' ? 'Reenviar foto' : 'Enviar foto da reuniao', 'primary') : '',
+          acoesGestao.podeAprovarFotoReuniao === true && statusPermiteRevisaoFoto(statusFoto) ? botaoAcao('revisar-foto-aprovar', id, 'Aprovar foto', 'primary') : '',
+          acoesGestao.podeSolicitarAjusteFotoReuniao === true && statusPermiteRevisaoFoto(statusFoto) ? botaoAcao('revisar-foto-ajuste', id, 'Solicitar ajuste da foto', 'warning') : '',
+          acoesGestao.podeDispensarFotoReuniao === true ? botaoAcao('revisar-foto-dispensar', id, 'Dispensar foto', 'warning') : '',
+          item.canonicalMaterialityAvailable ? botaoAcao('classificar-tema',id,'Classificar alteração do tema','secondary') : '',
+          item.canonicalFinalizationAvailable ? botaoAcao('finalizacao',id,'Título final e divulgação','secondary') : '',
+          item.canonicalCalendarAvailable ? botaoAcao('agenda',id,'Agenda da apresentação','secondary') : '',
+          item.canonicalCompatibilityAvailable ? botaoAcao('compatibilidade',id,'Compatibilidade temática','secondary') : '',
+          item.canonicalDynamicAvailable ? botaoAcao('dinamica',id,'Dinâmica e histórico','secondary') : '',
+          item.canonicalRealizationAvailable ? botaoAcao('realizacao',id,'Realização e histórico','secondary') : ''
+        ].filter(Boolean);
+        var acaoPrimaria = '';
+        var acoesSecundarias = acoesLista.slice();
+        var idxPrim = acoesLista.findIndex(function(b) { return b.indexOf('class="primary-button') >= 0; });
+        if (idxPrim >= 0) {
+          acaoPrimaria = acoesLista[idxPrim];
+          acoesSecundarias.splice(idxPrim, 1);
+        } else if (acoesLista.length === 1) {
+          acaoPrimaria = acoesLista[0];
+          acoesSecundarias = [];
+        }
         var material = renderizarLinkMaterialGestao(item) + renderizarHistoricoMaterial(item);
         var foto = renderizarFotoReuniao(item);
         var badges = montarBadgesPendencia(item, statusTitulo, statusMaterial, statusFoto);
         var resumoPendencias = montarResumoPendencias(item, statusTitulo, statusMaterial, statusFoto);
         var dataPeriodo = montarDataPeriodoPendencia(item);
         var eixos = obterEixosTexto(item);
+        var checklistGestao = [
+          montarItemChecklist('Título e eixos', statusTitulo || 'PENDENTE', (eixos || 'Eixos ainda não informados') + (acoesGestao.podeRevogarRegularizacaoTema === true ? ' · Regularização autorizada' : ''), ''),
+          montarItemChecklist('Slide / material', statusMaterial || 'PENDENTE', material, ''),
+          montarItemChecklist('Foto da reunião', statusFoto || 'PENDENTE', foto, '')
+        ].join('');
 
         return [
           '<article class="presentation-action-card">',
@@ -1122,16 +1114,13 @@
           '<p>Atividade: ' + ui.escaparHtml(formatarValor(tituloAtividade)) + '</p>',
           '<h3>' + ui.escaparHtml(titulo) + '</h3>',
           apresentador ? '<p>Apresentador: ' + ui.escaparHtml(apresentador) + '</p>' : '',
-          '<p>Eixos: ' + ui.escaparHtml(eixos || 'ainda nao informados') + '</p>',
           '</div>',
           '</div>',
+          item.registroPosteriorTema ? '<p class="presentation-pendency-text">Registro documental posterior: '+ui.escaparHtml(item.registroPosteriorTema.title||item.registroPosteriorTema.summary||'')+' — sem aprovação temática.</p>' : '',
           resumoPendencias,
-          material || foto ? '<div class="presentation-resource-row">' +
-            (material ? '<div><strong>Slide/material da apresentacao</strong>' + material + '</div>' : '') +
-            (foto ? '<div><strong>Foto da reuniao</strong>' + foto + '</div>' : '') +
-            '</div>' : '',
-          acoes
-            ? global.PortalDesign.actionDisclosure(acoes)
+          '<div class="geapa-checklist">' + checklistGestao + '</div>',
+          (acaoPrimaria || acoesSecundarias.length)
+            ? '<div class="presentation-card-actions">' + acaoPrimaria + (acoesSecundarias.length ? global.PortalDesign.actionDisclosure(acoesSecundarias.join('')) : '') + '</div>'
             : '',
           '</article>'
         ].join('');
@@ -1142,7 +1131,7 @@
 
   function botoesJustificativa(item,id){var acoes=obterAcoesGestaoJustificativa(item);return [acoes.podeDeferir?botaoAcao('justificativa-deferir',id,'Deferir','primary'):'',acoes.podeAbonar?botaoAcao('justificativa-abonar',id,'Abonar','primary'):'',acoes.podeIndeferir?botaoAcao('justificativa-indeferir',id,'Indeferir','warning'):'',acoes.podeSolicitarAjuste?botaoAcao('justificativa-ajuste',id,'Solicitar ajuste','warning'):''].join('');}
   function montarFiltrosJustificativas(itens){return '<details class="geapa-filters"><summary>Filtros <span data-geapa-filter-active></span></summary><label>Status<select data-geapa-collection-filter><option value="">Todos</option>'+Array.from(new Set(itens.map(obterStatusJustificativa))).filter(Boolean).map(function(status){return '<option value="'+ui.escaparHtml(status)+'">'+ui.escaparHtml(status)+'</option>';}).join('')+'</select></label></details>';}
-  function montarPendenciasJustificativas(itens){return '<div class="presentation-actions-list">'+itens.map(function(item){var id=obterIdItem(item),status=obterStatusJustificativa(item),title=item.tituloPublico||item.tituloAtividade||'Atividade';estado.itensPorId[id]=item;return '<article class="presentation-action-card geapa-justification-card" data-geapa-card tabindex="0" aria-label="Justificativa de '+ui.escaparHtml(item.nomeMembro||item.nomePessoa||item.nomeParticipante||item.nome||'Membro')+'" data-geapa-status="'+ui.escaparHtml(status)+'"><div class="presentation-card-topline"><span>'+ui.escaparHtml(status||'ENVIADA')+'</span>'+(justificativaForaPrazo(item)?'<span>Fora do prazo</span>':'')+'</div><button type="button" class="geapa-record-title" data-geapa-primary data-portal-v2-action="justificativa-ver" data-id-apresentacao="'+ui.escaparHtml(id)+'">'+ui.escaparHtml(title)+'</button><p class="geapa-person-name">'+ui.escaparHtml(item.nomeMembro||item.nomePessoa||item.nomeParticipante||item.nome||'Membro')+'</p><dl class="geapa-record-facts">'+global.PortalDesign.fact('Atividade',formatarDataCurtaPendencia(item.dataAtividade))+global.PortalDesign.fact('Motivo',item.motivoCategoria||item.motivoDeclarado)+global.PortalDesign.fact('Enviada em',formatarDataCurtaPendencia(item.enviadaEm||item.dataEnvio))+'</dl>'+(item.impedimentoAnalise?'<p class="section-note">'+ui.escaparHtml(item.impedimentoAnalise)+'</p>':'')+global.PortalDesign.actionDisclosure(botoesJustificativa(item,id))+'</article>';}).join('')+'</div>';}
+  function montarPendenciasJustificativas(itens){return '<div class="presentation-actions-list">'+itens.map(function(item){var id=obterIdItem(item),status=obterStatusJustificativa(item),title=item.tituloPublico||item.tituloAtividade||'Atividade';estado.itensPorId[id]=item;return '<article class="presentation-action-card geapa-justification-card" data-geapa-card tabindex="0" aria-label="Justificativa de '+ui.escaparHtml(item.nomeMembro||item.nomePessoa||item.nomeParticipante||item.nome||'Membro')+'" data-geapa-status="'+ui.escaparHtml(status)+'"><div class="presentation-card-topline">'+seloSituacao(formatarValor(status||'ENVIADA'),status||'ENVIADA','attendance')+(justificativaForaPrazo(item)?seloSituacao('Fora do prazo','FORA_DO_PRAZO','attendance'):'')+'</div><button type="button" class="geapa-record-title" data-geapa-primary data-portal-v2-action="justificativa-ver" data-id-apresentacao="'+ui.escaparHtml(id)+'">'+ui.escaparHtml(title)+'</button><p class="geapa-person-name">'+ui.escaparHtml(item.nomeMembro||item.nomePessoa||item.nomeParticipante||item.nome||'Membro')+'</p><dl class="geapa-record-facts">'+global.PortalDesign.fact('Atividade',formatarDataCurtaPendencia(item.dataAtividade))+global.PortalDesign.fact('Motivo',item.motivoCategoria||item.motivoDeclarado)+global.PortalDesign.fact('Enviada em',formatarDataCurtaPendencia(item.enviadaEm||item.dataEnvio))+'</dl>'+(item.impedimentoAnalise?'<p class="section-note">'+ui.escaparHtml(item.impedimentoAnalise)+'</p>':'')+global.PortalDesign.actionDisclosure(botoesJustificativa(item,id))+'</article>';}).join('')+'</div>';}
 
   function agruparPendenciasPorApresentacao(itens) {
     var mapa = {};

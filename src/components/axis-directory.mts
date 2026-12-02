@@ -1,4 +1,4 @@
-import {esc,header,badge,detailFacts,detailSection,openDetailDialog,closeDetailDialog,textMatches} from './design-system.mjs';
+import {esc,icon,header,badge,statusBadge,detailFacts,detailSection,openDetailDialog,closeDetailDialog,textMatches} from './design-system.mjs';
 
 export type Axis={
  code:string;
@@ -163,7 +163,7 @@ export function renderAxisDetail(x:Axis,revision:number,admin=false,normativeRef
 }
 
 export function renderAxes(items:Axis[],admin=false,totalCount=items.length):string{
- return '<div class="geapa-axis-grid">'+items.map(x=>'<article class="geapa-record geapa-axis-card'+(x.active?'':' geapa-axis-card--inactive')+'" data-axis-card="'+esc(x.code)+'"><div class="geapa-axis-heading">'+badge(x.roman,true)+badge(x.active?'Ativo':'Inativo',x.active)+'<span>'+esc(x.code)+'</span></div><h2><button type="button" data-axis-detail="'+esc(x.code)+'">'+esc(x.name)+'</button></h2><p>'+esc(x.summary)+'</p>'+(admin?'<div class="geapa-axis-admin-actions"><button type="button" class="secondary-button" data-axis-edit="'+esc(x.code)+'">Editar</button><button type="button" class="secondary-button" data-axis-toggle-active="'+esc(x.code)+'">'+(x.active?'Desativar':'Ativar')+'</button><button type="button" class="secondary-button" data-axis-move-up="'+esc(x.code)+'" aria-label="Subir ordem"'+(x.order<=1?' disabled':'')+'>↑</button><button type="button" class="secondary-button" data-axis-move-down="'+esc(x.code)+'" aria-label="Descer ordem"'+(x.order>=totalCount?' disabled':'')+'>↓</button></div>':'<span class="geapa-axis-more">Consultar eixo <span aria-hidden="true">↗</span></span>')+'</article>').join('')+'</div>'+(items.length?'':'<p role="status">Nenhum eixo corresponde à busca.</p>');
+ return '<div class="geapa-axis-grid">'+items.map(x=>'<article class="geapa-record geapa-axis-card'+(x.active?'':' geapa-axis-card--inactive')+'" data-axis-card="'+esc(x.code)+'"><div class="geapa-axis-heading"><span class="geapa-badge geapa-badge--earth">'+icon('sprout',13)+' '+esc(x.roman)+'</span>'+statusBadge(x.active?'Ativo':'Inativo',x.active?'completed':'neutral')+'<small class="geapa-record-subid">'+esc(x.code)+'</small></div><h2><button type="button" data-axis-detail="'+esc(x.code)+'">'+esc(x.name)+'</button></h2><p>'+esc(x.summary)+'</p>'+(admin?'<div class="geapa-axis-admin-actions"><button type="button" class="secondary-button" data-axis-edit="'+esc(x.code)+'">Editar</button><button type="button" class="secondary-button" data-axis-toggle-active="'+esc(x.code)+'">'+(x.active?'Desativar':'Ativar')+'</button><button type="button" class="secondary-button" data-axis-move-up="'+esc(x.code)+'" aria-label="Subir ordem"'+(x.order<=1?' disabled':'')+'>↑</button><button type="button" class="secondary-button" data-axis-move-down="'+esc(x.code)+'" aria-label="Descer ordem"'+(x.order>=totalCount?' disabled':'')+'>↓</button></div>':'<span class="geapa-axis-more">Consultar eixo <span aria-hidden="true">↗</span></span>')+'</article>').join('')+'</div>'+(items.length?'':'<p role="status">Nenhum eixo corresponde à busca.</p>');
 }
 
 export function renderAxisEditModal(x:Axis,isNew=false):string{
@@ -357,19 +357,19 @@ function renderMainView(el:HTMLElement,admin:boolean){
  const canSubmitDraft=current.draft?.changeType==='EDITORIAL'?canPublish:current.draft?.changeType==='STRUCTURAL'?canPropose:(canPublish||canPropose);
  const showPublishControl=admin&&!current.proposal&&(canManage||canPublish||canPropose);
  
- el.innerHTML=header(
+ el.innerHTML='<div class="geapa-pattern geapa-pattern-library">'+header(
   'Eixos temáticos',
   admin?'Gestão dos eixos temáticos oficiais, sua abrangência e referências de ciclo.':'Conheça os eixos temáticos oficiais e os assuntos que abrangem.',
-  '',
+  '<button type="button" class="secondary-button" data-axis-guide>Baixar Guia Oficial (PDF)</button>'+(admin?'<button type="button" class="secondary-button" data-axis-history-open>Histórico</button>':''),
   '',
   admin?'Gestão do GEAPA':'Área Pública'
  )+
  (admin?
-  '<div class="geapa-axis-admin-toolbar">'+
+  '<div class="geapa-list-toolbar-box geapa-axis-admin-toolbar">'+
    '<div class="geapa-axis-status-badges">'+
-    badge('Versão publicada: '+current.revision,true)+
-    (isDraftActive?badge('Rascunho em edição',false):badge('Publicação em vigor',true))+
-    badge(displayItems.length+(displayItems.length===1?' eixo cadastrado':' eixos cadastrados'),true)+
+    statusBadge('Versão '+current.revision,'info')+
+    (isDraftActive?statusBadge('Rascunho em edição','pending'):statusBadge('Publicação em vigor','completed'))+
+    statusBadge(displayItems.length+(displayItems.length===1?' eixo cadastrado':' eixos cadastrados'),'earth')+
    '</div>'+
    '<div class="geapa-axis-actions-row">'+
     (canManage?'<button type="button" class="primary-button" data-axis-new>+ Novo eixo</button>'+
@@ -377,17 +377,15 @@ function renderMainView(el:HTMLElement,admin:boolean){
     (showPublishControl?'<button type="button" class="primary-button" data-axis-publish-open'+(dirty||!current.draft||!canSubmitDraft?' disabled':'')+'>Publicar alterações</button>':'')+
     (canManage&&current.draft?'<button type="button" class="secondary-button" data-axis-discard-draft>Descartar rascunho</button>':'')+
     (admin&&current.proposal&&current.rights?.canManage===true&&!['OPEN','APPROVED'].includes(current.proposal.effectiveState)?'<button type="button" data-axis-discard-draft>Arquivar proposta e descartar rascunho</button>':'')+
-    '<button type="button" class="secondary-button" data-axis-history-open>Histórico</button>'+
    '</div>'+
   '</div>'
  :
   '<p class="geapa-axis-notice">Guia orientativo, sem valor normativo. A consulta não altera classificações ou regras das apresentações.</p>'
  )+
  (admin?renderAxisProposal(current):'')+
- '<button type="button" class="secondary-button" data-axis-guide>Baixar Guia Oficial em PDF · versão publicada</button>'+
- '<label class="geapa-axis-search"><span>Buscar eixos e assuntos</span><input type="search" data-axis-search placeholder="Nome, código, palavra-chave ou assunto"></label>'+
- '<p data-axis-count role="status">'+displayItems.length+' eixos · versão '+esc(current.revision)+'</p>'+
- '<div data-axis-results>'+renderAxes(displayItems,canManage,displayItems.length)+'</div>';
+ '<div class="geapa-list-toolbar-box"><label class="geapa-axis-search"><span>Buscar eixos e assuntos</span><input type="search" data-axis-search placeholder="Nome, código, palavra-chave ou assunto"></label></div>'+
+ '<p class="geapa-results" data-axis-count role="status">'+displayItems.length+' eixos · versão '+esc(current.revision)+'</p>'+
+ '<div data-axis-results>'+renderAxes(displayItems,canManage,displayItems.length)+'</div></div>';
 }
 
 export function draftChanges(saved:Axis[],edited:Axis[]){

@@ -1,4 +1,4 @@
-import {esc,header} from './design-system.mjs';
+import {esc,header,formatDateTimePtBr} from './design-system.mjs';
 import {
   PUBLIC_SCHEMA_VERSION,
   parsePublicPage,
@@ -407,7 +407,7 @@ function renderHistoryTab(): string {
     `<section class="editor-section"><h3>${esc(label)}</h3>` +
     (events.length
       ? events.map(ev => {
-          const when = ev.at ? new Date(ev.at).toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }) : '—';
+          const when = ev.at ? formatDateTimePtBr(ev.at, '—') : '—';
           return (
             `<article class="editor-timeline-row">` +
             `<div><strong>${esc(ACTION_LABELS[ev.action] || ev.action)}</strong> · revisão ${esc(String(ev.revisionBefore))} → ${esc(String(ev.revisionAfter))}` +
@@ -445,9 +445,9 @@ export function renderEditorialShell(): string {
     else body = renderHistoryTab();
   }
 
-  return (
+  return '<div class="geapa-pattern geapa-pattern-list">' + (
     header('Gestão Editorial', 'Início, Sobre o GEAPA e Linha do Tempo. Rascunhos ficam privados até publicação autorizada.', '<button type="button" data-editor-action="recover">Verificar último envio</button>', '', 'Gestão do GEAPA') +
-    `<nav class="editor-tabs" aria-label="Seções editoriais">${visibleTabs.map(([id, label]) =>
+    `<nav class="geapa-module-tabs editor-tabs" aria-label="Seções editoriais">${visibleTabs.map(([id, label]) =>
       `<button type="button" data-editor-tab="${esc(id)}" aria-current="${state.tab === id ? 'page' : 'false'}"${state.busy ? ' disabled' : ''}>${esc(label)}</button>`
     ).join('')}</nav>` +
     `<p class="editor-message" role="${state.messageKind}" aria-live="polite">${esc(state.message)}</p>` +
@@ -456,7 +456,7 @@ export function renderEditorialShell(): string {
     `<section class="editor-preview" id="public-editor-preview" aria-label="Pré-visualização privada"${state.previewHtml ? '' : ' hidden'}>` +
     (state.previewHtml ? `<h2>${esc(state.previewTitle)}</h2>${state.previewHtml}` : '') +
     `</section>`
-  );
+  ) + '</div>';
 }
 
 function render(): void {

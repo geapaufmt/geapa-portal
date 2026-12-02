@@ -76,12 +76,12 @@
     var container = getContainer();
     if (!container || !state.active) return;
     container.classList.add('geapa-admin');
-    var actions=(global.PortalGeapaAuth?.canCreateActivity?.()?'<button type="button" data-create-activity>Criar atividade</button>':'')+
-      (global.PortalGeapaAuth?.canConfigureActivity?.()?'<button type="button" data-admin-config-open>Modelos e regras</button>':'')+
+    var actions=(global.PortalGeapaAuth?.canCreateActivity?.()?'<button type="button" class="primary-button" data-create-activity>Criar atividade</button>':'')+
+      (global.PortalGeapaAuth?.canConfigureActivity?.()?'<button type="button" class="secondary-button" data-admin-config-open>Modelos e regras</button>':'')+
       (global.PortalAdminNavigation?.isDirector()&&!global.PortalGeapaAuth?.canCreateActivity?.()?global.PortalAdminNavigation.restricted('Criar atividade'):'')+
       (global.PortalAdminNavigation?.isDirector()&&!global.PortalGeapaAuth?.canConfigureActivity?.()?global.PortalAdminNavigation.restricted('Modelos e regras'):'');
-    container.innerHTML = global.PortalDesign.header('Atividades','Calendário, conferência e acompanhamento das atividades.',actions)+
-      '<div class="portal-feedback-slot" data-admin-activities-feedback hidden></div>'+content;
+    container.innerHTML = '<div class="geapa-pattern geapa-pattern-list">' + global.PortalDesign.header('Atividades','Calendário, conferência e acompanhamento das atividades.',actions)+
+      '<div class="portal-feedback-slot" data-admin-activities-feedback hidden></div>'+content+'</div>';
   }
 
   function renderContent() {
@@ -96,7 +96,7 @@
     var fields=[filterSelect('statusOperacional','Status operacional',options.statusOperacionais),filterSelect('statusPublicacao','Publicação',options.statusPublicacao),
       filterSelect('visibilidade','Visibilidade',options.visibilidades),filterSelect('ciclo','Semestre letivo',options.ciclos),filterSelect('modelo','Modelo',options.modelos),
       filterSelect('tipo','Tipo',options.tipos),filterSelect('subtipo','Subtipo',options.subtipos),filterSelect('pendencia','Pendência',['TITULO_EIXO','MATERIAL','FOTO_REUNIAO'])].join('');
-    return '<form data-admin-activity-filters>'+ds.filters(filterText('texto','Buscar atividades','Título, ID, modelo ou responsável'),ds.sortField(state.order),fields,ds.activeFilters(state.filters),state.filtersOpen,
+    return '<form class="geapa-list-toolbar-box" data-admin-activity-filters>'+ds.filters(filterText('texto','Buscar atividades','Título, ID, modelo ou responsável'),ds.sortField(state.order),fields,ds.activeFilters(state.filters),state.filtersOpen,
       '<button type="button" data-admin-clear-filters>Limpar filtros</button>')+'</form>';
   }
 
@@ -118,15 +118,20 @@
   }
 
   function renderTable(items) {
-    if(!items.length)return '<p class="empty-state">Nenhuma atividade corresponde aos filtros.</p>';
     var ds=global.PortalDesign;
-    return '<div class="geapa-record-grid">'+items.map(function(item){return ds.card({id:item.idAtividade,title:item.tituloPublico||'Atividade',titleAttribute:'data-admin-open',
-      headHtml:'<button type="button" data-admin-options="'+escape(item.idAtividade)+'" aria-haspopup="dialog" aria-expanded="false" aria-label="Opções de '+escape(item.tituloPublico||item.idAtividade)+'">Opções</button>',
-      factsHtml:ds.fact('Data',ui.formatarData(item.dataAtividade)||'Não informada')+ds.fact('Horário',[item.horarioInicio,item.horarioFim].filter(Boolean).join(' – '))+
-        ds.fact('Modelo',item.nomeModeloPortal||formatLabel(item.subtipoAtividade))+ds.fact('ID do modelo',item.idConfigModelo)+ds.fact('Responsável',item.nomePessoaPrincipalPublico),
-      statusHtml:ds.badge(formatLabel(item.statusOperacional))+(item.estadoConferencia?ds.badge(item.estadoConferencia,true):''),
-      footerHtml:'<span>'+escape(formatLabel(item.statusPublicacaoPortal))+' · '+escape(formatLabel(item.visibilidadePortal))+'</span><span>'+renderPending(getActivePendencies(item))+'</span>'
-    });}).join('')+'</div>';
+    if(!items.length)return ds.emptyState({title:'Nenhuma atividade encontrada',description:'Ajuste os filtros ou crie uma nova atividade.'});
+    return '<div class="geapa-record-grid">'+items.map(function(item){
+      var dataFmt=ds.formatDatePtBr?ds.formatDatePtBr(item.dataAtividade,'Não informada'):(ui.formatarData(item.dataAtividade)||'Não informada');
+      var opBadge=ds.statusBadge?ds.statusBadge(formatLabel(item.statusOperacional),ds.statusToneFor(item.statusOperacional,'activity')):ds.badge(formatLabel(item.statusOperacional));
+      var confBadge=item.estadoConferencia?(ds.statusBadge?ds.statusBadge(formatLabel(item.estadoConferencia),ds.statusToneFor(item.estadoConferencia,'activity')):ds.badge(item.estadoConferencia,true)):'';
+      return ds.card({id:item.idAtividade,title:item.tituloPublico||'Atividade',titleAttribute:'data-admin-open',
+        headHtml:'<button type="button" class="secondary-button compact-button" data-admin-options="'+escape(item.idAtividade)+'" aria-haspopup="dialog" aria-expanded="false" aria-label="Opções de '+escape(item.tituloPublico||item.idAtividade)+'">Opções</button>',
+        factsHtml:ds.fact('Data',dataFmt)+ds.fact('Horário',[item.horarioInicio,item.horarioFim].filter(Boolean).join(' – '))+
+          ds.fact('Modelo',item.nomeModeloPortal||formatLabel(item.subtipoAtividade))+ds.fact('Responsável',item.nomePessoaPrincipalPublico),
+        statusHtml:opBadge+confBadge,
+        footerHtml:'<span>'+escape(formatLabel(item.statusPublicacaoPortal))+' · '+escape(formatLabel(item.visibilidadePortal))+'</span><span>'+renderPending(getActivePendencies(item))+'</span>'
+      });
+    }).join('')+'</div>';
   }
 
   function renderPending(pending) {
@@ -134,8 +139,8 @@
     return items.length ? items.map(function(item) {
       var kind = pendingKind(item);
       var status = item && typeof item === 'object' && typeof item.status === 'string' ? item.status : '';
-      return '<span class="admin-pending-chip">' + escape(formatLabel(kind || 'PENDENCIA')) + (status ? ': ' + escape(formatLabel(status)) : '') + '</span>';
-    }).join('') : '<span class="section-note">Sem pendencias</span>';
+      return '<span class="geapa-badge geapa-badge--pending">' + escape(formatLabel(kind || 'PENDENCIA')) + (status ? ': ' + escape(formatLabel(status)) : '') + '</span>';
+    }).join('') : '<span class="geapa-badge geapa-badge--neutral">Sem pendências</span>';
   }
 
   function renderQuickActions(item) {
@@ -226,9 +231,10 @@
   function renderDetail(detail) {
     var activity = detail.atividade || {};
     var editable = Array.isArray(detail.camposEditaveis) ? detail.camposEditaveis : [];
+    var ds=global.PortalDesign;
     var content = [
-      global.PortalDesign.detailHeader(activity.idAtividade,[formatLabel(activity.statusOperacional),activity.estadoConferencia,formatLabel(activity.statusPublicacaoPortal),formatLabel(activity.visibilidadePortal)],activity.descricaoPublica),
-      global.PortalDesign.detailSection('Informações da atividade',global.PortalDesign.detailFacts([['Data',ui.formatarData(activity.dataAtividade)],['Horário inicial',activity.horarioInicio],['Horário final',activity.horarioFim],['Local',activity.local],['Formato',formatLabel(activity.formato)],['Ciclo canônico',activity.cycleId],['Semestre letivo',activity.academicSemesterId?(activity.academicSemesterLabel||'Semestre não definido'):(activity.historicalSemesterLabel||'Semestre não definido')],['ID do semestre canônico',activity.academicSemesterId],['Ciclo histórico declarado',activity.historicalCycleId],['Semestre histórico declarado',activity.historicalSemesterLabel],['Proveniência do semestre',activity.semesterProvenanceRef?.id],['Responsável',activity.responsavelInterno],['Público-alvo',activity.publicoAlvo]])),
+      ds.detailHeader(activity.idAtividade,[formatLabel(activity.statusOperacional),activity.estadoConferencia,formatLabel(activity.statusPublicacaoPortal),formatLabel(activity.visibilidadePortal)],activity.descricaoPublica),
+      ds.detailSection('Informações da atividade',ds.detailFacts([['Data',ds.formatDatePtBr?ds.formatDatePtBr(activity.dataAtividade,'Não informada'):ui.formatarData(activity.dataAtividade)],['Horário inicial',activity.horarioInicio],['Horário final',activity.horarioFim],['Local',activity.local],['Formato',formatLabel(activity.formato)],['Ciclo canônico',activity.cycleId],['Semestre letivo',activity.academicSemesterId?(activity.academicSemesterLabel||'Semestre não definido'):(activity.historicalSemesterLabel||'Semestre não definido')],['Responsável',activity.responsavelInterno],['Público-alvo',activity.publicoAlvo]])),
       editable.length?'<section class="geapa-detail-section"><h3>Editar dados permitidos</h3>':'',
       editable.length?'<form class="admin-activity-edit-form" data-admin-activity-edit-form>':'',
       editable.length?'<input type="hidden" name="idAtividade" value="' + escape(activity.idAtividade || '') + '"><input type="hidden" name="revision" value="' + detail.canonicalActivityRevision + '">':'',
@@ -238,6 +244,7 @@
       renderProtectedFields(activity, detail.modeloAplicado),
       renderRelations(detail),
       renderRealization(detail),
+      ds.techDetails('Referências técnicas',[['ID da atividade',activity.idAtividade],['ID do modelo',activity.idConfigModelo],['ID do semestre canônico',activity.academicSemesterId],['Ciclo histórico declarado',activity.historicalCycleId],['Semestre histórico declarado',activity.historicalSemesterLabel],['Proveniência do semestre',activity.semesterProvenanceRef?.id]]),
       '<div class="admin-detail-actions">',
       detail.podePublicar ? '<button type="button" data-admin-state-action="publicar" data-id-atividade="' + escape(activity.idAtividade) + '">Publicar</button>' : '',
       detail.podeOcultar ? '<button class="secondary-button" type="button" data-admin-state-action="ocultar" data-id-atividade="' + escape(activity.idAtividade) + '">Ocultar</button>' : '',
@@ -251,7 +258,7 @@
   function renderReview(detail) {
     var v=detail.atividade||{};if(!v.estadoConferencia)return '';
     var head='<section class="admin-detail-relations"><h3>Conferência administrativa</h3><p><strong>'+escape(v.estadoConferencia)+'</strong></p>';
-    if(v.estadoConferencia==='CONFERIDA')return head+'<p>Conferida por '+escape(v.conferenciaResponsavel||'')+' em '+escape(v.conferenciaEm||'')+'. Novas edições comuns estão bloqueadas.</p></section>';
+    if(v.estadoConferencia==='CONFERIDA'){var confEm=v.conferenciaEm&&(global.PortalDesign?.formatDateTimePtBr?global.PortalDesign.formatDateTimePtBr(v.conferenciaEm,v.conferenciaEm):v.conferenciaEm);return head+'<p>Conferida por '+escape(v.conferenciaResponsavel||'')+(confEm?' em '+escape(confEm):'')+'. Novas edições comuns estão bloqueadas.</p></section>';}
     if(!v.podeConferir)return head+'<p>Conferência pendente. Operação indisponível para este acesso.</p></section>';
     return head+'<p>A conferência é independente da realização, das apresentações e da frequência. As correções abaixo preservam os fatos históricos.</p><form data-admin-review-form><input type="hidden" name="idAtividade" value="'+escape(v.idAtividade)+'"><input type="hidden" name="revision" value="'+detail.canonicalActivityRevision+'">'+renderEditableFields(v,v.camposConferencia||[])+'<label>Justificativa da conferência ou correção<textarea name="motivo" maxlength="2000" required></textarea></label><label><input type="checkbox" name="confirmado"> Conferi os dados e eventuais correções preenchidas e estou ciente de que marcar como conferida bloqueia novas edições comuns, sem reabertura nesta etapa.</label><p data-review-feedback role="status"></p><div class="admin-form-actions"><button type="submit" value="EDIT">Salvar correções da conferência</button><button type="submit" value="CONFIRM">Marcar como conferida</button></div><p>Salvar é opcional. Marcar como conferida registra eventuais correções e confirma a atividade em uma única operação.</p></form></section>';
   }

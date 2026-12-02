@@ -93,7 +93,7 @@
     var actions='<button type="button" data-admin-members-refresh>Atualizar</button>'+
       (global.PortalGeapaMemberRegistration?global.PortalGeapaMemberRegistration.renderAction():'')+
       (global.PortalAdminNavigation?.isDirector()&&!global.PortalDevContext?.members?.canRegister?global.PortalAdminNavigation.restricted('Cadastrar pessoa aprovada'):'');
-    container.innerHTML=global.PortalDesign.header('Pessoas',state.people?'Diretório institucional: relações e dados autorizados.':'Consulta atual de Membros. O diretório completo aguarda autorização específica.',actions,'admin-membros-title')+content;
+    container.innerHTML='<div class="geapa-pattern geapa-pattern-list">'+global.PortalDesign.header('Pessoas',state.people?'Diretório institucional: relações e dados autorizados.':'Consulta atual de Membros. O diretório completo aguarda autorização específica.',actions,'admin-membros-title')+content+'</div>';
     if (ui.hidratarLoadersLocais) ui.hidratarLoadersLocais(container);
   }
 
@@ -132,7 +132,7 @@
   /** Monta os controles de busca e filtros enviados ao backend. */
   function renderFilters() {
     var ds=global.PortalDesign;
-    return '<form data-admin-members-filters>'+ds.filters(fieldText('texto','Buscar pessoas','Nome ou ID da pessoa'),ds.sortField(state.order,false),
+    return '<form class="geapa-list-toolbar-box" data-admin-members-filters>'+ds.filters(fieldText('texto','Buscar pessoas','Nome ou ID da pessoa'),ds.sortField(state.order,false),
       state.people?global.PortalPeople.filters(state.filters,state.options):fieldSelect('tipoVinculo','Categoria',state.options.tiposVinculo)+fieldSelect('statusVinculo','Situação do vínculo',state.options.statusVinculo),
       ds.activeFilters(state.filters),state.filtersOpen,'<button type="button" data-admin-members-clear>Limpar filtros</button>')+'</form>';
   }
@@ -165,7 +165,7 @@
     if(state.people)return global.PortalPeople.cards(items);
     var ds=global.PortalDesign;
     return '<div class="geapa-record-grid">'+items.map(function(item){return ds.card({id:item.idPessoa,title:item.nomeExibicao||'Membro',titleAttribute:'data-admin-member-detail',
-      headHtml:ds.badge(item.statusVinculoAtual),factsHtml:ds.fact('Vínculo',formatLabel(item.tipoVinculoAtual))+ds.fact('Função',item.cargoFuncaoAtual)+ds.fact('Perfil',item.perfilPortalCalculado)+
+      headHtml:ds.statusBadge?ds.statusBadge(item.statusVinculoAtual,ds.statusToneFor(item.statusVinculoAtual,'tenure')):ds.badge(item.statusVinculoAtual),factsHtml:ds.fact('Vínculo',formatLabel(item.tipoVinculoAtual))+ds.fact('Função',item.cargoFuncaoAtual)+ds.fact('Perfil',item.perfilPortalCalculado)+
         ds.fact('RGA',item.rga)+ds.fact('E-mail',item.email)+ds.fact('Frequência',item.frequenciaResumida)+ds.fact('Semestres',item.qtdSemestresNoGrupo)+ds.fact('Apresentações',item.qtdApresentacoesRealizadas),
       footerHtml:'<span>Consulta autorizada</span><button type="button" data-admin-member-detail="'+escape(item.idPessoa)+'">Ver detalhes</button>'
     });}).join('')+'</div>';
@@ -239,9 +239,10 @@
     if (title) title.textContent = item.nomeExibicao || 'Detalhes do membro';
     var ds=global.PortalDesign,updated=parseDate(item.ultimaAtualizacao);
     content.innerHTML = ds.detailHeader(item.idPessoa,[formatLabel(item.statusVinculoAtual),formatLabel(item.tipoVinculoAtual)])+
-      ds.detailSection('Identificação',ds.detailFacts([['ID da pessoa',item.idPessoa],['RGA',item.rga],['E-mail',item.email]]))+
+      ds.detailSection('Identificação',ds.detailFacts([['Nome',item.nomeExibicao||'Membro'],['RGA',item.rga],['E-mail',item.email]]))+
       ds.detailSection('Vínculo e acesso',ds.detailFacts([['Função atual',item.cargoFuncaoAtual],['Perfil no Portal',item.perfilPortalCalculado],['Portal ativo',item.portalAtivo],['Tempo efetivo no grupo',item.tempoEfetivoNoGrupo],['Semestres no grupo',item.qtdSemestresNoGrupo]]))+
-      ds.detailSection('Atuação e indicadores',ds.detailFacts([['Apresentações realizadas',item.qtdApresentacoesRealizadas],['Ciclo da última apresentação',item.cicloUltimaApresentacao],['Frequência resumida',item.frequenciaResumida],['Pendências abertas',item.pendenciasAbertas],['Já foi suspenso',item.flagJaFoiSuspenso],['Elegibilidade para Diretoria',item.statusElegibilidadeDiretoria],['Última atualização',updated?formatDateTime(updated):null]]))+
+      ds.detailSection('Atuação e indicadores',ds.detailFacts([['Apresentações realizadas',item.qtdApresentacoesRealizadas],['Ciclo da última apresentação',item.cicloUltimaApresentacao],['Frequência resumida',item.frequenciaResumida],['Pendências abertas',item.pendenciasAbertas],['Já foi suspenso',item.flagJaFoiSuspenso],['Elegibilidade para Diretoria',item.statusElegibilidadeDiretoria],['Última atualização',updated?ds.formatDateTimePtBr(updated):null]]))+
+      ds.techDetails('Referência técnica',[['ID da pessoa',item.idPessoa]])+
       '<p class="geapa-detail-note">Somente informações autorizadas para seu perfil. Campos não disponíveis nesta consulta não são exibidos. Este detalhe é de consulta; não altera cadastro ou vínculo.</p>';
     effectivation(content,idPessoa,item.tipoVinculoAtual,function(){closeDetail();document.dispatchEvent(new CustomEvent('portal:memberregistered'));});
     ds.openDetailDialog(modal,function(){content.textContent='';});
