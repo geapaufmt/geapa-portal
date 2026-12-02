@@ -91,7 +91,9 @@ body {
   align-items: center;
   justify-content: flex-end;
   gap: 8px;
-  flex-shrink: 0;
+  flex: 0 1 auto;
+  max-width: 100%;
+  min-width: 0;
 }
 
 .geapa-admin[aria-busy=true] .geapa-results::after {
@@ -121,10 +123,16 @@ body {
 
 .geapa-page-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 20px;
+  gap: 16px 20px;
   margin-bottom: 24px;
+}
+
+.geapa-page-header > div:first-child {
+  flex: 1 1 200px;
+  min-width: 0;
 }
 
 .geapa-page-header h2 {
@@ -714,6 +722,7 @@ body {
 @media(max-width:700px) {
   .geapa-record-grid { grid-template-columns: 1fr; }
   .geapa-page-header { gap: 12px; margin-bottom: 20px; }
+  .geapa-page-actions { justify-content: flex-start; }
   .geapa-page-header p:not(.geapa-eyebrow) { font-size: 13.5px; }
   .geapa-search-row { grid-template-columns: minmax(0, 1fr); }
   .geapa-search-row .geapa-sort { grid-template-columns: 100px 1fr; align-items: center; }
