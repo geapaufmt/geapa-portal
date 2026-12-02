@@ -1,4 +1,4 @@
-import {esc,header,badge} from './design-system.mjs';
+import {esc,header,badge,statusBadge,formatDatePtBr} from './design-system.mjs';
 
 export const PUBLIC_SCHEMA_VERSION = 'geapa-public-v2.1';
 export const PUBLIC_DOCUMENT_SCHEMA_VERSION = 'geapa-public-document-v1';
@@ -408,17 +408,20 @@ export function renderPublicDocumentsHtml(items: PublicDocumentItem[]): string {
       : item.pendingEffectiveUpdate
         ? 'Edição anterior · Atualização já vigente em publicação'
         : 'Vigente';
+    const statusTone = item.status === 'VIGENCIA_FUTURA' || Boolean(item.pendingEffectiveUpdate) ? 'pending' : 'completed';
     const denom = item.officialDenomination || (item.versionLabel ? `Versão ${item.versionLabel}` : '');
+    const approvedFormatted = item.approvedOn ? (formatDatePtBr(item.approvedOn, '') || formatBrDate(item.approvedOn)) : '';
+    const effectiveFormatted = item.effectiveFrom ? (formatDatePtBr(item.effectiveFrom, '') || formatBrDate(item.effectiveFrom)) : '';
     const metaParts = [
       denom ? `${denom}${item.editorialRevision && item.editorialRevision > 1 ? ` (rev. documental ${item.editorialRevision})` : ''}` : '',
-      item.approvedOn ? `Aprovação: ${formatBrDate(item.approvedOn)}` : '',
-      item.effectiveFrom ? `Vigência: ${formatBrDate(item.effectiveFrom)}` : ''
+      approvedFormatted ? `Aprovação: ${approvedFormatted}` : '',
+      effectiveFormatted ? `Vigência: ${effectiveFormatted}` : ''
     ].filter(Boolean);
     const pendingEffectiveHtml = item.pendingEffectiveUpdate
       ? `<div class="geapa-board-notice" role="status" data-document-pending-effective><strong>Atenção — atualização institucional já vigente (${esc(formatBrDate(item.pendingEffectiveUpdate.effectiveFrom))}):</strong> ${esc(item.pendingEffectiveUpdate.notice)}</div>`
       : '';
     const shaHtml = item.officialSha256 && item.officialFileIntegrity?.custodyVerifiedByCore !== false
-      ? `<p class="geapa-detail-note" data-document-sha256>SHA-256 do PDF oficial custodiado pelo Core: <code>${esc(item.officialSha256)}</code> · Link externo declarado (bytes da URL externa não são verificados automaticamente pelo Core).</p>`
+      ? `<details class="geapa-tech-details" data-document-sha256><summary>Integridade do PDF oficial (SHA-256)</summary><p class="geapa-detail-note">SHA-256 do PDF oficial custodiado pelo Core: <code>${esc(item.officialSha256)}</code> · Link externo declarado (bytes da URL externa não são verificados automaticamente pelo Core).</p></details>`
       : '';
     const upcomingHtml = item.upcomingVersion
       ? `<div class="geapa-board-notice" data-document-upcoming><strong>Nova versão publicada com vigência futura (${esc(item.upcomingVersion.officialDenomination || item.upcomingVersion.versionLabel)}):</strong> início da vigência em ${esc(formatBrDate(item.upcomingVersion.effectiveFrom))}. ${item.upcomingVersion.summary ? esc(item.upcomingVersion.summary) + ' ' : ''}<a href="${esc(item.upcomingVersion.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar versão futura</a></div>`
@@ -429,7 +432,7 @@ export function renderPublicDocumentsHtml(items: PublicDocumentItem[]): string {
     const replacedHtml = item.replacedInstruments && item.replacedInstruments.length
       ? `<details class="geapa-document-history" data-document-replaced><summary>Instrumentos substituídos (${item.replacedInstruments.length})</summary><ul>${item.replacedInstruments.map(r => `<li><strong>${esc(r.title)} (${esc(r.code)})</strong> · Substituída${r.replacedEffectiveFrom ? ` em ${esc(formatBrDate(r.replacedEffectiveFrom))}` : ''}${r.versions.length ? ' · ' + r.versions.map(v => `<a href="${esc(v.publicUrl)}" target="_blank" rel="noopener noreferrer">${esc(v.officialDenomination || v.versionLabel)}</a>`).join(', ') : ''}</li>`).join('')}</ul></details>`
       : '';
-    return `<article class="geapa-record geapa-document-card" data-document-id="${esc(item.id)}" data-document-status="${esc(item.status)}"><div class="geapa-timeline-badge">${badge(statusLabel, item.status === 'VIGENCIA_FUTURA' || Boolean(item.pendingEffectiveUpdate))}<small>${esc(item.type)} · ${esc(item.year)}</small></div><h3>${esc(item.title)}</h3>${metaParts.length ? `<p class="geapa-eyebrow">${esc(metaParts.join(' · '))}</p>` : ''}${pendingEffectiveHtml}${item.summary ? `<p class="geapa-record-text">${esc(item.summary)}</p>` : ''}${shaHtml}<div class="geapa-record-actions"><a class="secondary-button" href="${esc(item.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir documento público</a></div>${upcomingHtml}${historyHtml}${replacedHtml}</article>`;
+    return `<article class="geapa-record geapa-document-card" data-document-id="${esc(item.id)}" data-document-status="${esc(item.status)}"><div class="geapa-timeline-badge">${statusBadge(statusLabel, statusTone)}<small>${esc(item.type)} · ${esc(item.year)}</small></div><h3>${esc(item.title)}</h3>${metaParts.length ? `<p class="geapa-eyebrow">${esc(metaParts.join(' · '))}</p>` : ''}${pendingEffectiveHtml}${item.summary ? `<p class="geapa-record-text">${esc(item.summary)}</p>` : ''}${shaHtml}<div class="geapa-record-actions"><a class="secondary-button" href="${esc(item.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir documento público</a></div>${upcomingHtml}${historyHtml}${replacedHtml}</article>`;
   }).join('');
 
   return `<div class="geapa-record-grid">${cards}</div>`;

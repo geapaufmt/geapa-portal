@@ -162,8 +162,8 @@ test('AUD-M03, AUD-M05, AUD-M11, AUD-L04: REVISION_CONFLICT cleanup, DATA_ENVIRO
   a.equal([...store.keys()].filter(k => k.startsWith('geapa.editorial.pending.v1.')).length, 0, 'NOT_ADMITTED after 409 must clear pending storage key');
 
   const css = fs.readFileSync(path.resolve('src/styles/design-system.css'), 'utf8');
-  a(css.includes('.notifications-toggle:hover,.notifications-toggle:focus-visible{background:rgba(255,255,255,0.15);outline:2px solid #FFFFFF'));
-  a(css.includes('#personal-toggle:focus-visible{outline:2px solid #FFFFFF'));
+  a(css.includes('.notifications-toggle:hover,') && css.includes('.notifications-toggle:focus-visible') && css.includes('var(--geapa-focus-ring-color)'));
+  a(css.includes('#personal-toggle:focus-visible') && css.includes('.portal-sidebar :is(button, a, summary):focus-visible') && css.includes('var(--geapa-focus-ring-on-dark)'));
   a(css.includes('.geapa-axis-admin-toolbar') && css.includes('.geapa-axis-admin-actions') && css.includes('.geapa-axis-card--inactive'));
 
   // AUD-L04: notifications bell sets aria-busy and loading copy before initial refresh resolves

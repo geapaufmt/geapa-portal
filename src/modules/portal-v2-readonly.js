@@ -239,8 +239,8 @@
       return buscarTela(definicao, container, cacheKey, true, timingHooks, managementTiming);
     }
 
-    renderizarBase(container, definicao, montarLoadingLocalReadonly('Carregando dados da view V2...'));
-    ui.mostrarLoading('Carregando view V2...');
+    renderizarBase(container, definicao, montarLoadingLocalReadonly('Carregando informações...'));
+    ui.mostrarLoading('Carregando painel...');
     return buscarTela(definicao, container, cacheKey, false, timingHooks, managementTiming);
   }
 
@@ -255,7 +255,7 @@
         importarTimingLeituraGestaoApresentacoesDev_(managementTiming, resposta);
         if (typeof hooks.onResponse === 'function') hooks.onResponse();
         if (!resposta.ok) {
-          throw new Error(resposta.message || 'Nao foi possivel carregar a view V2.');
+          throw new Error(resposta.message || 'Não foi possível carregar os dados.');
         }
 
         salvarCachePortal(cacheKey, resposta.data || {}, TTL_CACHE_PRIVADO_MS);
@@ -278,7 +278,7 @@
         renderizarBase(
           container,
           definicao,
-          '<p class="empty-state readonly-error">' + ui.escaparHtml(erro.message || 'Erro controlado ao carregar a view V2.') + '</p>'+(definicao.idRota==='admin-justificativas'?'<button type="button" data-portal-v2-action="justificativas-primeira">Atualizar lista</button>':definicao.idRota==='minhas-apresentacoes'?'<button type="button" data-portal-v2-action="apresentacoes-self-primeira">Atualizar lista</button>':'')
+          '<p class="empty-state readonly-error">' + ui.escaparHtml(erro.message || 'Erro controlado ao carregar os dados.') + '</p>'+(definicao.idRota==='admin-justificativas'?'<button type="button" data-portal-v2-action="justificativas-primeira">Atualizar lista</button>':definicao.idRota==='minhas-apresentacoes'?'<button type="button" data-portal-v2-action="apresentacoes-self-primeira">Atualizar lista</button>':'')
         );
         if (typeof hooks.onError === 'function') hooks.onError(erro);
         return false;
@@ -412,6 +412,10 @@
     if (typeof ui.montarLoadingLocal === 'function') {
       return ui.montarLoadingLocal(mensagem);
     }
+    if (global.PortalDesign && typeof global.PortalDesign.skeleton === 'function') {
+      return '<div class="geapa-readonly-loading">' + global.PortalDesign.skeleton(3) +
+        '<p class="geapa-detail-note">' + ui.escaparHtml(mensagem) + '</p></div>';
+    }
 
     return '<p class="empty-state readonly-skeleton">' + ui.escaparHtml(mensagem) + '</p>';
   }
@@ -484,6 +488,42 @@
       '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-proxima"'+(!paginaApresentacoesSelf.proxima?' disabled':'')+'>Próxima</button>'+
       '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-primeira">Atualizar lista</button></nav>';
   }
+  function formatarDataPtBr(valor) {
+    if (global.PortalDesign && typeof global.PortalDesign.formatDatePtBr === 'function') {
+      return global.PortalDesign.formatDatePtBr(valor, '-');
+    }
+    var texto = String(valor || '').trim();
+    if (!texto) return '-';
+    var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(texto);
+    if (m) return m[3] + '/' + m[2] + '/' + m[1];
+    var dt = new Date(texto);
+    return Number.isNaN(dt.getTime()) ? texto : new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Cuiaba' }).format(dt);
+  }
+
+  function formatarDataHoraPtBr(valor) {
+    if (global.PortalDesign && typeof global.PortalDesign.formatDateTimePtBr === 'function') {
+      return global.PortalDesign.formatDateTimePtBr(valor, '');
+    }
+    var texto = String(valor || '').trim();
+    if (!texto) return '';
+    var dt = new Date(texto);
+    return Number.isNaN(dt.getTime())
+      ? texto
+      : new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Cuiaba', dateStyle: 'short', timeStyle: 'short' }).format(dt);
+  }
+
+  function seloSituacao(rotulo, codigo, dominio) {
+    var texto = String(rotulo || '').trim();
+    if (!texto) return '';
+    if (global.PortalDesign && typeof global.PortalDesign.statusBadge === 'function') {
+      var tone = typeof global.PortalDesign.statusToneFor === 'function'
+        ? global.PortalDesign.statusToneFor(codigo || texto, dominio)
+        : 'neutral';
+      return global.PortalDesign.statusBadge(texto, tone);
+    }
+    return '<span class="status-pill">' + ui.escaparHtml(texto) + '</span>';
+  }
+
   function montarResumo(resumo, totalLista, ultimaAtualizacao,pagina) {
     var total = resumo.total !== undefined ? resumo.total : totalLista;
     var partes = [
@@ -496,10 +536,11 @@
       }
     });
 
+    var atualizacaoPt = ultimaAtualizacao ? formatarDataHoraPtBr(ultimaAtualizacao) : '';
     return [
       global.PortalDesign.metrics(partes.map(function(item){return [item[0],formatarValor(item[1])];})),
-      ultimaAtualizacao
-        ? '<p class="updated-at">Atualizado em: ' + ui.escaparHtml(formatarValor(ultimaAtualizacao)) + '</p>'
+      atualizacaoPt
+        ? '<p class="updated-at">Atualizado em: ' + ui.escaparHtml(atualizacaoPt) + '</p>'
         : ''
     ].join('');
   }
@@ -546,18 +587,18 @@
     indexarItensPorId(registros);
 
     return [
+      '<div class="geapa-pattern geapa-pattern-dashboard">',
       '<section class="frequency-section" aria-labelledby="frequencia-resumo-titulo">',
       '<h2 id="frequencia-resumo-titulo">Resumo do ciclo</h2>',
       !payloadAntigo && ciclos.length ? montarFiltroCicloFrequencia(ciclos, cicloAtual) : '',
       !payloadAntigo && cicloAtual ? montarResumoFrequencia(resumo, registros.length, (data || {}).ultimaAtualizacao) : '',
       emCache ? '<p class="updated-at">Atualizando em segundo plano...</p>' : '',
       payloadAntigo ? montarAvisoFrequenciaDetalhadaIndisponivel(data || {}) : '',
-
-
       '</section>',
       pendencias.length ? montarBlocoPendenciasFrequencia(pendencias) : '',
       payloadAntigo ? '' : montarHistoricoFrequencia(registros, registrosFiltrados, definicao),
-      !payloadAntigo && naoResolvidos.length ? '<section class="frequency-section"><h2>Pendente de reconciliação de ciclo (' + naoResolvidos.length + ')</h2><p>Estes registros estão preservados e não integram os totais de nenhum ciclo.</p>' + naoResolvidos.map(function(r){return '<p>' + ui.escaparHtml(r.tituloAtividade || r.idAtividade) + ' · ' + ui.escaparHtml(r.statusPresencaRotulo || '') + '</p>';}).join('') + '</section>' : ''
+      !payloadAntigo && naoResolvidos.length ? '<section class="frequency-section"><h2>Pendente de reconciliação de ciclo (' + naoResolvidos.length + ')</h2><p>Estes registros estão preservados e não integram os totais de nenhum ciclo.</p>' + naoResolvidos.map(function(r){return '<p>' + ui.escaparHtml(r.tituloAtividade || r.idAtividade) + ' · ' + ui.escaparHtml(r.statusPresencaRotulo || '') + '</p>';}).join('') + '</section>' : '',
+      '</div>'
     ].join('');
   }
 
@@ -650,20 +691,66 @@
       }
     });
 
+    var atualizacaoPt = ultimaAtualizacao ? formatarDataHoraPtBr(ultimaAtualizacao) : '';
     return [
       global.PortalDesign.metrics(partes.map(function(item){return [item[0],formatarValor(item[1])];})),
       dados.mensagemPortal ? '<p class="status-message">' + ui.escaparHtml(dados.mensagemPortal) + '</p>' : '',
-      ultimaAtualizacao
-        ? '<p class="updated-at">Atualizado em: ' + ui.escaparHtml(formatarValor(ultimaAtualizacao)) + '</p>'
+      atualizacaoPt
+        ? '<p class="updated-at">Atualizado em: ' + ui.escaparHtml(atualizacaoPt) + '</p>'
         : ''
     ].join('');
   }
 
   function montarRegistrosFrequencia(registros) {
     return [
-      '<div class="presentation-actions-list">',
-      registros.map(function montar(registro) { return montarCardFrequencia(registro, false); }).join(''),
+      '<div class="geapa-table-wrap">',
+      '<table class="geapa-table geapa-frequency-table">',
+      '<thead><tr>',
+      '<th scope="col">Data</th>',
+      '<th scope="col">Atividade</th>',
+      '<th scope="col">Presença</th>',
+      '<th scope="col">Justificativa e prazo</th>',
+      '<th scope="col">Ação</th>',
+      '</tr></thead>',
+      '<tbody>',
+      registros.map(function montar(registro) { return montarLinhaFrequencia(registro); }).join(''),
+      '</tbody>',
+      '</table>',
       '</div>'
+    ].join('');
+  }
+
+  function montarLinhaFrequencia(registro) {
+    var id = obterIdItem(registro);
+    var titulo = registro.tituloAtividade || registro.tituloPublico || registro.idAtividade || 'Atividade';
+    var status = registro.statusPresencaRotulo || registro.statusPresenca || 'Registro';
+    var codigoPresenca = registro.statusPresenca || registro.codigoPresenca || status;
+    var acao = montarAcaoJustificativaFrequencia(registro, id);
+    var consultavel = acao.includes('data-portal-v2-action="justificativa-ver"');
+    if(consultavel)acao=acao.replace('data-portal-v2-action="justificativa-ver"','data-geapa-primary data-portal-v2-action="justificativa-ver"');
+    var permiteExibirPrazo = !ehPresencaFrequencia(registro) && temJustificativaFrequencia(registro);
+    var prazo = permiteExibirPrazo
+      ? formatarDataCurtaPendencia(registro.dataLimiteJustificativa || registro.prazoJustificativa)
+      : '';
+    var foraPrazo = permiteExibirPrazo && justificativaForaPrazo(registro);
+    var detalhesJustificativa = [
+      registro.statusJustificativa ? seloSituacao(formatarValor(registro.statusJustificativa), registro.statusJustificativa, 'attendance') : '<span class="geapa-empty-value">—</span>',
+      prazo ? '<span class="muted-inline">Prazo: ' + ui.escaparHtml(foraPrazo ? 'encerrado em ' + prazo : 'até ' + prazo) + '</span>' : '',
+      foraPrazo ? seloSituacao('Fora do prazo', 'FORA_DO_PRAZO', 'attendance') : '',
+      registro.mensagemPrazoExtraordinario ? '<span class="muted-inline">' + ui.escaparHtml(registro.mensagemPrazoExtraordinario) + '</span>' : '',
+      registro.mensagemPortal ? '<span class="muted-inline">' + ui.escaparHtml(registro.mensagemPortal) + '</span>' : ''
+    ].filter(Boolean).join(' ');
+
+    estado.itensPorId[id] = registro;
+
+    return [
+      '<tr data-geapa-filterable="1"', consultavel ? ' data-geapa-card tabindex="0" aria-label="Justificativa: ' + ui.escaparHtml(titulo) + '"' : '', '>',
+      '<td>' + ui.escaparHtml(formatarDataCurtaPendencia(registro.dataAtividade) || formatarDataPtBr(registro.dataAtividade)) + '</td>',
+      '<td><strong>' + ui.escaparHtml(formatarValor(titulo)) + '</strong></td>',
+      '<td>' + seloSituacao(formatarValor(status), codigoPresenca, 'attendance') + '</td>',
+      '<td>' + detalhesJustificativa + '</td>',
+      '<td>' + (acao || '<span class="geapa-empty-value">—</span>') + '</td>',
+      '</tr>'
     ].join('');
   }
 
@@ -671,6 +758,7 @@
     var id = obterIdItem(registro);
     var titulo = registro.tituloAtividade || registro.tituloPublico || registro.idAtividade || 'Atividade';
     var status = registro.statusPresencaRotulo || registro.statusPresenca || 'Registro';
+    var codigoPresenca = registro.statusPresenca || registro.codigoPresenca || status;
     var acao = montarAcaoJustificativaFrequencia(registro, id);
     var consultavel = acao.includes('data-portal-v2-action="justificativa-ver"');
     if(consultavel)acao=acao.replace('data-portal-v2-action="justificativa-ver"','data-geapa-primary data-portal-v2-action="justificativa-ver"');
@@ -685,13 +773,13 @@
     return [
       '<article class="presentation-action-card', destaquePendencia ? ' frequency-pendency-card' : '', '"', consultavel ? ' data-geapa-card tabindex="0" aria-label="Justificativa: '+ui.escaparHtml(titulo)+'"' : '', '>',
       '<div class="presentation-card-topline">',
-      '<span>' + ui.escaparHtml(formatarDataCurtaPendencia(registro.dataAtividade) || formatarValor(registro.dataAtividade)) + '</span>',
-      '<span>' + ui.escaparHtml(formatarValor(status)) + '</span>',
-      foraPrazo ? '<span>FORA DO PRAZO</span>' : '',
+      '<span>' + ui.escaparHtml(formatarDataCurtaPendencia(registro.dataAtividade) || formatarDataPtBr(registro.dataAtividade)) + '</span>',
+      seloSituacao(formatarValor(status), codigoPresenca, 'attendance'),
+      foraPrazo ? seloSituacao('Fora do prazo', 'FORA_DO_PRAZO', 'attendance') : '',
       '</div>',
       '<div class="presentation-action-main"><div>',
       '<h3>' + ui.escaparHtml(formatarValor(titulo)) + '</h3>',
-      registro.statusJustificativa ? '<p>Justificativa: ' + ui.escaparHtml(formatarValor(registro.statusJustificativa)) + '</p>' : '',
+      registro.statusJustificativa ? '<p>Justificativa: ' + seloSituacao(formatarValor(registro.statusJustificativa), registro.statusJustificativa, 'attendance') + '</p>' : '',
       prazo ? '<p>Prazo para justificar: ' + ui.escaparHtml(foraPrazo ? 'encerrado em ' + prazo : 'até ' + prazo) + '</p>' : '',
       registro.mensagemPrazoExtraordinario ? '<p>'+ui.escaparHtml(registro.mensagemPrazoExtraordinario)+'</p>' : '',
       registro.mensagemPortal ? '<p>' + ui.escaparHtml(registro.mensagemPortal) + '</p>' : '',
@@ -829,6 +917,20 @@
     return String((item || {}).idApresentacao || (item || {}).idJustificativa || (item || {}).idRegistroPresenca || (item || {}).idPendencia || (item || {}).idAtividade || '').trim();
   }
 
+  function montarItemChecklist(rotulo, statusRaw, detalheHtml, acoesHtml) {
+    var statusLabel = statusRaw ? formatarValor(statusRaw) : 'Não informado';
+    var badgeHtml = seloSituacao(statusLabel, statusRaw || 'PENDENTE', 'presentation');
+    return [
+      '<div class="geapa-checklist-row">',
+      '<div class="geapa-checklist-main"><strong>' + ui.escaparHtml(rotulo) + '</strong>',
+      badgeHtml,
+      detalheHtml ? '<div class="muted-inline">' + detalheHtml + '</div>' : '',
+      '</div>',
+      acoesHtml ? '<div class="geapa-checklist-actions">' + acoesHtml + '</div>' : '',
+      '</div>'
+    ].join('');
+  }
+
   function montarMinhasApresentacoes(itens) {
     return [
       '<div class="presentation-actions-list">',
@@ -837,35 +939,54 @@
         var acoesMembro = obterAcoesMembro(item);
         var eixos = renderizarEixos(item);
         var material = renderizarMaterialApresentacao(item, acoesMembro) + renderizarHistoricoMaterial(item);
+        var statusFoto = obterStatusFotoReuniao(item);
+        var fotoObrigatoria = Boolean((item || {}).fotoReuniaoObrigatoria === true || ((item || {}).blocoFotoReuniao || {}).fotoReuniaoObrigatoria === true || ((item || {}).blocoFotoReuniao || {}).obrigatoria === true);
         var foto = renderizarFotoReuniao(item, acoesMembro);
-    if(foto && item.mensagemFotoReuniao)foto += '<p class="presentation-pendency-text">'+ui.escaparHtml(item.mensagemFotoReuniao)+'</p>';
+        if(foto && item.mensagemFotoReuniao)foto += '<p class="presentation-pendency-text">'+ui.escaparHtml(item.mensagemFotoReuniao)+'</p>';
         var pasta = renderizarPastaAtividade(item, acoesMembro);
-        var recursos = montarRecursosApresentacao(material, foto, pasta);
-        var acoes = (item.canonicalThemeWithdrawalAvailable?botaoAcao('retirar-tema',id,'Retirar proposta de tema','secondary'):'') + montarAcoesMinhasApresentacoes(item, id, acoesMembro) + (item.canonicalFinalizationAvailable?botaoAcao('finalizacao',id,'Título final e divulgação','secondary'):'') + (item.canonicalCompatibilityAvailable?botaoAcao('compatibilidade',id,'Compatibilidade temática','secondary'):'') +  (item.canonicalCalendarAvailable?botaoAcao('agenda',id,'Agenda da apresentação','secondary'):'') + (item.canonicalDynamicAvailable?botaoAcao('dinamica',id,'Dinâmica e histórico','secondary'):'');
+        var listaAcoes = listarAcoesMinhasApresentacoes(item, id, acoesMembro);
+        var botoesAcoes = listaAcoes.botoes;
+        var primaria = '';
+        var secundarias = botoesAcoes.slice();
+        var idxPrimary = botoesAcoes.findIndex(function(b) { return b.indexOf('class="primary-button') >= 0; });
+        if (idxPrimary >= 0) {
+          primaria = botoesAcoes[idxPrimary];
+          secundarias.splice(idxPrimary, 1);
+        } else if (botoesAcoes.length === 1) {
+          primaria = botoesAcoes[0];
+          secundarias = [];
+        }
+        var checklistLinhas = [
+          item.statusTituloEixo || item.mensagemTituloEixo || eixos
+            ? montarItemChecklist('Título e eixos', item.statusTituloEixo || 'PENDENTE', eixos + (item.mensagemTituloEixo ? ' · ' + ui.escaparHtml(item.mensagemTituloEixo) : ''), '')
+            : '',
+          montarItemChecklist('Slide / material', item.statusMaterial || 'PENDENTE', material, ''),
+          (statusFoto !== 'NAO_SE_APLICA' || fotoObrigatoria || foto)
+            ? montarItemChecklist('Foto da reunião', statusFoto || (fotoObrigatoria ? 'PENDENTE' : 'Opcional'), foto || (fotoObrigatoria ? '' : 'Entrega opcional para esta atividade.'), '')
+            : ''
+        ].filter(Boolean).join('');
 
         return [
           '<article class="presentation-action-card">',
           '<div class="presentation-card-topline">',
-          '<span>' + ui.escaparHtml(formatarValor(item.dataAtividade)) + '</span>',
+          '<span>' + ui.escaparHtml(formatarDataPtBr(item.dataAtividade)) + '</span>',
           '<span>' + ui.escaparHtml(global.PortalDesign.academicSemesterLabel(item)) + '</span>',
-          item.cycleId || item.historicalCycleId ? '<span>Ciclo: ' + ui.escaparHtml(item.cycleId || item.historicalCycleId) + '</span>' : '',
-          item.statusApresentacao ? '<span>' + ui.escaparHtml(formatarValor(item.statusApresentacao)) + '</span>' : '',
+          item.cycleId || item.historicalCycleId ? '<span>Ciclo ' + ui.escaparHtml(item.cycleId || item.historicalCycleId) + '</span>' : '',
+          item.statusApresentacao ? seloSituacao(formatarValor(item.statusApresentacao), item.statusApresentacao, 'presentation') : '',
           '</div>',
           '<div class="presentation-action-main">',
           '<div>',
           '<h3>' + ui.escaparHtml(formatarValor(obterTituloApresentacao(item))) + '</h3>',
           eixos ? '<p>' + eixos + '</p>' : '',
           '</div>',
-          '<div class="presentation-status-stack">',
-          item.statusTituloEixo ? '<small>Titulo/eixos: ' + ui.escaparHtml(formatarValor(item.statusTituloEixo)) + '</small>' : '',
-          item.statusMaterial ? '<small>Slide: ' + ui.escaparHtml(formatarValor(item.statusMaterial)) + '</small>' : '',
-          item.statusFotoReuniao ? '<small>Foto da reuniao: ' + ui.escaparHtml(formatarValor(item.statusFotoReuniao)) + '</small>' : '',
           '</div>',
-          '</div>',
-          item.mensagemTituloEixo ? '<p class="presentation-pendency-text">' + ui.escaparHtml(item.mensagemTituloEixo) + '</p>' : '',
           item.recordMode === 'HISTORICAL_PARTIAL' ? '<p class="muted-inline">Estados transcritos do histórico. Recebimento não significa aprovação; arquivos continuam sujeitos à autorização de acesso.</p>' : '',
-          recursos,
-          acoes ? global.PortalDesign.actionDisclosure(acoes) : '',
+          checklistLinhas ? '<div class="geapa-checklist">' + checklistLinhas + '</div>' : '',
+          pasta ? '<div class="presentation-resource-row"><div><strong>Pasta da atividade</strong>' + pasta + '</div></div>' : '',
+          listaAcoes.registroPosterior || '',
+          (primaria || secundarias.length)
+            ? '<div class="presentation-card-actions">' + primaria + (secundarias.length ? global.PortalDesign.actionDisclosure(secundarias.join('')) : '') + '</div>'
+            : '',
           '</article>'
         ].join('');
       }).join(''),
@@ -873,10 +994,11 @@
     ].join('');
   }
 
-  function montarAcoesMinhasApresentacoes(item, id, acoesMembro) {
+  function listarAcoesMinhasApresentacoes(item, id, acoesMembro) {
     var botoes = [];
+    var registroPosterior = '';
     if(acoesMembro && acoesMembro.podeRegularizarTituloEixo === true)botoes.push(botaoAcao('regularizar-titulo-eixo',id,'Regularizar título/eixos','primary'));
-    if(item.registroPosteriorTema)botoes.push('<div data-theme-documentary-record><strong>Registro documental posterior — sem aprovação temática</strong><p>'+ui.escaparHtml(item.registroPosteriorTema.title||'')+'<br>'+ui.escaparHtml(item.registroPosteriorTema.summary||'')+'</p><small>'+ui.escaparHtml(new Date(item.registroPosteriorTema.recordedAt).toLocaleString('pt-BR'))+'</small></div>');
+    if(item.registroPosteriorTema)registroPosterior='<div data-theme-documentary-record><strong>Registro documental posterior — sem aprovação temática</strong><p>'+ui.escaparHtml(item.registroPosteriorTema.title||'')+'<br>'+ui.escaparHtml(item.registroPosteriorTema.summary||'')+'</p><small>'+ui.escaparHtml(formatarDataHoraPtBr(item.registroPosteriorTema.recordedAt))+'</small></div>';
     var temTituloOuEixo = Boolean(item.tema || item.titulo || item.eixoTematicoPrincipal || item.eixoTematicoSecundario);
     var acoes = acoesMembro || {};
 
@@ -896,7 +1018,18 @@
       botoes.push(botaoAcao('foto-reuniao', id, 'Reenviar foto da reuniao', 'primary'));
     }
 
-    return botoes.join('');
+    if (item.canonicalThemeWithdrawalAvailable) botoes.push(botaoAcao('retirar-tema',id,'Retirar proposta de tema','secondary'));
+    if (item.canonicalFinalizationAvailable) botoes.push(botaoAcao('finalizacao',id,'Título final e divulgação','secondary'));
+    if (item.canonicalCompatibilityAvailable) botoes.push(botaoAcao('compatibilidade',id,'Compatibilidade temática','secondary'));
+    if (item.canonicalCalendarAvailable) botoes.push(botaoAcao('agenda',id,'Agenda da apresentação','secondary'));
+    if (item.canonicalDynamicAvailable) botoes.push(botaoAcao('dinamica',id,'Dinâmica e histórico','secondary'));
+
+    return { botoes: botoes, registroPosterior: registroPosterior };
+  }
+
+  function montarAcoesMinhasApresentacoes(item, id, acoesMembro) {
+    var lista = listarAcoesMinhasApresentacoes(item, id, acoesMembro);
+    return (lista.registroPosterior || '') + lista.botoes.join('');
   }
 
   function montarPendenciasApresentacoes(itens) {
@@ -929,56 +1062,48 @@
         var podeRevisarTitulo = statusPermiteRevisaoTitulo(statusTitulo);
         var podeRejeitarTitulo = statusPermiteRejeicaoTitulo(statusTitulo);
         var podeRevisarMaterial = statusPermiteRevisaoMaterial(statusMaterial);
-        var acoesTitulo = [
-
-          acoesGestao.podeRevogarRegularizacaoTema === true ? '<span class="status-pill">Regularização autorizada</span>'+botaoAcao('revogar-tema',id,'Revogar autorização','secondary') : '',
+        var acoesLista = [
+          acoesGestao.podeRevogarRegularizacaoTema === true ? botaoAcao('revogar-tema',id,'Revogar autorização','secondary') : '',
           acoesGestao.podeRegistrarRegularizacaoTema === true ? botaoAcao('registrar-tema',id,'Registro administrativo extraordinário','secondary') : '',
-          item.registroPosteriorTema ? '<p>Registro documental posterior: '+ui.escaparHtml(item.registroPosteriorTema.title||item.registroPosteriorTema.summary||'')+' — sem aprovação temática.</p>' : '',
-          acoesGestao.podeAprovarTituloEixo === true && podeRevisarTitulo
-            ? botaoAcao('revisar-titulo-aprovar', id, 'Aprovar titulo/eixos', 'primary')
-            : '',
-          acaoGestaoAtiva(acoesGestao, ['podeEditarAprovarTituloEixo', 'podeEditarEAprovarTituloEixo']) && podeRevisarTitulo
-            ? botaoAcao('revisar-titulo-editar-aprovar', id, 'Editar e aprovar', 'secondary')
-            : '',
-          acoesGestao.podeSolicitarAjusteTituloEixo === true && podeRevisarTitulo
-            ? botaoAcao('revisar-titulo-ajuste', id, 'Solicitar ajuste', 'warning')
-            : '',
-          acaoGestaoAtiva(acoesGestao, ['podeReprovarTituloEixo', 'podeRejeitarPropostaTema']) && podeRejeitarTitulo
-            ? botaoAcao('revisar-titulo-reprovar', id, 'Rejeitar proposta de tema', 'warning')
-            : ''
-        ].join('');
-        var acoesMaterial = [
-          acoesGestao.podeAprovarMaterial === true && podeRevisarMaterial
-            ? botaoAcao('revisar-material-aprovar', id, 'Aprovar slide', 'primary')
-            : '',
-          acoesGestao.podeSolicitarAjusteMaterial === true && podeRevisarMaterial
-            ? botaoAcao('revisar-material-ajuste', id, 'Solicitar ajuste do slide', 'warning')
-            : '',
-          acoesGestao.podeDispensarMaterial === true
-            ? botaoAcao('revisar-material-dispensar', id, 'Dispensar slide', 'warning')
-            : ''
-        ].join('');
-        var acoesFoto = [
-          acoesGestao.podeEnviarFotoReuniao === true
-            ? botaoAcao('foto-reuniao', id, statusFoto === 'AJUSTE_SOLICITADO' ? 'Reenviar foto' : 'Enviar foto da reuniao', 'primary')
-            : '',
-          acoesGestao.podeAprovarFotoReuniao === true && statusPermiteRevisaoFoto(statusFoto)
-            ? botaoAcao('revisar-foto-aprovar', id, 'Aprovar foto', 'primary')
-            : '',
-          acoesGestao.podeSolicitarAjusteFotoReuniao === true && statusPermiteRevisaoFoto(statusFoto)
-            ? botaoAcao('revisar-foto-ajuste', id, 'Solicitar ajuste da foto', 'warning')
-            : '',
-          acoesGestao.podeDispensarFotoReuniao === true
-            ? botaoAcao('revisar-foto-dispensar', id, 'Dispensar foto', 'warning')
-            : ''
-        ].join('');
-        var acoes = (item.canonicalMaterialityAvailable?botaoAcao('classificar-tema',id,'Classificar alteração do tema','secondary'):'') + (item.canonicalFinalizationAvailable?botaoAcao('finalizacao',id,'Título final e divulgação','secondary'):'') + (item.canonicalCalendarAvailable?botaoAcao('agenda',id,'Agenda da apresentação','secondary'):'') + (item.canonicalCompatibilityAvailable?botaoAcao('compatibilidade',id,'Compatibilidade temática','secondary'):'') + (item.canonicalDynamicAvailable?botaoAcao('dinamica',id,'Dinâmica e histórico','secondary'):'') + acoesTitulo + acoesMaterial + acoesFoto + (item.canonicalRealizationAvailable?botaoAcao('realizacao',id,'Realização e histórico','secondary'):'');
+          acoesGestao.podeAprovarTituloEixo === true && podeRevisarTitulo ? botaoAcao('revisar-titulo-aprovar', id, 'Aprovar titulo/eixos', 'primary') : '',
+          acaoGestaoAtiva(acoesGestao, ['podeEditarAprovarTituloEixo', 'podeEditarEAprovarTituloEixo']) && podeRevisarTitulo ? botaoAcao('revisar-titulo-editar-aprovar', id, 'Editar e aprovar', 'secondary') : '',
+          acoesGestao.podeSolicitarAjusteTituloEixo === true && podeRevisarTitulo ? botaoAcao('revisar-titulo-ajuste', id, 'Solicitar ajuste', 'warning') : '',
+          acaoGestaoAtiva(acoesGestao, ['podeReprovarTituloEixo', 'podeRejeitarPropostaTema']) && podeRejeitarTitulo ? botaoAcao('revisar-titulo-reprovar', id, 'Rejeitar proposta de tema', 'warning') : '',
+          acoesGestao.podeAprovarMaterial === true && podeRevisarMaterial ? botaoAcao('revisar-material-aprovar', id, 'Aprovar slide', 'primary') : '',
+          acoesGestao.podeSolicitarAjusteMaterial === true && podeRevisarMaterial ? botaoAcao('revisar-material-ajuste', id, 'Solicitar ajuste do slide', 'warning') : '',
+          acoesGestao.podeDispensarMaterial === true ? botaoAcao('revisar-material-dispensar', id, 'Dispensar slide', 'warning') : '',
+          acoesGestao.podeEnviarFotoReuniao === true ? botaoAcao('foto-reuniao', id, statusFoto === 'AJUSTE_SOLICITADO' ? 'Reenviar foto' : 'Enviar foto da reuniao', 'primary') : '',
+          acoesGestao.podeAprovarFotoReuniao === true && statusPermiteRevisaoFoto(statusFoto) ? botaoAcao('revisar-foto-aprovar', id, 'Aprovar foto', 'primary') : '',
+          acoesGestao.podeSolicitarAjusteFotoReuniao === true && statusPermiteRevisaoFoto(statusFoto) ? botaoAcao('revisar-foto-ajuste', id, 'Solicitar ajuste da foto', 'warning') : '',
+          acoesGestao.podeDispensarFotoReuniao === true ? botaoAcao('revisar-foto-dispensar', id, 'Dispensar foto', 'warning') : '',
+          item.canonicalMaterialityAvailable ? botaoAcao('classificar-tema',id,'Classificar alteração do tema','secondary') : '',
+          item.canonicalFinalizationAvailable ? botaoAcao('finalizacao',id,'Título final e divulgação','secondary') : '',
+          item.canonicalCalendarAvailable ? botaoAcao('agenda',id,'Agenda da apresentação','secondary') : '',
+          item.canonicalCompatibilityAvailable ? botaoAcao('compatibilidade',id,'Compatibilidade temática','secondary') : '',
+          item.canonicalDynamicAvailable ? botaoAcao('dinamica',id,'Dinâmica e histórico','secondary') : '',
+          item.canonicalRealizationAvailable ? botaoAcao('realizacao',id,'Realização e histórico','secondary') : ''
+        ].filter(Boolean);
+        var acaoPrimaria = '';
+        var acoesSecundarias = acoesLista.slice();
+        var idxPrim = acoesLista.findIndex(function(b) { return b.indexOf('class="primary-button') >= 0; });
+        if (idxPrim >= 0) {
+          acaoPrimaria = acoesLista[idxPrim];
+          acoesSecundarias.splice(idxPrim, 1);
+        } else if (acoesLista.length === 1) {
+          acaoPrimaria = acoesLista[0];
+          acoesSecundarias = [];
+        }
         var material = renderizarLinkMaterialGestao(item) + renderizarHistoricoMaterial(item);
         var foto = renderizarFotoReuniao(item);
         var badges = montarBadgesPendencia(item, statusTitulo, statusMaterial, statusFoto);
         var resumoPendencias = montarResumoPendencias(item, statusTitulo, statusMaterial, statusFoto);
         var dataPeriodo = montarDataPeriodoPendencia(item);
         var eixos = obterEixosTexto(item);
+        var checklistGestao = [
+          montarItemChecklist('Título e eixos', statusTitulo || 'PENDENTE', (eixos || 'Eixos ainda não informados') + (acoesGestao.podeRevogarRegularizacaoTema === true ? ' · Regularização autorizada' : ''), ''),
+          montarItemChecklist('Slide / material', statusMaterial || 'PENDENTE', material, ''),
+          montarItemChecklist('Foto da reunião', statusFoto || 'PENDENTE', foto, '')
+        ].join('');
 
         return [
           '<article class="presentation-action-card">',
@@ -989,16 +1114,13 @@
           '<p>Atividade: ' + ui.escaparHtml(formatarValor(tituloAtividade)) + '</p>',
           '<h3>' + ui.escaparHtml(titulo) + '</h3>',
           apresentador ? '<p>Apresentador: ' + ui.escaparHtml(apresentador) + '</p>' : '',
-          '<p>Eixos: ' + ui.escaparHtml(eixos || 'ainda nao informados') + '</p>',
           '</div>',
           '</div>',
+          item.registroPosteriorTema ? '<p class="presentation-pendency-text">Registro documental posterior: '+ui.escaparHtml(item.registroPosteriorTema.title||item.registroPosteriorTema.summary||'')+' — sem aprovação temática.</p>' : '',
           resumoPendencias,
-          material || foto ? '<div class="presentation-resource-row">' +
-            (material ? '<div><strong>Slide/material da apresentacao</strong>' + material + '</div>' : '') +
-            (foto ? '<div><strong>Foto da reuniao</strong>' + foto + '</div>' : '') +
-            '</div>' : '',
-          acoes
-            ? global.PortalDesign.actionDisclosure(acoes)
+          '<div class="geapa-checklist">' + checklistGestao + '</div>',
+          (acaoPrimaria || acoesSecundarias.length)
+            ? '<div class="presentation-card-actions">' + acaoPrimaria + (acoesSecundarias.length ? global.PortalDesign.actionDisclosure(acoesSecundarias.join('')) : '') + '</div>'
             : '',
           '</article>'
         ].join('');
@@ -1009,7 +1131,7 @@
 
   function botoesJustificativa(item,id){var acoes=obterAcoesGestaoJustificativa(item);return [acoes.podeDeferir?botaoAcao('justificativa-deferir',id,'Deferir','primary'):'',acoes.podeAbonar?botaoAcao('justificativa-abonar',id,'Abonar','primary'):'',acoes.podeIndeferir?botaoAcao('justificativa-indeferir',id,'Indeferir','warning'):'',acoes.podeSolicitarAjuste?botaoAcao('justificativa-ajuste',id,'Solicitar ajuste','warning'):''].join('');}
   function montarFiltrosJustificativas(itens){return '<details class="geapa-filters"><summary>Filtros <span data-geapa-filter-active></span></summary><label>Status<select data-geapa-collection-filter><option value="">Todos</option>'+Array.from(new Set(itens.map(obterStatusJustificativa))).filter(Boolean).map(function(status){return '<option value="'+ui.escaparHtml(status)+'">'+ui.escaparHtml(status)+'</option>';}).join('')+'</select></label></details>';}
-  function montarPendenciasJustificativas(itens){return '<div class="presentation-actions-list">'+itens.map(function(item){var id=obterIdItem(item),status=obterStatusJustificativa(item),title=item.tituloPublico||item.tituloAtividade||'Atividade';estado.itensPorId[id]=item;return '<article class="presentation-action-card geapa-justification-card" data-geapa-card tabindex="0" aria-label="Justificativa de '+ui.escaparHtml(item.nomeMembro||item.nomePessoa||item.nomeParticipante||item.nome||'Membro')+'" data-geapa-status="'+ui.escaparHtml(status)+'"><div class="presentation-card-topline"><span>'+ui.escaparHtml(status||'ENVIADA')+'</span>'+(justificativaForaPrazo(item)?'<span>Fora do prazo</span>':'')+'</div><button type="button" class="geapa-record-title" data-geapa-primary data-portal-v2-action="justificativa-ver" data-id-apresentacao="'+ui.escaparHtml(id)+'">'+ui.escaparHtml(title)+'</button><p class="geapa-person-name">'+ui.escaparHtml(item.nomeMembro||item.nomePessoa||item.nomeParticipante||item.nome||'Membro')+'</p><dl class="geapa-record-facts">'+global.PortalDesign.fact('Atividade',formatarDataCurtaPendencia(item.dataAtividade))+global.PortalDesign.fact('Motivo',item.motivoCategoria||item.motivoDeclarado)+global.PortalDesign.fact('Enviada em',formatarDataCurtaPendencia(item.enviadaEm||item.dataEnvio))+'</dl>'+(item.impedimentoAnalise?'<p class="section-note">'+ui.escaparHtml(item.impedimentoAnalise)+'</p>':'')+global.PortalDesign.actionDisclosure(botoesJustificativa(item,id))+'</article>';}).join('')+'</div>';}
+  function montarPendenciasJustificativas(itens){return '<div class="presentation-actions-list">'+itens.map(function(item){var id=obterIdItem(item),status=obterStatusJustificativa(item),title=item.tituloPublico||item.tituloAtividade||'Atividade';estado.itensPorId[id]=item;return '<article class="presentation-action-card geapa-justification-card" data-geapa-card tabindex="0" aria-label="Justificativa de '+ui.escaparHtml(item.nomeMembro||item.nomePessoa||item.nomeParticipante||item.nome||'Membro')+'" data-geapa-status="'+ui.escaparHtml(status)+'"><div class="presentation-card-topline">'+seloSituacao(formatarValor(status||'ENVIADA'),status||'ENVIADA','attendance')+(justificativaForaPrazo(item)?seloSituacao('Fora do prazo','FORA_DO_PRAZO','attendance'):'')+'</div><button type="button" class="geapa-record-title" data-geapa-primary data-portal-v2-action="justificativa-ver" data-id-apresentacao="'+ui.escaparHtml(id)+'">'+ui.escaparHtml(title)+'</button><p class="geapa-person-name">'+ui.escaparHtml(item.nomeMembro||item.nomePessoa||item.nomeParticipante||item.nome||'Membro')+'</p><dl class="geapa-record-facts">'+global.PortalDesign.fact('Atividade',formatarDataCurtaPendencia(item.dataAtividade))+global.PortalDesign.fact('Motivo',item.motivoCategoria||item.motivoDeclarado)+global.PortalDesign.fact('Enviada em',formatarDataCurtaPendencia(item.enviadaEm||item.dataEnvio))+'</dl>'+(item.impedimentoAnalise?'<p class="section-note">'+ui.escaparHtml(item.impedimentoAnalise)+'</p>':'')+global.PortalDesign.actionDisclosure(botoesJustificativa(item,id))+'</article>';}).join('')+'</div>';}
 
   function agruparPendenciasPorApresentacao(itens) {
     var mapa = {};
@@ -4347,6 +4469,16 @@
 
     if (valor === undefined || valor === null || valor === '') {
       return '-';
+    }
+
+    if (typeof valor === 'string') {
+      var trimmed = valor.trim();
+      if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(trimmed)) {
+        return formatarDataHoraPtBr(trimmed) || trimmed;
+      }
+      if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return formatarDataPtBr(trimmed);
+      }
     }
 
     return String(valor).replace(/_/g, ' ');

@@ -1,0 +1,301 @@
+/* Componentes Compartilhados V2 — 26 componentes sobre tokens semânticos */
+
+*, *::before, *::after { box-sizing: border-box; }
+[hidden] { display: none !important; }
+
+body {
+  margin: 0;
+  font-family: var(--geapa-font-sans);
+  font-size: 15px;
+  line-height: 1.55;
+  color: var(--geapa-text-primary);
+  background: var(--geapa-surface-canvas);
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.tabular-nums { font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); border: 0; }
+
+:is(button, a, input, select, textarea, summary, [tabindex="0"]):focus-visible {
+  outline: var(--geapa-focus-ring-width) solid var(--geapa-focus-ring-color);
+  outline-offset: var(--geapa-focus-ring-offset);
+}
+
+/* 1. Botões */
+.v2-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: var(--geapa-control-min-height); padding: 9px 16px;
+  border-radius: var(--geapa-radius-md); border: 1px solid transparent;
+  font: inherit; font-size: 14px; font-weight: 600; line-height: 1.2;
+  cursor: pointer; text-decoration: none; white-space: nowrap;
+  transition: background-color var(--geapa-motion-fast), border-color var(--geapa-motion-fast), color var(--geapa-motion-fast), box-shadow var(--geapa-motion-fast);
+}
+.v2-btn-sm { min-height: 36px; padding: 6px 12px; font-size: 13px; }
+.v2-btn-primary { background: var(--geapa-action-primary-bg); color: var(--geapa-action-primary-fg); }
+.v2-btn-primary:hover:not(:disabled) { background: var(--geapa-action-primary-bg-hover); }
+.v2-btn-secondary { background: var(--geapa-action-secondary-bg); color: var(--geapa-action-secondary-fg); border-color: var(--geapa-action-secondary-border); }
+.v2-btn-secondary:hover:not(:disabled) { background: var(--geapa-surface-subtle); border-color: var(--geapa-brand-primary); color: var(--geapa-brand-deep); }
+.v2-btn-ghost { background: transparent; color: var(--geapa-text-secondary); }
+.v2-btn-ghost:hover:not(:disabled) { background: var(--geapa-surface-subtle); color: var(--geapa-text-primary); }
+.v2-btn-danger { background: var(--geapa-action-danger-bg); color: var(--geapa-action-danger-fg); }
+.v2-btn-danger:hover:not(:disabled) { filter: brightness(0.92); }
+.v2-btn:disabled, .v2-btn[aria-disabled="true"] { opacity: 0.55; cursor: not-allowed; }
+
+/* 2. Botões Iconográficos */
+.v2-icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; position: relative;
+  min-width: 44px; min-height: 44px; width: 44px; height: 44px; padding: 0;
+  border-radius: var(--geapa-radius-md); border: 1px solid var(--geapa-border-subtle);
+  background: var(--geapa-surface-card); color: var(--geapa-text-primary);
+  cursor: pointer; transition: background-color var(--geapa-motion-fast), border-color var(--geapa-motion-fast);
+}
+.v2-icon-btn:hover:not(:disabled) { background: var(--geapa-surface-subtle); border-color: var(--geapa-border-strong); }
+.v2-icon-btn-ghost { border-color: transparent; background: transparent; }
+
+/* 3, 4, 5, 6, 7. Campos, Seletores, Checkboxes, Segmented, Datas */
+.v2-field { display: grid; gap: 6px; min-width: 0; }
+.v2-field-label { font-size: 13px; font-weight: 600; color: var(--geapa-text-secondary); }
+.v2-field-help { font-size: 12px; color: var(--geapa-text-muted); margin: 0; }
+.v2-input, .v2-select, .v2-textarea {
+  width: 100%; min-width: 0; min-height: var(--geapa-control-min-height);
+  padding: 10px 12px; border-radius: var(--geapa-radius-md);
+  border: 1px solid var(--geapa-border-strong); background: var(--geapa-surface-card);
+  color: var(--geapa-text-primary); font: inherit; font-size: 14px;
+  transition: border-color var(--geapa-motion-fast), box-shadow var(--geapa-motion-fast);
+}
+.v2-textarea { min-height: 96px; resize: vertical; }
+.v2-input:focus, .v2-select:focus, .v2-textarea:focus {
+  border-color: var(--geapa-brand-primary);
+  box-shadow: 0 0 0 3px rgba(31, 107, 69, 0.14);
+  outline: none;
+}
+.v2-input[readonly] { background: var(--geapa-surface-subtle); color: var(--geapa-text-secondary); }
+.v2-input[aria-invalid="true"] { border-color: var(--geapa-action-danger-bg); }
+.v2-field-error { font-size: 12.5px; color: var(--geapa-status-error-fg); font-weight: 600; margin: 0; }
+
+.v2-check {
+  display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 8px 0;
+  font-size: 14px; color: var(--geapa-text-primary); cursor: pointer;
+}
+.v2-check input[type="checkbox"], .v2-check input[type="radio"] {
+  width: 18px; height: 18px; margin: 2px 0 0; flex: 0 0 18px;
+  accent-color: var(--geapa-brand-primary); cursor: pointer;
+}
+
+.v2-segmented {
+  display: inline-flex; flex-wrap: wrap; gap: 4px; padding: 4px;
+  background: var(--geapa-surface-subtle); border: 1px solid var(--geapa-border-subtle);
+  border-radius: var(--geapa-radius-md);
+}
+.v2-segmented button {
+  min-height: 36px; padding: 6px 12px; border: 0; border-radius: var(--geapa-radius-sm);
+  background: transparent; color: var(--geapa-text-secondary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer;
+}
+.v2-segmented button[aria-pressed="true"] {
+  background: var(--geapa-surface-card); color: var(--geapa-brand-deep); box-shadow: var(--geapa-shadow-sm);
+}
+
+/* 8. Upload de documentos */
+.v2-upload {
+  display: grid; gap: 10px; padding: 16px;
+  border: 1.5px dashed var(--geapa-border-strong); border-radius: var(--geapa-radius-md);
+  background: var(--geapa-surface-subtle);
+}
+.v2-upload-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.v2-upload-meta { font-size: 12.5px; color: var(--geapa-text-secondary); }
+.v2-hash-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px;
+  border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-card);
+  border: 1px solid var(--geapa-border-subtle); font-family: var(--geapa-font-mono); font-size: 11.5px; color: var(--geapa-text-secondary);
+}
+
+/* 9. Cartões */
+.v2-card {
+  display: flex; flex-direction: column; gap: 14px; min-width: 0;
+  padding: var(--geapa-card-pad); background: var(--geapa-surface-card);
+  border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-lg);
+  box-shadow: var(--geapa-shadow-sm);
+}
+.v2-card-interactive {
+  cursor: pointer;
+  transition: transform var(--geapa-motion-fast), box-shadow var(--geapa-motion-fast), border-color var(--geapa-motion-fast);
+}
+.v2-card-interactive:hover { transform: translateY(-2px); box-shadow: var(--geapa-shadow-md); border-color: var(--geapa-border-brand); }
+.v2-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.v2-card-title { margin: 0; font-size: 16.5px; font-weight: 600; line-height: 1.35; color: var(--geapa-text-primary); }
+.v2-card-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-top: 12px; border-top: 1px solid var(--geapa-border-subtle); margin-top: auto; }
+
+/* 10. Tabelas */
+.v2-table-wrap {
+  width: 100%; overflow-x: auto; background: var(--geapa-surface-card);
+  border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-lg);
+  box-shadow: var(--geapa-shadow-sm);
+}
+.v2-table { width: 100%; border-collapse: collapse; min-width: 640px; }
+.v2-table th, .v2-table td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--geapa-border-subtle); font-size: 14px; vertical-align: middle; }
+.v2-table th { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--geapa-text-secondary); background: var(--geapa-surface-subtle); }
+.v2-table tbody tr:last-child td { border-bottom: 0; }
+.v2-table tbody tr:hover { background: var(--geapa-p-green-50); }
+
+/* 11. Listas de fatos */
+.v2-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0; }
+.v2-facts > div { min-width: 0; }
+.v2-facts dt { font-size: 12px; font-weight: 600; color: var(--geapa-text-muted); margin-bottom: 2px; }
+.v2-facts dd { margin: 0; font-size: 14px; color: var(--geapa-text-primary); overflow-wrap: anywhere; }
+
+/* 12. Abas */
+.v2-tabs {
+  display: flex; align-items: center; gap: 4px; overflow-x: auto;
+  border-bottom: 1px solid var(--geapa-border-subtle); margin-bottom: 20px; padding-bottom: 2px;
+}
+.v2-tab {
+  display: inline-flex; align-items: center; gap: 7px; flex: 0 0 auto;
+  min-height: 44px; padding: 10px 14px; border: 0; border-bottom: 2px solid transparent;
+  border-radius: var(--geapa-radius-sm) var(--geapa-radius-sm) 0 0;
+  background: transparent; color: var(--geapa-text-secondary); font: inherit; font-size: 14px; font-weight: 500;
+  cursor: pointer; text-decoration: none; white-space: nowrap;
+}
+.v2-tab:hover:not([aria-disabled="true"]) { background: var(--geapa-surface-subtle); color: var(--geapa-text-primary); }
+.v2-tab[aria-current="page"], .v2-tab[aria-selected="true"] {
+  color: var(--geapa-brand-primary); font-weight: 600; border-bottom-color: var(--geapa-brand-primary); background: var(--geapa-p-green-50);
+}
+.v2-tab-restricted { display: inline-flex; align-items: center; gap: 2px; color: var(--geapa-text-muted); }
+
+/* 13. Menus / Popover */
+.v2-popover-wrap { position: relative; display: inline-block; }
+.v2-popover {
+  position: absolute; right: 0; top: calc(100% + 8px); z-index: 60;
+  min-width: 240px; max-width: calc(100vw - 24px);
+  background: var(--geapa-surface-card); border: 1px solid var(--geapa-border-subtle);
+  border-radius: var(--geapa-radius-lg); box-shadow: var(--geapa-shadow-lg); padding: 8px;
+}
+.v2-menu-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; min-height: 40px; padding: 8px 12px; border: 0; border-radius: var(--geapa-radius-sm);
+  background: transparent; color: var(--geapa-text-primary); font: inherit; font-size: 14px; text-align: left; cursor: pointer;
+}
+.v2-menu-item:hover:not([aria-disabled="true"]) { background: var(--geapa-surface-subtle); }
+.v2-menu-item[aria-disabled="true"] { color: var(--geapa-text-muted); cursor: not-allowed; }
+
+/* 14. Paginação */
+.v2-pagination { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-top: 20px; }
+.v2-pagination-controls { display: flex; align-items: center; gap: 8px; }
+
+/* 15. Busca e Filtros */
+.v2-toolbar { display: grid; gap: 12px; margin-bottom: 18px; }
+.v2-toolbar-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.v2-search-box { flex: 1 1 260px; position: relative; }
+.v2-search-box svg { position: absolute; left: 12px; top: 50%; transform: translateY(-50%); color: var(--geapa-text-muted); pointer-events: none; }
+.v2-search-box .v2-input { padding-left: 38px; }
+.v2-filter-panel { padding: 14px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-md); background: var(--geapa-surface-card); }
+.v2-filter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+
+/* 16. Indicadores de Situação (Badges) */
+.v2-badge {
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 3px 9px; border-radius: var(--geapa-radius-full);
+  font-size: 12px; font-weight: 600; line-height: 1.4; white-space: nowrap;
+}
+.v2-badge-success { background: var(--geapa-status-success-bg); color: var(--geapa-status-success-fg); }
+.v2-badge-warning { background: var(--geapa-status-warning-bg); color: var(--geapa-status-warning-fg); }
+.v2-badge-danger  { background: var(--geapa-status-error-bg); color: var(--geapa-status-error-fg); }
+.v2-badge-info    { background: var(--geapa-status-info-bg); color: var(--geapa-status-info-fg); }
+.v2-badge-earth   { background: var(--geapa-brand-earth-soft); color: var(--geapa-brand-earth-text); }
+.v2-badge-neutral { background: var(--geapa-surface-subtle); color: var(--geapa-text-secondary); border: 1px solid var(--geapa-border-subtle); }
+
+/* 17. Notificações */
+.v2-notif-badge-dot {
+  position: absolute; top: 5px; right: 5px; min-width: 18px; height: 18px; padding: 0 5px;
+  border-radius: var(--geapa-radius-full); background: var(--geapa-brand-earth); color: #fff;
+  font-size: 11px; font-weight: 700; line-height: 18px; text-align: center;
+}
+.v2-notif-item {
+  display: grid; gap: 6px; padding: 14px 16px;
+  border-bottom: 1px solid var(--geapa-border-subtle); background: var(--geapa-surface-card);
+}
+.v2-notif-item.is-unread { background: var(--geapa-p-green-50); border-left: 3px solid var(--geapa-brand-primary); }
+
+/* 18. Avisos Contextuais (Callout) */
+.v2-callout {
+  display: flex; align-items: flex-start; gap: 12px; padding: 14px 16px;
+  border-radius: var(--geapa-radius-md); border: 1px solid var(--geapa-border-subtle);
+  background: var(--geapa-surface-card); font-size: 14px;
+}
+.v2-callout-info { background: var(--geapa-status-info-bg); border-color: #C7DDF0; color: var(--geapa-status-info-fg); }
+.v2-callout-warning { background: var(--geapa-status-warning-bg); border-color: var(--geapa-p-amber-300); color: var(--geapa-status-warning-fg); }
+.v2-callout-earth { background: var(--geapa-brand-earth-soft); border-color: #DFCFC0; color: var(--geapa-brand-earth-text); }
+.v2-callout-danger { background: var(--geapa-status-error-bg); border-color: #E7BFBF; color: var(--geapa-status-error-fg); }
+
+/* 19 & 26. Diálogos Modais & Confirmações */
+.v2-modal-backdrop, .v2-confirm-backdrop {
+  position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center;
+  padding: 20px; background: var(--geapa-surface-overlay);
+}
+.v2-confirm-backdrop { z-index: 1020; }
+.v2-modal-panel {
+  width: min(680px, 100%); max-height: calc(100dvh - 40px); display: flex; flex-direction: column;
+  background: var(--geapa-surface-card); border-radius: var(--geapa-radius-lg);
+  box-shadow: var(--geapa-shadow-lg); border: 1px solid var(--geapa-border-subtle); overflow: hidden;
+}
+.v2-modal-panel.is-wide { width: min(880px, 100%); }
+.v2-modal-head {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 16px;
+  padding: 18px 24px; border-bottom: 1px solid var(--geapa-border-subtle); background: var(--geapa-surface-card);
+}
+.v2-modal-body { padding: 20px 24px; overflow-y: auto; overscroll-behavior: contain; display: grid; gap: 16px; }
+.v2-modal-foot {
+  display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 10px;
+  padding: 16px 24px; border-top: 1px solid var(--geapa-border-subtle); background: var(--geapa-surface-subtle);
+}
+
+/* 20. Painel Lateral (Drawer de Detalhes) */
+.v2-drawer-backdrop {
+  position: fixed; inset: 0; z-index: 950; display: flex; justify-content: flex-end;
+  background: var(--geapa-surface-overlay);
+}
+.v2-drawer-panel {
+  width: min(500px, 100%); height: 100%; display: flex; flex-direction: column;
+  background: var(--geapa-surface-card); box-shadow: var(--geapa-shadow-lg); border-left: 1px solid var(--geapa-border-subtle);
+}
+
+/* 21, 22, 23. Erro, Estado Vazio, Loading/Skeleton */
+.v2-empty {
+  display: grid; justify-items: center; text-align: center; gap: 10px;
+  padding: 40px 24px; border: 1px dashed var(--geapa-border-strong); border-radius: var(--geapa-radius-lg);
+  background: var(--geapa-surface-card); color: var(--geapa-text-secondary);
+}
+.v2-skeleton {
+  height: 16px; border-radius: var(--geapa-radius-sm);
+  background: linear-gradient(90deg, var(--geapa-surface-subtle) 25%, var(--geapa-border-subtle) 50%, var(--geapa-surface-subtle) 75%);
+  background-size: 200% 100%; animation: v2shimmer 1.4s infinite;
+}
+@keyframes v2shimmer { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+
+/* 24. Recibo de Operação */
+.v2-receipt {
+  padding: 16px; border-radius: var(--geapa-radius-md); border: 1px solid var(--geapa-border-brand);
+  background: var(--geapa-p-green-50); display: grid; gap: 10px;
+}
+
+/* 25. Históricos / Timeline */
+.v2-timeline { list-style: none; margin: 0; padding: 0 0 0 20px; border-left: 2px solid var(--geapa-border-strong); display: grid; gap: 18px; }
+.v2-timeline li { position: relative; }
+.v2-timeline li::before {
+  content: ''; position: absolute; left: -26px; top: 5px; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--geapa-brand-primary); border: 2px solid var(--geapa-surface-card);
+}
+
+/* Toasts */
+.v2-toast-region { position: fixed; right: 20px; bottom: 20px; z-index: 1100; display: grid; gap: 10px; max-width: min(380px, calc(100vw - 32px)); }
+.v2-toast {
+  display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px;
+  border-radius: var(--geapa-radius-md); background: var(--geapa-brand-deep); color: #fff;
+  box-shadow: var(--geapa-shadow-lg); font-size: 13.5px;
+}
+
+@media (max-width: 640px) {
+  .v2-facts { grid-template-columns: 1fr; }
+  .v2-modal-backdrop, .v2-confirm-backdrop { padding: 10px; align-items: flex-end; }
+  .v2-modal-panel { max-height: calc(100dvh - 20px); }
+  .v2-modal-head, .v2-modal-body, .v2-modal-foot { padding-inline: 16px; }
+}

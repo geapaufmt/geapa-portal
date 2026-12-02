@@ -1353,6 +1353,65 @@
         "prod"
       ],
       "generated": "build/vendor/jspdf.umd.min.js"
+    },
+    {
+      "url": "/assets/fonts/inter-latin-wght-normal.woff2",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/fonts/inter-latin-wght-normal.woff2",
+      "devSource": "public/assets/fonts/inter-latin-wght-normal.woff2"
+    },
+    {
+      "url": "/assets/fonts/inter-latin-ext-wght-normal.woff2",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/fonts/inter-latin-ext-wght-normal.woff2",
+      "devSource": "public/assets/fonts/inter-latin-ext-wght-normal.woff2"
+    },
+    {
+      "url": "/assets/act-ui/tokens.css",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "src/styles/tokens.css",
+      "devSource": "src/styles/tokens.css"
+    },
+    {
+      "url": "/assets/act-ui/ds-icons.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/ds-icons.mjs"
+    },
+    {
+      "url": "/assets/act-ui/ds-status.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/ds-status.mjs"
+    },
+    {
+      "url": "/assets/act-ui/ds-primitives.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/ds-primitives.mjs"
+    },
+    {
+      "url": "/assets/act-ui/ds-dialogs.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/ds-dialogs.mjs"
     }
   ]
 }

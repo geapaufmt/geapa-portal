@@ -44,6 +44,50 @@ import {accessIsPending} from './bootstrap-state.mjs';
     { id: 'agenda', label: 'Atividades', ordem: 20, abertoPadrao: false },
     { id: 'gestao-geapa', label: 'Gestão do GEAPA', ordem: 40, abertoPadrao: false }
   ];
+  var NAV_ICON_PATHS = {
+    globe: '<circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20"/><path d="M2 12h20"/>',
+    home: '<path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V9.5"/>',
+    info: '<circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/>',
+    history: '<path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l4 2"/>',
+    users: '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+    fileCheck: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="m9 15 2 2 4-4"/>',
+    fileText: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/><path d="M10 9H8"/><path d="M16 13H8"/><path d="M16 17H8"/>',
+    sprout: '<path d="M7 20h10"/><path d="M10 20c5.5-2.5.8-6.4 3-10"/><path d="M9.5 9.4c1.1.8 1.8 2.2 2.3 3.7-2 .4-3.5.4-4.8-.3-1.2-.6-2.3-1.9-3-4.2 2.8-.5 4.4 0 5.5.8Z"/><path d="M14.1 6a7 7 0 0 0-1.1 4c1.9-.1 3.3-.6 4.3-1.4 1-1 1.6-2.3 1.7-4.6-2.7.1-4 1-4.9 2Z"/>',
+    calendar: '<rect width="18" height="18" x="3" y="4" rx="2"/><path d="M16 2v4"/><path d="M8 2v4"/><path d="M3 10h18"/>',
+    clock: '<circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>',
+    shield: '<path d="M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z"/>',
+    edit: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
+    book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
+    layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
+    clipboard: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>'
+  };
+  var GRUPO_ICONES = { publico: 'globe', agenda: 'calendar', 'gestao-geapa': 'shield' };
+  var ROTA_ICONES = {
+    inicio: 'home',
+    sobre: 'info',
+    historia: 'history',
+    equipe: 'users',
+    normas: 'fileCheck',
+    parceiros: 'layers',
+    'eixos-tematicos': 'sprout',
+    atividades: 'calendar',
+    'historico-atividades': 'history',
+    'admin-membros': 'users',
+    'admin-atividades': 'calendar',
+    'admin-ciclos-semestres': 'clock',
+    'diretoria-competencias': 'clock',
+    'institutional-identity': 'book',
+    'admin-conteudo-publico': 'edit',
+    'admin-frequencia-rh': 'clipboard',
+    'admin-apresentacoes': 'layers',
+    'pendencias-diretoria': 'shield',
+    'status-v2': 'info'
+  };
+  function navIconSvg(name, size) {
+    var path = NAV_ICON_PATHS[name] || NAV_ICON_PATHS.fileText;
+    var s = size || 16;
+    return '<svg xmlns="http://www.w3.org/2000/svg" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="geapa-svg-icon" aria-hidden="true" focusable="false">' + path + '</svg>';
+  }
   var MOTIVOS_ACESSO = {
     NOT_AUTHENTICATED: 'NOT_AUTHENTICATED',
     PORTAL_INATIVO: 'PORTAL_INATIVO',
@@ -331,6 +375,10 @@ import {accessIsPending} from './bootstrap-state.mjs';
     if (rota.viewClass) {
       app.classList.add(rota.viewClass);
     }
+    if (app.dataset) {
+      app.dataset.routePublic = (!rota.requerLogin && rota.id !== 'login') ? 'true' : 'false';
+      app.dataset.routeId = rota.id || '';
+    }
 
     mostrarSecao(rota.sectionId);
 
@@ -520,12 +568,23 @@ import {accessIsPending} from './bootstrap-state.mjs';
       }
 
       return [
-        '<details class="nav-group" ',
-        grupo.abertoPadrao === false ? '' : 'open',
+        '<details class="nav-group" data-nav-group="',
+        escaparHtml(grupo.id),
+        '"',
+        grupo.abertoPadrao === false ? '' : ' open',
         '>',
-        '<summary class="nav-group-title">',
-        '<span>' + escaparHtml(grupo.label) + '</span>',
-        '<span class="nav-group-arrow" aria-hidden="true">&#9662;</span>',
+        '<summary class="nav-group-title" data-nav-group-toggle="',
+        escaparHtml(grupo.id),
+        '" title="',
+        escaparHtml(grupo.label),
+        '" aria-label="',
+        escaparHtml(grupo.label),
+        '">',
+        '<span class="nav-group-icon" aria-hidden="true">',
+        navIconSvg(GRUPO_ICONES[grupo.id] || 'layers', 18),
+        '</span>',
+        '<span class="nav-group-label">' + escaparHtml(grupo.label) + '</span>',
+        '<span class="nav-group-arrow" aria-hidden="true"><svg xmlns="http://www.w3.org/2000/svg" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="geapa-svg-icon" aria-hidden="true" focusable="false"><path d="m6 9 6 6 6-6"/></svg></span>',
         '</summary>',
         '<div class="nav-group-items">',
         rotasDoGrupo.map(montarBotaoMenu).join(''),
@@ -548,13 +607,25 @@ import {accessIsPending} from './bootstrap-state.mjs';
   }
 
   function atualizarAcoesCabecalho(sessao) {
+    var autenticado = Boolean(sessao && sessao.autenticado);
+    var pendente = autenticado && accessIsPending(sessao);
     var acoes = document.querySelector('.header-session');
+    var homeGuest = document.querySelector('#tela-inicio [data-home-guest-actions]');
+    var homeMember = document.querySelector('#tela-inicio [data-home-member-actions]');
+    var homeLoginBtn = document.querySelector('#tela-inicio [data-route-target="login"]');
 
-    if (!acoes) {
-      return;
+    if (acoes) {
+      acoes.hidden = autenticado;
     }
-
-    acoes.hidden = Boolean(sessao && sessao.autenticado);
+    if (homeGuest) {
+      homeGuest.hidden = autenticado;
+    }
+    if (homeLoginBtn && !homeGuest) {
+      homeLoginBtn.hidden = autenticado;
+    }
+    if (homeMember) {
+      homeMember.hidden = !autenticado || pendente;
+    }
   }
 
   function montarBotaoMenu(rota) {
@@ -562,8 +633,15 @@ import {accessIsPending} from './bootstrap-state.mjs';
     return [
       '<button class="nav-button" type="button" data-route-target="',
       escaparHtml(rota.id),
+      '" title="',
+      escaparHtml(rota.label),
+      '" aria-label="',
+      escaparHtml(rota.label),
       '">',
-      '<span>',
+      '<span class="nav-item-icon" aria-hidden="true">',
+      navIconSvg(ROTA_ICONES[rota.id] || 'fileText', 16),
+      '</span>',
+      '<span class="nav-item-label">',
       escaparHtml(rota.label),
       '</span>',
       '</button>'
@@ -576,12 +654,19 @@ import {accessIsPending} from './bootstrap-state.mjs';
   }
 
   function destacarRotaAtual() {
+    if (typeof document.querySelectorAll !== 'function') {
+      return;
+    }
     Array.prototype.forEach.call(document.querySelectorAll('[data-route-target]'), function destacar(botao) {
       var target=normalizarIdRota(botao.getAttribute('data-route-target'));
       var ativo=global.PortalAdminNavigation?.isModuleActive(target,rotaAtual)??(target===rotaAtual);
 
       botao.classList.toggle('active', ativo);
       botao.setAttribute('aria-current', ativo ? 'page' : 'false');
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.portal-nav .nav-group'), function marcarGrupo(grupo) {
+      var ativoGrupo = Boolean(grupo.querySelector('.nav-button.active, [aria-current="page"]'));
+      grupo.classList.toggle('has-active', ativoGrupo);
     });
   }
 
@@ -644,14 +729,16 @@ import {accessIsPending} from './bootstrap-state.mjs';
       return;
     }
 
+    var dsCallout = global.PortalDesign && typeof global.PortalDesign.callout === 'function'
+      ? global.PortalDesign.callout({ tone: 'unauthorized', title: rota.label || 'Rota indisponível', message: mensagem, role: 'note' })
+      : '';
+
     container.innerHTML = [
       '<p class="eyebrow">Acesso restrito</p>',
-      '<h2>',
-      escaparHtml(rota.label || 'Rota indisponível'),
-      '</h2>',
-      '<p class="intro">',
-      escaparHtml(mensagem),
-      '</p>',
+      dsCallout ? dsCallout : (
+        '<h2>' + escaparHtml(rota.label || 'Rota indisponível') + '</h2>' +
+        '<p class="intro">' + escaparHtml(mensagem) + '</p>'
+      ),
       rota.id === 'admin-frequencia-rh' && resolveRouteAccess(getSessaoAtual(), resolverRota('consulta-providencia')).ok
         ? '<p><a href="#/frequencia/providencia">Consultar providência individual</a></p>' : '',
       '<button class="secondary-button" type="button" data-route-target="',

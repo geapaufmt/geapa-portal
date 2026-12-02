@@ -37,10 +37,12 @@
   }
 
   function renderValidations(request) {
+    var ds = global.PortalDesign;
     return '<dl class="vinculo-summary vinculo-validation-summary">' + validationLabels.map(function(item) {
       var value = request[item[0]] || 'NAO_INFORMADO';
       var warning = validationNeedsManualReview(value) ? '<span class="section-note">' + esc(manualReviewMessage(value)) + '</span>' : '';
-      return '<div><dt>' + esc(item[1]) + '</dt><dd><span class="status-chip">' + esc(label(value)) + '</span>' + warning + '</dd></div>';
+      var badgeHtml = ds && ds.statusBadge ? ds.statusBadge(label(value), ds.statusToneFor(value, 'vinculo')) : '<span class="status-chip">' + esc(label(value)) + '</span>';
+      return '<div><dt>' + esc(item[1]) + '</dt><dd>' + badgeHtml + warning + '</dd></div>';
     }).join('') + '</dl>';
   }
 
@@ -81,10 +83,10 @@
     var ds=global.PortalDesign,count=Object.values(state.filters).filter(Boolean).length;
     var fields='<label>Tipo<select name="tipo"><option value="">Todos</option><option value="SUSPENSAO_VOLUNTARIA">Suspensão voluntária</option><option value="DESLIGAMENTO_VOLUNTARIO">Desligamento voluntário</option></select></label><label>Modalidade<select name="modalidade"><option value="">Todas</option><option value="SUSPENSAO_TEMPORARIA">Suspensão temporária</option><option value="DESLIGAMENTO_APOS_HOMOLOGACAO">Após homologação</option><option value="DESLIGAMENTO_FIM_SEMESTRE">Fim do semestre</option></select></label><label>Status<input name="status"></label><label>Semestre<input name="idSemestre"></label><label>Data inicial<input type="date" name="dataInicio"></label><label>Data final<input type="date" name="dataFim"></label>';
     container.classList.add('geapa-admin');
-    container.innerHTML=ds.header('Solicitações de vínculo','Consulte pedidos e registre as decisões institucionais autorizadas.','<button type="button" data-admin-vinculo-refresh>Atualizar solicitações</button>','admin-solicitacoes-vinculo-title')+
-      '<form data-admin-vinculo-filters>'+ds.filters('<label>Buscar por ID do membro<input type="search" name="membro" placeholder="Identificador canônico"></label>','',fields,count,count>0,'<button type="button" data-admin-vinculo-clear>Limpar filtros</button>')+'<button class="primary-button" type="submit">Aplicar busca e filtros</button></form><div class="geapa-results" role="status"><span><strong>'+state.items.length+'</strong> solicitações nesta página</span><span>Página '+(state.previous.length+1)+'</span></div>'+
-      (state.items.length?'<div class="geapa-record-grid">'+state.items.map(global.PortalMemberDesign.linkRequestCard).join('')+'</div>':'<p class="empty-state">Nenhuma solicitação encontrada.</p>')+
-      '<div class="portal-pagination">'+(state.previous.length?'<button class="secondary-button" type="button" data-admin-vinculo-previous>Página anterior</button>':'')+(state.nextCursor?'<button class="secondary-button" type="button" data-admin-vinculo-next>Próxima página</button>':'')+'</div>';
+    container.innerHTML='<div class="geapa-pattern geapa-pattern-list">'+ds.header('Solicitações de vínculo','Consulte pedidos e registre as decisões institucionais autorizadas.','<button type="button" data-admin-vinculo-refresh>Atualizar solicitações</button>','admin-solicitacoes-vinculo-title')+
+      '<form class="geapa-list-toolbar-box" data-admin-vinculo-filters>'+ds.filters('<label>Buscar por ID do membro<input type="search" name="membro" placeholder="Identificador canônico"></label>','',fields,count,count>0,'<button type="button" data-admin-vinculo-clear>Limpar filtros</button>')+'<button class="primary-button" type="submit">Aplicar busca e filtros</button></form><div class="geapa-results" role="status"><span><strong>'+state.items.length+'</strong> solicitações nesta página</span><span>Página '+(state.previous.length+1)+'</span></div>'+
+      (state.items.length?'<div class="geapa-record-grid">'+state.items.map(global.PortalMemberDesign.linkRequestCard).join('')+'</div>':ds.emptyState({title:'Nenhuma solicitação encontrada',description:'Ajuste os filtros ou aguarde novos pedidos de suspensão ou desligamento.'}))+
+      '<div class="portal-pagination">'+(state.previous.length?'<button class="secondary-button" type="button" data-admin-vinculo-previous>Página anterior</button>':'')+(state.nextCursor?'<button class="secondary-button" type="button" data-admin-vinculo-next>Próxima página</button>':'')+'</div></div>';
     restoreFilters();
   }
 
@@ -109,14 +111,17 @@
 
   function renderDetail() {
     var d = state.detail || {}; var request = d.solicitacao || {}; var person = d.pessoa || {}; var norm = d.parametrosNormativos || {}; var requirements = d.requisitosDecisaoFinal || {};
+    var ds = global.PortalDesign;
+    var statusHtml = ds && ds.statusBadge ? ds.statusBadge(label(request.STATUS_SOLICITACAO), ds.statusToneFor(request.STATUS_SOLICITACAO, 'vinculo')) : esc(label(request.STATUS_SOLICITACAO));
+    var snapshotFmt = request.DATA_FIM_SEMESTRE_SNAPSHOT ? (ds && ds.formatDatePtBr ? ds.formatDatePtBr(request.DATA_FIM_SEMESTRE_SNAPSHOT, '—') : request.DATA_FIM_SEMESTRE_SNAPSHOT) : '—';
     var differences = (norm.divergencias || []).length ? '<div class="portal-feedback is-warning"><strong>Parâmetros alterados após o pedido.</strong><pre>' + esc(JSON.stringify(norm.divergencias, null, 2)) + '</pre></div>' : '<p class="section-note">Parâmetros vigentes coincidem com o snapshot do pedido.</p>';
     var minutesRule = request.TIPO_SOLICITACAO === 'DESLIGAMENTO_VOLUNTARIO' ? '<p class="section-note" data-admin-vinculo-ata-rule>' + esc(requirements.exigeTratamentoTransicao ? 'A regra de ata mudou desde o pedido. Selecione o tratamento de transição antes da decisão final.' : (requirements.exigeAta ? 'A decisão final exige referência oficial de ata. Base legal: ' + (requirements.baseLegal || 'não informada') : 'A regra normativa vigente dispensa ata nesta decisão final. A referência documental permanece opcional.')) + '</p>' : '';
     document.getElementById('admin-vinculo-modal-content').innerHTML = [
       '<div class="vinculo-admin-person"><strong>' + esc(person.nome || 'Pessoa') + '</strong><span>' + esc(person.rgaMascarado || '') + '</span><span>' + esc(person.emailMascarado || '') + '</span></div>',
-      '<dl class="vinculo-summary"><div><dt>Protocolo</dt><dd>' + esc(request.ID_SOLICITACAO) + '</dd></div><div><dt>Status</dt><dd>' + esc(label(request.STATUS_SOLICITACAO)) + '</dd></div><div><dt>Tipo</dt><dd>' + esc(label(request.TIPO_SOLICITACAO)) + '</dd></div><div><dt>Modalidade</dt><dd>' + esc(label(request.MODALIDADE_SOLICITADA)) + '</dd></div></dl>',
+      '<dl class="vinculo-summary"><div><dt>Status</dt><dd>' + statusHtml + '</dd></div><div><dt>Tipo</dt><dd>' + esc(label(request.TIPO_SOLICITACAO)) + '</dd></div><div><dt>Modalidade</dt><dd>' + esc(label(request.MODALIDADE_SOLICITADA)) + '</dd></div><div><dt>Semestre</dt><dd>' + esc(request.ID_SEMESTRE_REFERENCIA || 'Sem referência') + '</dd></div></dl>',
       '<section><h3>Pedido</h3><p><strong>Motivo:</strong> ' + esc(request.MOTIVO_CATEGORIA || '—') + '</p><p><strong>Justificativa:</strong> ' + esc(request.JUSTIFICATIVA || request.OBSERVACOES_MEMBRO || '—') + '</p><p><strong>Documento:</strong> ' + esc(request.DOCUMENTO_REFERENCIA || '—') + '</p></section>',
-      '<section><h3>Semestre e validações</h3><p>' + esc(request.ID_SEMESTRE_REFERENCIA || 'Sem referência') + ' · snapshot ' + esc(request.DATA_FIM_SEMESTRE_SNAPSHOT || '—') + '</p>' + renderValidations(request) + (request.MENSAGEM_VALIDACAO ? '<p class="section-note">' + esc(request.MENSAGEM_VALIDACAO) + '</p>' : '') + '</section>',
-      '<section><h3>Parâmetros normativos</h3>' + differences + '</section>',
+      '<section><h3>Validações</h3>' + renderValidations(request) + (request.MENSAGEM_VALIDACAO ? '<p class="section-note">' + esc(request.MENSAGEM_VALIDACAO) + '</p>' : '') + '</section>',
+      ds && ds.techDetails ? ds.techDetails('Protocolo e parâmetros normativos', [['Protocolo', request.ID_SOLICITACAO], ['Snapshot do semestre', snapshotFmt]], differences) : '<section><h3>Parâmetros normativos</h3>' + differences + '</section>',
       minutesRule,
       '<p class="section-note">' + esc(actionGuidance(request)) + '</p>',
       '<form data-admin-vinculo-action><input type="hidden" name="idSolicitacao" value="' + esc(request.ID_SOLICITACAO) + '"><label>Ação<select name="acao" required>' + actionOptions(request) + '</select></label><label>Observação / justificativa<textarea name="observacao" rows="4"></textarea></label><label data-admin-vinculo-ata-label>Referência oficial da ata (opcional) <input name="ataReferencia"></label><label>Tratamento de transição<select name="tratamentoTransicao"><option value="">Não aplicável</option><option>APLICAR_VIGENTE</option><option>APLICAR_SNAPSHOT</option></select></label><label>Justificativa administrativa reforçada<textarea name="justificativaAdministrativaReforcada" rows="3" minlength="20"></textarea></label>' + renderFunctionConfirmation(request) + (request.TIPO_SOLICITACAO === 'SUSPENSAO_VOLUNTARIA' ? '<label class="profile-confirmation"><input type="checkbox" name="excecaoGravidade"> Decisão excepcional da Diretoria por extrema gravidade, fundamentada na observação.</label>' : '') + '<label class="profile-confirmation"><input type="checkbox" name="confirmacaoReforcada"> Confirmo a decisão final e seus efeitos institucionais.</label><button class="primary-button" type="submit">Registrar ação</button></form>'

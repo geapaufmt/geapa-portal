@@ -1,0 +1,172 @@
+/* Design Tokens Canônicos V2 — Primitivos + Semânticos + 3 Direções Estéticas */
+
+:root {
+  /* Camada 1: Primitivos */
+  --geapa-p-green-950: #112A22;
+  --geapa-p-green-900: #183F32;
+  --geapa-p-green-700: #1F6B45;
+  --geapa-p-green-600: #277D52;
+  --geapa-p-green-200: #B9D4C3;
+  --geapa-p-green-100: #DCEBE0;
+  --geapa-p-green-50:  #EFF6F1;
+
+  --geapa-p-earth-800: #5B3E26;
+  --geapa-p-earth-700: #6E4E33;
+  --geapa-p-earth-600: #8A6545;
+  --geapa-p-earth-100: #F4EDE6;
+
+  --geapa-p-neutral-950: #161E1A;
+  --geapa-p-neutral-900: #202A25;
+  --geapa-p-neutral-700: #525E58;
+  --geapa-p-neutral-600: #64716A;
+  --geapa-p-neutral-400: #9AA69F;
+  --geapa-p-neutral-300: #CFD8D3;
+  --geapa-p-neutral-200: #E2E8E4;
+  --geapa-p-neutral-100: #F0F3F1;
+  --geapa-p-neutral-50:  #F5F7F6;
+  --geapa-p-white:       #FFFFFF;
+
+  --geapa-p-amber-800: #78530A;
+  --geapa-p-amber-100: #FBF3DE;
+  --geapa-p-amber-300: #E5C97B;
+  --geapa-p-red-800:   #8C2424;
+  --geapa-p-red-700:   #A62D2D;
+  --geapa-p-red-100:   #FBECEC;
+  --geapa-p-blue-800:  #1B4D7A;
+  --geapa-p-blue-100:  #EAF2FA;
+
+  /* Camada 2: Semânticos padrão (Direção A — Institucional Contemporânea) */
+  --geapa-brand-primary:    var(--geapa-p-green-700);
+  --geapa-brand-deep:       var(--geapa-p-green-900);
+  --geapa-brand-soft:       var(--geapa-p-green-100);
+  --geapa-brand-earth:      var(--geapa-p-earth-600);
+  --geapa-brand-earth-text: var(--geapa-p-earth-700);
+  --geapa-brand-earth-soft: var(--geapa-p-earth-100);
+
+  --geapa-surface-canvas:   var(--geapa-p-neutral-50);
+  --geapa-surface-card:     var(--geapa-p-white);
+  --geapa-surface-subtle:   var(--geapa-p-neutral-100);
+  --geapa-surface-header:   var(--geapa-p-white);
+  --geapa-surface-nav:      var(--geapa-p-green-900);
+  --geapa-surface-nav-text: var(--geapa-p-white);
+  --geapa-surface-nav-muted:#B8CEC1;
+  --geapa-surface-nav-hover:rgba(255, 255, 255, 0.10);
+  --geapa-surface-nav-active:rgba(220, 235, 224, 0.18);
+  --geapa-surface-nav-border:rgba(255, 255, 255, 0.12);
+  --geapa-surface-overlay:  rgba(24, 63, 50, 0.48);
+
+  --geapa-text-primary:   var(--geapa-p-neutral-900);
+  --geapa-text-secondary: var(--geapa-p-neutral-700);
+  --geapa-text-muted:     var(--geapa-p-neutral-600);
+  --geapa-text-inverse:   var(--geapa-p-white);
+  --geapa-text-link:      var(--geapa-p-green-700);
+
+  --geapa-border-subtle: var(--geapa-p-neutral-200);
+  --geapa-border-strong: var(--geapa-p-neutral-300);
+  --geapa-border-brand:  var(--geapa-p-green-200);
+
+  --geapa-action-primary-bg:       var(--geapa-p-green-700);
+  --geapa-action-primary-bg-hover: var(--geapa-p-green-900);
+  --geapa-action-primary-fg:       var(--geapa-p-white);
+  --geapa-action-secondary-bg:     var(--geapa-p-white);
+  --geapa-action-secondary-fg:     var(--geapa-p-neutral-900);
+  --geapa-action-secondary-border: var(--geapa-p-neutral-300);
+  --geapa-action-danger-bg:        var(--geapa-p-red-700);
+  --geapa-action-danger-fg:        var(--geapa-p-white);
+
+  --geapa-status-success-bg: var(--geapa-p-green-100);
+  --geapa-status-success-fg: var(--geapa-p-green-900);
+  --geapa-status-warning-bg: var(--geapa-p-amber-100);
+  --geapa-status-warning-fg: var(--geapa-p-amber-800);
+  --geapa-status-error-bg:   var(--geapa-p-red-100);
+  --geapa-status-error-fg:   var(--geapa-p-red-800);
+  --geapa-status-info-bg:    var(--geapa-p-blue-100);
+  --geapa-status-info-fg:    var(--geapa-p-blue-800);
+
+  --geapa-focus-ring-color:  var(--geapa-p-green-700);
+  --geapa-focus-ring-width:  2px;
+  --geapa-focus-ring-offset: 2px;
+
+  --geapa-font-sans:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --geapa-font-display: var(--geapa-font-sans);
+  --geapa-font-mono:    ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  --geapa-space-1: 4px;
+  --geapa-space-2: 8px;
+  --geapa-space-3: 12px;
+  --geapa-space-4: 16px;
+  --geapa-space-5: 20px;
+  --geapa-space-6: 24px;
+  --geapa-space-8: 32px;
+
+  --geapa-radius-sm: 6px;
+  --geapa-radius-md: 10px;
+  --geapa-radius-lg: 14px;
+  --geapa-radius-full: 9999px;
+
+  --geapa-shadow-sm: 0 1px 2px rgba(22, 30, 26, 0.05);
+  --geapa-shadow-md: 0 6px 18px rgba(22, 30, 26, 0.07);
+  --geapa-shadow-lg: 0 18px 44px rgba(17, 42, 34, 0.16);
+
+  --geapa-header-height: 64px;
+  --geapa-sidebar-width: 264px;
+  --geapa-sidebar-collapsed: 72px;
+  --geapa-control-min-height: 44px;
+  --geapa-motion-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
+  --geapa-motion-base: 220ms cubic-bezier(0.2, 0, 0, 1);
+  --geapa-card-pad: 20px;
+  --geapa-density-gap: 16px;
+}
+
+/* Direção B — Acadêmica e Editorial */
+[data-direction="B"] {
+  --geapa-surface-canvas:   #F7F6F2;
+  --geapa-surface-card:     #FFFFFF;
+  --geapa-surface-subtle:   #F0EFE9;
+  --geapa-surface-header:   #FCFBF8;
+  --geapa-surface-nav:      #FFFFFF;
+  --geapa-surface-nav-text: #183F32;
+  --geapa-surface-nav-muted:#5A6660;
+  --geapa-surface-nav-hover:#F3F1EA;
+  --geapa-surface-nav-active:#DCEBE0;
+  --geapa-surface-nav-border:#E2DFD5;
+  --geapa-border-subtle:    #E4E1D8;
+  --geapa-border-strong:    #C9C4B8;
+  --geapa-font-display:     'Georgia', 'Times New Roman', serif;
+  --geapa-radius-md:        8px;
+  --geapa-radius-lg:        10px;
+  --geapa-shadow-sm:        none;
+  --geapa-shadow-md:        0 2px 8px rgba(32, 42, 37, 0.05);
+  --geapa-card-pad:         22px;
+  --geapa-density-gap:      18px;
+}
+
+/* Direção C — Tecnológica e Agrícola */
+[data-direction="C"] {
+  --geapa-surface-canvas:   #EFF3F1;
+  --geapa-surface-card:     #FFFFFF;
+  --geapa-surface-subtle:   #E5ECE8;
+  --geapa-surface-header:   #FFFFFF;
+  --geapa-surface-nav:      #112A22;
+  --geapa-surface-nav-text: #F2F7F4;
+  --geapa-surface-nav-muted:#9AB5A6;
+  --geapa-surface-nav-hover:rgba(255, 255, 255, 0.09);
+  --geapa-surface-nav-active:#1F6B45;
+  --geapa-surface-nav-border:rgba(220, 235, 224, 0.14);
+  --geapa-border-subtle:    #D3DDD7;
+  --geapa-border-strong:    #B7C7BE;
+  --geapa-radius-sm:        4px;
+  --geapa-radius-md:        6px;
+  --geapa-radius-lg:        8px;
+  --geapa-sidebar-width:    248px;
+  --geapa-card-pad:         16px;
+  --geapa-density-gap:      12px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -2035,7 +2035,7 @@
     var positivo = Boolean(valor);
 
     return '<span class="activity-indicator-chip' + (positivo ? ' activity-indicator-chip-positive' : '') + '">' +
-      (positivo ? '<span aria-hidden="true">✓</span>' : '') +
+      (positivo ? ((global.PortalDesign && global.PortalDesign.icon) ? global.PortalDesign.icon('check', 13) : '<svg class="geapa-svg-icon" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"/></svg>') : '') +
       ui.escaparHtml(positivo ? rotuloPositivo : rotuloNegativo) +
       '</span>';
   }

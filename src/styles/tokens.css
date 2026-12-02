@@ -1,0 +1,236 @@
+/* Design System V2 — Fonte Local Inter + Design Tokens Canônicos (Camada 1 + Camada 2) */
+@layer tokens, base, components, layout, modules;
+
+@layer tokens {
+  @font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('/assets/fonts/inter-latin-ext-wght-normal.woff2') format('woff2');
+    unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D1, U+02D3-02FF, U+0300-0303, U+0306-0308, U+030A, U+030C, U+0312, U+031B, U+0323, U+0326-0328, U+0331, U+1E00-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF;
+  }
+
+  @font-face {
+    font-family: 'Inter';
+    font-style: normal;
+    font-weight: 100 900;
+    font-display: swap;
+    src: url('/assets/fonts/inter-latin-wght-normal.woff2') format('woff2');
+    unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+FEFF, U+FFFD;
+  }
+
+  :root {
+    /* =====================================================================
+       Camada 1: Tokens Primitivos
+       ===================================================================== */
+    --geapa-p-green-950: #112A22;
+    --geapa-p-green-900: #183F32;
+    --geapa-p-green-700: #1F6B45;
+    --geapa-p-green-600: #277D52;
+    --geapa-p-green-200: #B9D4C3;
+    --geapa-p-green-100: #DCEBE0;
+    --geapa-p-green-50:  #EFF6F1;
+
+    --geapa-p-earth-800: #5B3E26;
+    --geapa-p-earth-700: #6E4E33;
+    --geapa-p-earth-600: #8A6545;
+    --geapa-p-earth-200: #DFCFC0;
+    --geapa-p-earth-100: #F4EDE6;
+
+    --geapa-p-neutral-950: #161E1A;
+    --geapa-p-neutral-900: #202A25;
+    --geapa-p-neutral-700: #525E58;
+    --geapa-p-neutral-600: #64716A;
+    --geapa-p-neutral-500: #83918A;
+    --geapa-p-neutral-300: #C8D2CC;
+    --geapa-p-neutral-200: #DCE3DF;
+    --geapa-p-neutral-100: #EEF2EF;
+    --geapa-p-neutral-50:  #F5F7F6;
+    --geapa-p-white:       #FFFFFF;
+
+    --geapa-p-amber-800: #78530A;
+    --geapa-p-amber-300: #E5C97B;
+    --geapa-p-amber-100: #FBF3DE;
+    --geapa-p-red-800:   #8C2424;
+    --geapa-p-red-700:   #A62D2D;
+    --geapa-p-red-200:   #E7BFBF;
+    --geapa-p-red-100:   #FBECEC;
+    --geapa-p-blue-800:  #1B4D7A;
+    --geapa-p-blue-200:  #C5DBF0;
+    --geapa-p-blue-100:  #EAF2FA;
+
+    /* =====================================================================
+       Camada 2: Tokens Semânticos — Direção A (Institucional Contemporânea)
+       ===================================================================== */
+    --geapa-brand-primary:       var(--geapa-p-green-700);
+    --geapa-brand-primary-hover: var(--geapa-p-green-900);
+    --geapa-brand-deep:          var(--geapa-p-green-900);
+    --geapa-brand-soft:       var(--geapa-p-green-100);
+    --geapa-brand-earth:      var(--geapa-p-earth-600);
+    --geapa-brand-earth-text: var(--geapa-p-earth-700);
+    --geapa-brand-earth-soft: var(--geapa-p-earth-100);
+
+    --geapa-surface-canvas:     var(--geapa-p-neutral-50);
+    --geapa-surface-card:       var(--geapa-p-white);
+    --geapa-surface-subtle:     var(--geapa-p-neutral-100);
+    --geapa-surface-elevated:   var(--geapa-p-white);
+    --geapa-surface-header:     var(--geapa-p-white);
+    --geapa-surface-nav:        var(--geapa-p-green-900);
+    --geapa-surface-nav-text:   var(--geapa-p-white);
+    --geapa-surface-nav-muted:  #C4D7CC;
+    --geapa-surface-nav-hover:  rgba(255, 255, 255, 0.11);
+    --geapa-surface-nav-active: rgba(220, 235, 224, 0.19);
+    --geapa-surface-nav-border: rgba(255, 255, 255, 0.14);
+    --geapa-surface-overlay:    rgba(17, 42, 34, 0.52);
+
+    --geapa-text-primary:   var(--geapa-p-neutral-900);
+    --geapa-text-secondary: var(--geapa-p-neutral-700);
+    --geapa-text-muted:     var(--geapa-p-neutral-700);
+    --geapa-text-inverse:   var(--geapa-p-white);
+    --geapa-text-link:      var(--geapa-p-green-700);
+
+    --geapa-border-subtle:        var(--geapa-p-neutral-200);
+    --geapa-border-strong:        var(--geapa-p-neutral-300);
+    --geapa-border-control:       var(--geapa-p-neutral-500);
+    --geapa-border-control-hover: var(--geapa-p-neutral-700);
+    --geapa-border-brand:         var(--geapa-p-green-200);
+    --geapa-border-earth:         var(--geapa-p-earth-200);
+
+    --geapa-action-primary-bg:       var(--geapa-p-green-700);
+    --geapa-action-primary-bg-hover: var(--geapa-p-green-900);
+    --geapa-action-primary-hover:    var(--geapa-p-green-900);
+    --geapa-action-primary-fg:       var(--geapa-p-white);
+    --geapa-action-secondary-bg:     var(--geapa-p-white);
+    --geapa-action-secondary-hover:  var(--geapa-p-neutral-100);
+    --geapa-action-secondary-fg:     var(--geapa-p-neutral-900);
+    --geapa-action-secondary-border: var(--geapa-p-neutral-300);
+    --geapa-action-danger-bg:        var(--geapa-p-red-700);
+    --geapa-action-danger-bg-hover:  var(--geapa-p-red-800);
+    --geapa-action-danger-hover:     var(--geapa-p-red-800);
+    --geapa-action-danger-fg:        var(--geapa-p-white);
+
+    /* Estados semânticos (sempre pareados com ícone SVG + texto) */
+    --geapa-status-success-bg:     var(--geapa-p-green-100);
+    --geapa-status-success-fg:     var(--geapa-p-green-900);
+    --geapa-status-success-border: var(--geapa-p-green-200);
+    --geapa-status-warning-bg:     var(--geapa-p-amber-100);
+    --geapa-status-warning-fg:     var(--geapa-p-amber-800);
+    --geapa-status-warning-border: var(--geapa-p-amber-300);
+    --geapa-status-error-bg:       var(--geapa-p-red-100);
+    --geapa-status-error-fg:       var(--geapa-p-red-800);
+    --geapa-status-error-border:   var(--geapa-p-red-200);
+    --geapa-status-danger-bg:      var(--geapa-p-red-100);
+    --geapa-status-danger-fg:      var(--geapa-p-red-800);
+    --geapa-status-danger-border:  var(--geapa-p-red-200);
+    --geapa-status-info-bg:        var(--geapa-p-blue-100);
+    --geapa-status-info-fg:        var(--geapa-p-blue-800);
+    --geapa-status-info-border:    var(--geapa-p-blue-200);
+    --geapa-status-neutral-bg:     var(--geapa-p-neutral-100);
+    --geapa-status-neutral-fg:     var(--geapa-p-neutral-700);
+
+    /* Foco diferenciado para superfícies claras e escuras (WCAG 2.2 AA) */
+    --geapa-focus-ring-color:   var(--geapa-p-green-700);
+    --geapa-focus-ring-on-dark: var(--geapa-p-green-100);
+    --geapa-focus-ring-width:   2px;
+    --geapa-focus-ring-offset:  2px;
+
+    /* Tipografia */
+    --geapa-font-sans:    'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --geapa-font-display: var(--geapa-font-sans);
+    --geapa-font-mono:    ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    --geapa-text-xs:      0.75rem;
+    --geapa-text-sm:      0.875rem;
+    --geapa-text-base:    0.9375rem;
+    --geapa-text-lg:      1.125rem;
+    --geapa-text-xl:      1.375rem;
+    --geapa-text-2xl:     1.75rem;
+    --geapa-text-hero:    clamp(1.75rem, 3.2vw, 2.45rem);
+
+    /* Espaçamentos (escala 4px) */
+    --geapa-space-1:  4px;
+    --geapa-space-2:  8px;
+    --geapa-space-3:  12px;
+    --geapa-space-4:  16px;
+    --geapa-space-5:  20px;
+    --geapa-space-6:  24px;
+    --geapa-space-8:  32px;
+    --geapa-space-10: 40px;
+    --geapa-space-12: 48px;
+
+    /* Raios, Elevação, Dimensões, Z-index e Transições */
+    --geapa-radius-sm:   6px;
+    --geapa-radius-md:   10px;
+    --geapa-radius-lg:   14px;
+    --geapa-radius-full: 9999px;
+    --geapa-radius-pill: var(--geapa-radius-full);
+
+    --geapa-shadow-xs: 0 1px 1px rgba(22, 30, 26, 0.04);
+    --geapa-shadow-sm: 0 1px 2px rgba(22, 30, 26, 0.05);
+    --geapa-shadow-md: 0 6px 18px rgba(22, 30, 26, 0.07);
+    --geapa-shadow-lg: 0 18px 44px rgba(17, 42, 34, 0.16);
+
+    --geapa-header-height:      64px;
+    --geapa-sidebar-width:      268px;
+    --geapa-sidebar-collapsed:  68px;
+    --geapa-control-min-height: 44px;
+    --geapa-container-max:      1200px;
+    --geapa-container-form:     820px;
+    --geapa-container-reading:  760px;
+    --geapa-page-gutter:        32px;
+
+    --geapa-z-dropdown:       40;
+    --geapa-z-sticky:         50;
+    --geapa-z-drawer:         80;
+    --geapa-z-modal:          900;
+    --geapa-z-priority-modal: 960;
+    --geapa-z-confirm:        1020;
+    --geapa-z-toast:          1100;
+    --geapa-z-auth-loading:   2000;
+
+    --geapa-motion-ease: cubic-bezier(0.2, 0, 0, 1);
+    --geapa-motion-fast: 150ms cubic-bezier(0.2, 0, 0, 1);
+    --geapa-motion-base: 220ms cubic-bezier(0.2, 0, 0, 1);
+
+    /* =====================================================================
+       Aliases transitórios de compatibilidade (zero redefinição em outros CSS)
+       ===================================================================== */
+    --geapa-green:       var(--geapa-brand-primary);
+    --geapa-brown:       var(--geapa-brand-earth-text);
+    --geapa-ink:         var(--geapa-text-primary);
+    --geapa-paper:       var(--geapa-surface-card);
+    --geapa-surface:     var(--geapa-surface-canvas);
+    --geapa-border:      var(--geapa-border-subtle);
+    --geapa-muted:       var(--geapa-text-secondary);
+    --geapa-green-soft:  var(--geapa-brand-soft);
+    --geapa-brown-soft:  var(--geapa-brand-earth-soft);
+    --geapa-radius:      var(--geapa-radius-lg);
+
+    --green-950:         var(--geapa-p-green-900);
+    --green-800:         var(--geapa-p-green-900);
+    --green-700:         var(--geapa-brand-primary);
+    --green-600:         var(--geapa-p-green-600);
+    --green-100:         var(--geapa-brand-soft);
+    --green-050:         var(--geapa-p-green-50);
+    --ink:               var(--geapa-text-primary);
+    --muted:             var(--geapa-text-secondary);
+    --border:            var(--geapa-border-subtle);
+    --warning-bg:        var(--geapa-status-warning-bg);
+    --warning-border:    var(--geapa-status-warning-border);
+    --white:             var(--geapa-surface-card);
+    --shadow:            var(--geapa-shadow-lg);
+    --shadow-soft:       var(--geapa-shadow-md);
+    --shadow-strong:     var(--geapa-shadow-md);
+    --portal-header-height: var(--geapa-header-height);
+    --portal-sidebar-width: var(--geapa-sidebar-width);
+    --portal-panel-radius:  var(--geapa-radius-lg);
+    --portal-panel-padding: clamp(18px, 2.4vw, 28px);
+    --portal-panel-border:  var(--geapa-border-subtle);
+    --portal-row-hover:     var(--geapa-p-green-50);
+    --color-text:           var(--geapa-text-primary);
+    --color-surface:        var(--geapa-surface-card);
+    --text:                 var(--geapa-text-primary);
+    --public-green:         var(--geapa-brand-primary);
+    --public-brown:         var(--geapa-brand-earth-text);
+  }
+}
