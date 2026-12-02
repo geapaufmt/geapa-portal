@@ -992,6 +992,15 @@
       "devSource": "config/variants/dev/public/promotion-physical.html"
     },
     {
+      "url": "/release-version.json",
+      "environments": [
+        "prod",
+        "dev"
+      ],
+      "source": "build/release-version-prod.json",
+      "devSource": "build/release-version-dev.json"
+    },
+    {
       "url": "/service-worker.js",
       "environments": [
         "prod",
@@ -1345,6 +1354,14 @@
         "dev"
       ],
       "generated": "build/typescript/theme-extraordinary.mjs"
+    },
+    {
+      "url": "/assets/act-ui/pwa-updater.mjs",
+      "environments": [
+        "prod",
+        "dev"
+      ],
+      "generated": "build/typescript/pwa-updater.mjs"
     },
     {
       "url": "/assets/vendor/jspdf.umd.min.js",
