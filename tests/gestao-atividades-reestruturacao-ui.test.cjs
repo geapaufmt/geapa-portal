@@ -416,3 +416,53 @@ test('[3D-UI] Ordinary attendance journey renders joint realization checkbox whe
   a(atividadesSrc.includes('payload.reconhecerRealizacao = true'));
   a(atividadesSrc.includes('Chamada finalizada e realização da atividade reconhecida.'));
 });
+
+test('[DEV-FIX-UI] act-session differentiates read query errors (SCOPE_TOO_LARGE / DOMAIN_STATE_INVALID) from write/submission messages', async () => {
+  const source = fs.readFileSync(path.join(root, 'src/session/act-session.mjs'), 'utf8')
+    .replace(/^import .*;\r?\n/gm, '')
+    .replace('export async function attachActivities', 'async function attachActivities')
+    .replace(/await import\('[^']+'\);/g, '');
+  let generation = 0;
+  const context = { schemaVersion: 'act-portal-context-v1', board: true, validUntil: Date.now() + 60000, idPessoa: 'PES-990002', nome: 'Synthetic', accessProfile: 'ROLE' };
+  const auth = { uid: 'ONE', get generation() { return generation; }, capture: () => ({ uid: 'ONE', generation }), assert() {}, clear() { generation++; } };
+  let mode = 'SCOPE_TOO_LARGE';
+  const client = {
+    context: async () => ({ ...context }),
+    apiGet: async route => { if (route === '/members/operational-context') return { ok: true, data: {} }; throw Object.assign(Error(mode), { code: mode }); },
+    apiPost: async () => { throw Object.assign(Error(mode), { code: mode }); },
+    clear() {}, dispose() {}, enrollment: {}, memberOwn() {}
+  };
+  const windowObj = { PortalDevContext: { act: null, members: null }, PortalGeapaNavigation: { atualizarMenu() {}, getRotaAtual: () => 'admin-apresentacoes', irPara() {}, restoreCurrentRoute() {} } };
+  const el = { after() {}, remove() {} };
+  const doc = { getElementById: () => el, dispatchEvent() {}, createElement: () => el };
+  let facade;
+  const attach = new Function('createContextRefresh', 'createMemberTracking', 'createActBrowserClient', 'memberReadRoutes', 'memberWriteRoutes', 'ACT_ENABLED', 'actUid', 'installActFacade', 'journalStorage', 'window', 'document', 'CustomEvent', 'setTimeout', 'clearTimeout', source + ';return attachActivities;')(
+    () => ({ schedule() {}, cancel() {}, dispose() {} }),
+    () => ({ clear() {}, current: () => false, dispose() {} }),
+    () => client, [], [], true, () => true, v => { facade = v; }, () => ({}),
+    windowObj, doc, function(type) { this.type = type; }, () => 1, () => {}
+  );
+  const app = await attach({ auth }, {}, {});
+  await app.refresh();
+
+  mode = 'SCOPE_TOO_LARGE';
+  const getScopeErr = await facade.apiGet('/v2/apresentacoes/pendencias', {});
+  a.equal(getScopeErr.ok, false);
+  a.equal(getScopeErr.errorCode, 'SCOPE_TOO_LARGE');
+  a.match(getScopeErr.message, /consulta/i);
+  a.doesNotMatch(getScopeErr.message, /envio|alteração foi confirmada/i);
+
+  const postScopeErr = await facade.apiPost('/admin/atividades/salvar', {});
+  a.equal(postScopeErr.ok, false);
+  a.equal(postScopeErr.errorCode, 'SCOPE_TOO_LARGE');
+  a.match(postScopeErr.message, /envio|alteração/i);
+
+  mode = 'DOMAIN_STATE_INVALID';
+  const getDomErr = await facade.apiGet('/admin/atividades', {});
+  a.equal(getDomErr.ok, false);
+  a.equal(getDomErr.errorCode, 'DOMAIN_STATE_INVALID');
+  a.match(getDomErr.message, /consulta|inconsistência de leitura/i);
+  a.doesNotMatch(getDomErr.message, /envio/i);
+
+  app.dispose();
+});
