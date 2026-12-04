@@ -263,7 +263,7 @@
       event.preventDefault();
       var formRealize = document.querySelector('[data-admin-realization-form]');
       if (formRealize) {
-        formRealize.scrollIntoView({ block: 'start' });
+        formRealize.scrollIntoView?.({ block: 'start' });
         var firstInput = formRealize.querySelector('select,input,textarea,button');
         if (firstInput) firstInput.focus();
       }
@@ -358,7 +358,7 @@
         if (!response.ok) throw new Error(response.message || 'Nao foi possivel carregar o detalhe.');
         state.details[idAtividade] = response.data || {};
         renderDetail(state.details[idAtividade]);
-        var selector={edit:'[data-admin-activity-edit-form]',realize:'[data-admin-realization-form]',rectification:'[data-admin-rectification-section]',history:'.admin-detail-relations'}[focusAction];var focus=selector&&document.querySelector(selector);if(focus){focus.scrollIntoView({block:'start'});focus.querySelector('select,input,textarea,button')?.focus();}
+        var selector={edit:'[data-admin-activity-edit-form]',realize:'[data-admin-realization-form]',rectification:'[data-admin-rectification-section]',history:'.admin-detail-relations'}[focusAction];var focus=selector&&document.querySelector(selector);if(focus){focus.scrollIntoView?.({block:'start'});focus.querySelector('select,input,textarea,button')?.focus();}
       })
       .catch(function(error){if(generation===state.sessionGeneration&&request===state.detailRequest)showModalError(error);});
   }
