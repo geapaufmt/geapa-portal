@@ -3747,6 +3747,8 @@
       podeAjustarRegistro: origem.podeAjustarRegistro === true,
       podeSalvar: origem.podeSalvar === true,
       podeFinalizar: origem.podeFinalizar === true,
+      podeReconhecerRealizacaoNaChamada: origem.podeReconhecerRealizacaoNaChamada === true,
+      activityRevisionParaRealizacao: origem.activityRevisionParaRealizacao || null,
       podeReabrir: origem.podeReabrir === true,
       autorizacaoExtraordinaria: origem.autorizacaoExtraordinaria === true,
       statusChamada: origem.statusChamada || 'RASCUNHO',
@@ -3800,6 +3802,9 @@
       '</div>',
       '<div class="attendance-footer">',
       '<p id="chamada-status" class="section-note" role="status" aria-live="polite">' + ui.escaparHtml(chamada.mensagemOperacao || '') + '</p>',
+      !chamada.chamadaFinalizada && chamada.podeFinalizar && chamada.podeReconhecerRealizacaoNaChamada
+        ? '<label class="attendance-joint-realization"><input type="checkbox" data-finalize-recognize-realization> Também confirmar que a atividade ocorreu (marcar como realizada)</label>'
+        : '',
       '<div class="attendance-actions">',
       chamada.chamadaFinalizada && chamada.podeReabrir
         ? '<button class="secondary-button compact-button" type="button" data-reopen-attendance>Reabrir chamada</button>'
@@ -4278,6 +4283,14 @@
 
     var payload = montarPayloadSalvarChamada(chamadaAtual.atividade.idAtividade, participantes, operacaoNormalizada);
     payload.operacao = operacaoNormalizada;
+    var finalizeRecognizeEl = document.querySelector('[data-finalize-recognize-realization]');
+    var reconhecerNaChamada = operacaoNormalizada === 'FINALIZAR' && Boolean(finalizeRecognizeEl && finalizeRecognizeEl.checked);
+    if (reconhecerNaChamada) {
+      payload.reconhecerRealizacao = true;
+      if (chamadaAtual.atividade && chamadaAtual.atividade.dataAtividade) {
+        payload.dataOcorrencia = chamadaAtual.atividade.dataAtividade;
+      }
+    }
     var inicio = obterTempoAtual();
 
     isChamadaSaving = operacaoNormalizada !== 'FINALIZAR';
@@ -4305,7 +4318,9 @@
       aplicarStatusChamadaAtual(resposta.data || {}, operacaoNormalizada);
       sincronizarStatusChamadaNaLista(chamadaAtual.atividade.idAtividade, chamadaAtual);
       chamadaAtual.mensagemOperacao = resposta.message || (operacaoNormalizada === 'FINALIZAR'
-        ? 'Chamada finalizada com sucesso.'
+        ? (resposta.data && resposta.data.realizacaoReconhecida
+          ? 'Chamada finalizada e realização da atividade reconhecida.'
+          : 'Chamada finalizada com sucesso.')
         : 'Rascunho salvo. A frequencia so sera atualizada quando a chamada for finalizada.');
       if (operacaoNormalizada === 'FINALIZAR') {
         notificarJustificativasAtualizadas();

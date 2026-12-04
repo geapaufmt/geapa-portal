@@ -437,18 +437,23 @@
     var activity = detail.atividade || {};
     var policy = buildEditPolicy(detail);
     var editable = policy.camposEditaveisLista || [];
+    var proposeL3InUnified = Object.keys(policy.campos || {}).filter(function(k) {
+      var r = policy.campos[k];
+      return r && r.nivel === 3 && r.requerAutorizacaoPresidencial && r.podePropor && editable.indexOf(k) < 0;
+    });
+    var unifiedFields = editable.concat(proposeL3InUnified);
     var ds=global.PortalDesign;
     var tags = [formatLabel(activity.statusOperacional), activity.estadoConferencia === 'CONFERIDA' ? 'CONFERIDA' : null, formatLabel(activity.statusPublicacaoPortal), formatLabel(activity.visibilidadePortal)].filter(Boolean);
     var content = [
       ds.detailHeader(activity.idAtividade,tags,activity.descricaoPublica),
       ds.detailSection('Informações da atividade',ds.detailFacts([['Data',ds.formatDatePtBr?ds.formatDatePtBr(activity.dataAtividade,'Não informada'):ui.formatarData(activity.dataAtividade)],['Horário inicial',activity.horarioInicio],['Horário final',activity.horarioFim],['Local',activity.local],['Formato',formatLabel(activity.formato)],['Ciclo canônico',activity.cycleId],['Semestre letivo',activity.academicSemesterId?(activity.academicSemesterLabel||'Semestre não definido'):(activity.historicalSemesterLabel||'Semestre não definido')],['Responsável',activity.responsavelInterno],['Público-alvo',activity.publicoAlvo]])),
       renderOperationalDimensions(detail),
-      editable.length ? [
+      unifiedFields.length ? [
         '<section class="geapa-detail-section"><h3>Editar atividade</h3>',
-        policy.realizada ? '<p class="section-note">Atividade realizada: ajustes de Nível 1 são diretos e ajustes de Nível 2 exigem justificativa única com ciência dos impactos.</p>' : '',
+        policy.realizada ? (policy.podeRetificarDiretoNivel3 ? '<p class="section-note">Presidência em exercício: ajustes de Nível 1 são diretos e ajustes de Nível 2 ou Nível 3 aplicáveis exigem justificativa única com ciência dos impactos (controles independentes permanecem protegidos).</p>' : '<p class="section-note">Atividade realizada: ajustes de Nível 1 são diretos, Nível 2 exige justificativa com ciência dos impactos e Nível 3 segue para autorização da Presidência.</p>') : '',
         '<form class="admin-activity-edit-form" data-admin-activity-edit-form data-edit-id="' + escape(activity.idAtividade || '') + '" data-edit-fase="' + escape(policy.fase || '') + '">',
         '<input type="hidden" name="idAtividade" value="' + escape(activity.idAtividade || '') + '"><input type="hidden" name="revision" value="' + detail.canonicalActivityRevision + '">',
-        renderEditableFields(activity, editable, detail, policy),
+        renderEditableFields(activity, unifiedFields, detail, policy, proposeL3InUnified),
         '<div class="admin-edit-justification" data-admin-edit-justification hidden>',
         '<div class="geapa-callout geapa-callout--info" data-admin-edit-impacts hidden></div>',
         '<label class="admin-field-wide"><span>Justificativa da alteração</span><textarea name="motivo" maxlength="2000"></textarea></label>',
@@ -475,25 +480,35 @@
     openModal(activity.tituloPublico || 'Detalhes da atividade', content);
   }
 
-  function renderEditableFields(activity, editable, detail, policy) {
+  function renderEditableFields(activity, editable, detail, policy, mixedL3List) {
     function has(name) { return editable.indexOf(name) >= 0; }
+    var mixedSet = new Set(Array.isArray(mixedL3List) ? mixedL3List : []);
     var campos = (policy && policy.campos) || {};
+    var applied = (detail && detail.modeloAplicado) || {};
     function metaAttr(name, val) {
       var rule = campos[name] || {};
-      var badge = rule.nivel === 2 ? ' (Nível 2 · exige justificativa)' : rule.nivel === 3 ? ' (Nível 3)' : '';
-      return { badge: badge, initial: val === null || val === undefined ? '' : String(val) };
+      var badge = rule.requerAutorizacaoPresidencial
+        ? ' (Nível 3 · requer autorização da Presidência)'
+        : rule.retificacaoPresidencialDireta
+          ? ' (Nível 3 · retificação presidencial direta)'
+          : rule.nivel === 2
+            ? ' (Nível 2 · exige justificativa)'
+            : rule.nivel === 3
+              ? ' (Nível 3)'
+              : '';
+      return { badge: badge, initial: val === null || val === undefined ? '' : String(val), mixedAttr: mixedSet.has(name) ? ' data-mixed-level3-field="1"' : '' };
     }
     function taggedInput(name, label, value, type) {
       var m = metaAttr(name, value);
-      return '<label><span>' + escape(label + m.badge) + '</span><input type="' + (type || 'text') + '" name="' + name + '" data-edit-field="' + name + '" data-initial-value="' + escape(m.initial) + '" value="' + escape(m.initial) + '"></label>';
+      return '<label><span>' + escape(label + m.badge) + '</span><input type="' + (type || 'text') + '" name="' + name + '" data-edit-field="' + name + '"' + m.mixedAttr + ' data-initial-value="' + escape(m.initial) + '" value="' + escape(m.initial) + '"></label>';
     }
     function taggedTextarea(name, label, value) {
       var m = metaAttr(name, value);
-      return '<label class="admin-field-wide"><span>' + escape(label + m.badge) + '</span><textarea name="' + name + '" rows="3" data-edit-field="' + name + '" data-initial-value="' + escape(m.initial) + '">' + escape(m.initial) + '</textarea></label>';
+      return '<label class="admin-field-wide"><span>' + escape(label + m.badge) + '</span><textarea name="' + name + '" rows="3" data-edit-field="' + name + '"' + m.mixedAttr + ' data-initial-value="' + escape(m.initial) + '">' + escape(m.initial) + '</textarea></label>';
     }
     function taggedSelect(name, label, optionsList, selectedVal) {
       var m = metaAttr(name, selectedVal);
-      return '<label><span>' + escape(label + m.badge) + '</span><select name="' + name + '" data-edit-field="' + name + '" data-initial-value="' + escape(m.initial) + '">' + optionsList.map(function(opt) {
+      return '<label><span>' + escape(label + m.badge) + '</span><select name="' + name + '" data-edit-field="' + name + '"' + m.mixedAttr + ' data-initial-value="' + escape(m.initial) + '">' + optionsList.map(function(opt) {
         var val = Array.isArray(opt) ? opt[0] : opt;
         var textLabel = Array.isArray(opt) ? opt[1] : formatLabel(opt);
         return '<option value="' + escape(val) + '"' + (String(val) === m.initial ? ' selected' : '') + '>' + escape(textLabel) + '</option>';
@@ -512,6 +527,10 @@
     if (has('responsavelInterno')) fields.push(taggedInput('responsavelInterno', 'Responsável interno', activity.responsavelInterno));
     if (has('publicoAlvo')) fields.push(taggedInput('publicoAlvo', 'Público-alvo', activity.publicoAlvo));
     if (has('observacoes')) fields.push(taggedTextarea('observacoes', 'Observações internas', activity.observacoes));
+    if (has('cycleId')) {
+      var cycList = Array.isArray(detail && detail.ciclosDisponiveis) ? detail.ciclosDisponiveis.map(function(cy) { return [cy.id, cy.label || cy.id]; }) : [];
+      if (cycList.length) fields.push(taggedSelect('cycleId', 'Ciclo institucional', cycList, activity.cycleId || ''));
+    }
     if (has('academicSemesterId')) {
       var semList = Array.isArray(detail && detail.semestresDisponiveis) ? detail.semestresDisponiveis.map(function(s) { return [s.id, s.label || s.id]; }) : [];
       fields.push(taggedSelect('academicSemesterId', 'Semestre letivo', [['', 'Manter / selecionar']].concat(semList), activity.academicSemesterId || ''));
@@ -521,9 +540,18 @@
       if (modList.length) fields.push(taggedSelect('idConfigModelo', 'Modelo de atividade', modList, activity.idConfigModelo || ''));
     }
     if (has('cargaHoraria')) {
-      var ch = activity.cargaHoraria != null ? activity.cargaHoraria : (detail && detail.modeloAplicado && detail.modeloAplicado.cargaHoraria != null ? detail.modeloAplicado.cargaHoraria : '');
+      var ch = activity.cargaHoraria != null ? activity.cargaHoraria : (applied.cargaHoraria != null ? applied.cargaHoraria : '');
       var mCh = metaAttr('cargaHoraria', ch);
-      fields.push('<label><span>' + escape('Carga horária (horas)' + mCh.badge) + '</span><input type="number" step="0.25" min="0.25" max="24" name="cargaHoraria" data-edit-field="cargaHoraria" data-initial-value="' + escape(mCh.initial) + '" value="' + escape(mCh.initial) + '"></label>');
+      fields.push('<label><span>' + escape('Carga horária (horas)' + mCh.badge) + '</span><input type="number" step="0.25" min="0.25" max="24" name="cargaHoraria" data-edit-field="cargaHoraria"' + mCh.mixedAttr + ' data-initial-value="' + escape(mCh.initial) + '" value="' + escape(mCh.initial) + '"></label>');
+    }
+    if (has('contaPresenca')) {
+      fields.push(taggedSelect('contaPresenca', 'Contabiliza presença', [['true', 'Sim'], ['false', 'Não']], String(applied.contaPresenca != null ? applied.contaPresenca === true : activity.contaPresenca === true)));
+    }
+    if (has('contaFalta')) {
+      fields.push(taggedSelect('contaFalta', 'Contabiliza falta', [['true', 'Sim'], ['false', 'Não']], String(applied.contaFalta != null ? applied.contaFalta === true : activity.contaFalta === true)));
+    }
+    if (has('permiteJustificativa')) {
+      fields.push(taggedSelect('permiteJustificativa', 'Permite justificativa', [['true', 'Sim'], ['false', 'Não']], String(applied.permiteJustificativa === true)));
     }
     return '<div class="admin-activity-form-grid">' + fields.join('') + '</div>';
   }
@@ -862,22 +890,36 @@
   function saveEdit(form) {
     var data = new FormData(form);
     var id = String(data.get('idAtividade') || '');
+    var revision = Number(data.get('revision'));
     var detail = state.details[id] || {};
     var policy = buildEditPolicy(detail);
     var camposPolicy = policy.campos || {};
-    var fields = {}, needsReason = false, needsConfirm = false;
+    var fields = {}, proposeFields = {}, needsReason = false, needsConfirm = false, presDirectL3 = false;
+    function coerceEditVal(key, value) {
+      if (key === 'cargaHoraria' && value !== '') return Number(value);
+      if (['contaPresenca', 'contaFalta', 'permiteJustificativa'].indexOf(key) >= 0) return value === 'true';
+      return value;
+    }
     Array.prototype.forEach.call(form.querySelectorAll('[data-edit-field]'), function(ctrl) {
       var key = ctrl.getAttribute('data-edit-field');
       var initial = ctrl.getAttribute('data-initial-value') || '';
       var value = String(ctrl.value ?? '');
       if (value !== initial) {
-        fields[key] = key === 'cargaHoraria' && value !== '' ? Number(value) : value;
-        if (camposPolicy[key]?.exigeJustificativa) needsReason = true;
-        if (camposPolicy[key]?.exigeConfirmacao) needsConfirm = true;
+        var rule = camposPolicy[key] || {};
+        if (ctrl.hasAttribute('data-mixed-level3-field')) {
+          proposeFields[key] = coerceEditVal(key, value);
+        } else {
+          fields[key] = coerceEditVal(key, value);
+          if (rule.retificacaoPresidencialDireta) presDirectL3 = true;
+        }
+        if (rule.exigeJustificativa) needsReason = true;
+        if (rule.exigeConfirmacao) needsConfirm = true;
       }
     });
     var feedback = form.querySelector('[data-edit-feedback]');
-    if (!Object.keys(fields).length) {
+    var hasDirect = Object.keys(fields).length > 0;
+    var hasPropose = Object.keys(proposeFields).length > 0;
+    if (!hasDirect && !hasPropose) {
       if (feedback) feedback.textContent = 'Nenhuma alteração detectada para salvar.';
       return;
     }
@@ -891,22 +933,54 @@
       if (feedback) feedback.textContent = 'Marque a confirmação ciente dos impactos operacionais.';
       return;
     }
-    var reqPayload = { idAtividade: id, revision: Number(data.get('revision')), campos: fields };
-    if (motivo) reqPayload.motivo = motivo;
-    if (confirmado) reqPayload.confirmado = true;
     setFormBusy(form, true);
-    if (feedback) feedback.textContent = 'Salvando alterações...';
-    api.apiPost('/admin/atividades/salvar', { payload: JSON.stringify(reqPayload) })
-      .then(function onResponse(response) {
-        if (!response.ok) throw response;
+    if (feedback) feedback.textContent = hasPropose && !hasDirect ? 'Enviando proposta Nível 3 à Presidência...' : 'Salvando alterações...';
+    var promise;
+    if (hasDirect) {
+      var reqPayload = { idAtividade: id, revision: revision, campos: fields };
+      if (presDirectL3) reqPayload.retificacaoPresidencialDireta = true;
+      if (motivo) reqPayload.motivo = motivo;
+      if (confirmado) reqPayload.confirmado = true;
+      promise = api.apiPost('/admin/atividades/salvar', { payload: JSON.stringify(reqPayload) })
+        .then(function(response) {
+          if (!response.ok) throw response;
+          if (!hasPropose) return { kind: 'direct', response: response };
+          return api.apiPost('/admin/atividades/retificacao/propor', {
+            payload: JSON.stringify({ idAtividade: id, revision: revision + 1, campos: proposeFields, motivo: motivo })
+          }).then(function(propRes) {
+            if (!propRes.ok) return { kind: 'partial_mixed', saveResponse: response, proposeError: propRes };
+            return { kind: 'mixed', saveResponse: response, propRes: propRes };
+          }, function(propErr) {
+            return { kind: 'partial_mixed', saveResponse: response, proposeError: propErr };
+          });
+        });
+    } else {
+      promise = api.apiPost('/admin/atividades/retificacao/propor', {
+        payload: JSON.stringify({ idAtividade: id, revision: revision, campos: proposeFields, motivo: motivo })
+      }).then(function(propRes) {
+        if (!propRes.ok) throw propRes;
+        return { kind: 'propose_only', propRes: propRes };
+      });
+    }
+    promise.then(function onResponse(outcome) {
         delete state.details[id];
-        notificarAtividadesAtualizadas(id, 'SALVAR');
-        toast('success', response.projection?.state === 'PENDING' ? 'Alteração salva pelo Core. A listagem será atualizada em instantes.' : (response.message || 'Atividade atualizada.'));
-        closeModal();
+        notificarAtividadesAtualizadas(id, outcome.kind === 'propose_only' ? 'RETIFICACAO_PROPOR' : 'SALVAR');
+        if (outcome.kind === 'mixed') {
+          toast('success', 'Alterações diretas/Nível 2 salvas e proposta Nível 3 enviada à Presidência.');
+        } else if (outcome.kind === 'partial_mixed') {
+          var errMsg = adminErrorMessage(outcome.proposeError, 'Falha ao propor Nível 3.');
+          toast('warning', 'Alterações diretas salvas, mas a proposta Nível 3 requer revisão: ' + errMsg);
+        } else if (outcome.kind === 'propose_only') {
+          toast('success', 'Proposta de retificação Nível 3 enviada à Presidência.');
+        } else {
+          var response = outcome.response;
+          toast('success', response.projection?.state === 'PENDING' ? 'Alteração salva pelo Core. A listagem será atualizada em instantes.' : (response.message || 'Atividade atualizada.'));
+        }
+        openDetail(id, true);
         loadActivities(true);
       })
       .catch(function onError(error) {
-        var message = error && error.message ? error.message : 'Nao foi possivel salvar a atividade.';
+        var message = adminErrorMessage(error, error && error.message ? error.message : 'Nao foi possivel salvar a atividade.');
         var fieldErrors = error && error.data && error.data.fieldErrors ? error.data.fieldErrors : {};
         if (Object.keys(fieldErrors).length && ui.aplicarErrosCampos) {
           ui.aplicarErrosCampos(form, fieldErrors);

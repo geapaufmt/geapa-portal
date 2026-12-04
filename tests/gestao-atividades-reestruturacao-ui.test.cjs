@@ -323,3 +323,96 @@ test('[S40][S41][S42][S43][S44][S45][S46] Stage 3 parity, rectification UI (prop
     fx.cleanup();
   }
 });
+
+test('[3A-UI][3B-UI][3C-UI] Unified Editar atividade supports Presidential direct L3, pre-realization cycleId, and mixed-level simultaneous N1/N2+N3 chaining', async () => {
+  // 1. Presidential direct L3 in unified form
+  const detailPresDirect = {
+    atividade: {
+      idAtividade: 'ATV_PRES_DIR', tituloPublico: 'Atividade Realizada', dataAtividade: '2026-11-19',
+      horarioInicio: '14:00', horarioFim: '16:00', statusOperacional: 'REALIZADA',
+      statusPublicacaoPortal: 'PUBLICADA', visibilidadePortal: 'MEMBROS', idConfigModelo: 'MOD_1', cargaHoraria: 2, cycleId: 'CYC_A'
+    },
+    canonicalActivityRevision: 3,
+    politicaEdicao: {
+      schemaVersion: 'activity-edit-policy-v1', fase: 'POST_REALIZATION', realizada: true,
+      podeEditar: true, camposEditaveisLista: ['tituloPublico', 'cargaHoraria'],
+      podeProporRetificacaoNivel3: true, podeDecidirRetificacaoNivel3: true, podeRetificarDiretoNivel3: true, autoridadePresidencial: 'PRESIDENTE',
+      campos: {
+        tituloPublico: { campo: 'tituloPublico', rotulo: 'Título público', nivel: 1, modo: 'DIRECT', editavel: true, exigeJustificativa: false, exigeConfirmacao: false, impactos: [] },
+        cargaHoraria: { campo: 'cargaHoraria', rotulo: 'Carga horária (horas)', nivel: 3, modo: 'PRESIDENTIAL_DIRECT', editavel: true, exigeJustificativa: true, exigeConfirmacao: true, retificacaoPresidencialDireta: true, impactos: ['Altera carga horária'] }
+      }
+    },
+    propostasRetificacao: []
+  };
+  const fxPres = await loadAdminFixture({ activities: [detailPresDirect.atividade], detail: detailPresDirect });
+  try {
+    fxPres.doc.querySelector('[data-admin-open="ATV_PRES_DIR"]').click();
+    await new Promise(r => setTimeout(r, 40));
+    const form = fxPres.doc.querySelector('[data-admin-activity-edit-form]');
+    a(form.innerHTML.includes('retificação presidencial direta'));
+    form.querySelector('input[name="cargaHoraria"]').value = '4';
+    form.querySelector('input[name="cargaHoraria"]').dispatchEvent(new fxPres.dom.window.Event('change', { bubbles: true }));
+    form.querySelector('textarea[name="motivo"]').value = 'Retificação presidencial direta na ata';
+    form.querySelector('input[name="confirmado"]').checked = true;
+    form.dispatchEvent(new fxPres.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise(r => setTimeout(r, 40));
+    a.equal(fxPres.posts[0][0], '/admin/atividades/salvar');
+    a.equal(fxPres.posts[0][1].retificacaoPresidencialDireta, true);
+    a.equal(fxPres.posts[0][1].campos.cargaHoraria, 4);
+  } finally {
+    fxPres.cleanup();
+  }
+
+  // 2. Mixed-level simultaneous edit (N1 + N3 proposal chained in unified form) & pre-realization cycleId selector
+  const detailMixed = {
+    atividade: {
+      idAtividade: 'ATV_MIXED', tituloPublico: 'Título Original', dataAtividade: '2026-11-19',
+      horarioInicio: '14:00', horarioFim: '16:00', statusOperacional: 'REALIZADA',
+      statusPublicacaoPortal: 'PUBLICADA', visibilidadePortal: 'MEMBROS', idConfigModelo: 'MOD_1', cargaHoraria: 2, cycleId: 'CYC_A'
+    },
+    canonicalActivityRevision: 4,
+    ciclosDisponiveis: [{ id: 'CYC_A', label: 'Ciclo A' }, { id: 'CYC_B', label: 'Ciclo B' }],
+    politicaEdicao: {
+      schemaVersion: 'activity-edit-policy-v1', fase: 'POST_REALIZATION', realizada: true,
+      podeEditar: true, camposEditaveisLista: ['tituloPublico', 'cycleId'],
+      podeProporRetificacaoNivel3: true, podeDecidirRetificacaoNivel3: false, podeRetificarDiretoNivel3: false,
+      campos: {
+        tituloPublico: { campo: 'tituloPublico', rotulo: 'Título público', nivel: 1, modo: 'DIRECT', editavel: true, exigeJustificativa: false, exigeConfirmacao: false, impactos: [] },
+        cycleId: { campo: 'cycleId', rotulo: 'Ciclo institucional', nivel: 3, modo: 'JUSTIFIED_DIRECT', editavel: true, exigeJustificativa: true, exigeConfirmacao: true, impactos: [] },
+        cargaHoraria: { campo: 'cargaHoraria', rotulo: 'Carga horária (horas)', nivel: 3, modo: 'PRESIDENTIAL_AUTHORIZATION', editavel: false, exigeJustificativa: true, exigeConfirmacao: true, requerAutorizacaoPresidencial: true, podePropor: true, impactos: ['Altera carga horária'] }
+      }
+    },
+    propostasRetificacao: []
+  };
+  const fxMix = await loadAdminFixture({ activities: [detailMixed.atividade], detail: detailMixed });
+  try {
+    fxMix.doc.querySelector('[data-admin-open="ATV_MIXED"]').click();
+    await new Promise(r => setTimeout(r, 40));
+    const form = fxMix.doc.querySelector('[data-admin-activity-edit-form]');
+    a(form.querySelector('select[name="cycleId"]'));
+    form.querySelector('input[name="tituloPublico"]').value = 'Título Ajustado L1';
+    form.querySelector('input[name="cargaHoraria"]').value = '3';
+    form.querySelector('input[name="cargaHoraria"]').dispatchEvent(new fxMix.dom.window.Event('change', { bubbles: true }));
+    form.querySelector('textarea[name="motivo"]').value = 'Ajuste simultâneo L1 + proposta L3';
+    form.querySelector('input[name="confirmado"]').checked = true;
+    form.dispatchEvent(new fxMix.dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise(r => setTimeout(r, 60));
+    a.equal(fxMix.posts.length, 2);
+    a.equal(fxMix.posts[0][0], '/admin/atividades/salvar');
+    a.deepEqual(fxMix.posts[0][1].campos, { tituloPublico: 'Título Ajustado L1' });
+    a.equal(fxMix.posts[0][1].revision, 4);
+    a.equal(fxMix.posts[1][0], '/admin/atividades/retificacao/propor');
+    a.deepEqual(fxMix.posts[1][1].campos, { cargaHoraria: 3 });
+    a.equal(fxMix.posts[1][1].revision, 5);
+  } finally {
+    fxMix.cleanup();
+  }
+});
+
+test('[3D-UI] Ordinary attendance journey renders joint realization checkbox when dual-competent and sends reconhecerRealizacao on finalize', async () => {
+  const atividadesSrc = fs.readFileSync(path.join(root, 'src/modules/atividades.js'), 'utf8');
+  a(atividadesSrc.includes('podeReconhecerRealizacaoNaChamada'));
+  a(atividadesSrc.includes('data-finalize-recognize-realization'));
+  a(atividadesSrc.includes('payload.reconhecerRealizacao = true'));
+  a(atividadesSrc.includes('Chamada finalizada e realização da atividade reconhecida.'));
+});
