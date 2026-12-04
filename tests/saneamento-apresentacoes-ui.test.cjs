@@ -77,7 +77,7 @@ test('portal-v2-readonly renders DS V2 diagnostic, optional photo neutrality and
         codigo: 'REALIZACAO_ATIVIDADE_PENDENTE',
         titulo: 'Realização da atividade ainda não reconhecida',
         motivo: 'A atividade está planejada para 2026-11-19 (com chamada finalizada), mas ainda não possui reconhecimento de realização.',
-        procedimento: 'Execute "Registrar realização" na atividade para liberar o registro administrativo extraordinário.',
+        procedimento: 'Execute "Marcar como realizada" na atividade para liberar a regularização da apresentação.',
         competencia: 'Presidente, Vice-Presidente ou Diretor Administrativo',
         acaoDireta: 'realize'
       }]
@@ -86,7 +86,7 @@ test('portal-v2-readonly renders DS V2 diagnostic, optional photo neutrality and
 
   const api = {
     async apiGet(route) {
-      if (route === '/v2/atividades/relacoes') return { ok: true, data: { apresentacoes: [blockedItem] } };
+      if (route === '/admin/atividades/detalhe') return { ok: true, data: { apresentacoes: [blockedItem] } };
       if (route === '/v2/apresentacoes/pendencias') return { ok: true, data: { pendencias: [blockedItem] } };
       return { ok: false, message: 'unexpected ' + route };
     },

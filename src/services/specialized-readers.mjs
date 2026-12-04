@@ -8,6 +8,7 @@ export function createSpecializedReaders({auth,db,config,fetchImpl=fetch,attest,
  if(!['actRead','workspaceDownload'].includes(action))fail('CONTRACT_NOT_AVAILABLE');
  const pending=new Map(),controllers=new Set();let epoch=0;
  function clear(){epoch++;pending.clear();for(const c of controllers)c.abort();controllers.clear();}
+ function clearCache(){pending.clear();}
  auth.listeners?.add(clear);
  const scope=route=>config?.enabled===true&&(config.routes?.includes(route)||config.blockedRoutes?.includes(route));
  async function read(request){
@@ -30,5 +31,5 @@ export function createSpecializedReaders({auth,db,config,fetchImpl=fetch,attest,
   })().catch(e=>{if(e.name==='AbortError'){assert();e=Object.assign(Error('REQUEST_TIMEOUT'),{code:'REQUEST_TIMEOUT'});}e.nodeReader=true;throw e;}).finally(()=>{if(pending.get(key)===task)pending.delete(key);});
   pending.set(key,task);return task;
  }
- return {scope,read,clear,dispose(){clear();auth.listeners?.delete(clear);}};
+ return {scope,read,clear,clearCache,dispose(){clear();auth.listeners?.delete(clear);}};
 }

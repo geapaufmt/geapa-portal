@@ -139,9 +139,10 @@
     tamanhoMaximoBytes: 50 * 1024 * 1024
   };
 
-  function limparEstadoSessaoReadonly(){estado.cache={};estado.itensPorId={};estado.apresentacoesTodas=false;estado.frequenciaDataAtual=null;estado.frequenciaCicloSelecionado='';estado.frequenciaFiltroSelecionado='TODOS';estado.feedbackPersistente=null;estado.eixos=null;estado.justificativasConfig=null;geracaoModal_++;var el=document.getElementById('placeholder-content');if(el&&ROTAS[estado.rotaAtual])el.textContent='';estado.rotaAtual='';}
+  function limparEstadoSessaoReadonly(evento){estado.cache={};if(evento?.type==='portal:act-session-suspended'&&evento.detail?.transient===true)return;estado.itensPorId={};estado.apresentacoesTodas=false;estado.frequenciaDataAtual=null;estado.frequenciaCicloSelecionado='';estado.frequenciaFiltroSelecionado='TODOS';estado.feedbackPersistente=null;estado.eixos=null;estado.justificativasConfig=null;geracaoModal_++;var el=document.getElementById('placeholder-content');if(el&&ROTAS[estado.rotaAtual])el.textContent='';estado.rotaAtual='';}
   document.addEventListener('portal:act-session-cleared',limparEstadoSessaoReadonly);
   document.addEventListener('portal:act-session-suspended',limparEstadoSessaoReadonly);
+  document.addEventListener('portal:act-context-restored',function aoRestaurarContextoReadonly(){if(!estado.rotaAtual||!ROTAS[estado.rotaAtual])return;if(document.querySelector('[role="dialog"]:not([hidden]), #atividade-modal:not([hidden])'))return;carregarTela(estado.rotaAtual);});
   function iniciar() {
     if (!api || !ui || !navigation) {
       return;
@@ -1086,7 +1087,7 @@
         var podeRevisarMaterial = statusPermiteRevisaoMaterial(statusMaterial);
         var acoesLista = [
           acoesGestao.podeRevogarRegularizacaoTema === true ? botaoAcao('revogar-tema',id,'Revogar autorização','secondary') : '',
-          acoesGestao.podeRegistrarRegularizacaoTema === true ? botaoAcao('registrar-tema',id,'Registro administrativo extraordinário','secondary') : '',
+          acoesGestao.podeRegistrarRegularizacaoTema === true ? botaoAcao('registrar-tema',id,'Regularizar apresentação','secondary') : '',
           acoesGestao.podeAprovarTituloEixo === true && podeRevisarTitulo ? botaoAcao('revisar-titulo-aprovar', id, 'Aprovar titulo/eixos', 'primary') : '',
           acaoGestaoAtiva(acoesGestao, ['podeEditarAprovarTituloEixo', 'podeEditarEAprovarTituloEixo']) && podeRevisarTitulo ? botaoAcao('revisar-titulo-editar-aprovar', id, 'Editar e aprovar', 'secondary') : '',
           acoesGestao.podeSolicitarAjusteTituloEixo === true && podeRevisarTitulo ? botaoAcao('revisar-titulo-ajuste', id, 'Solicitar ajuste', 'warning') : '',
@@ -2203,9 +2204,9 @@
     executarPostApresentacao('/v2/apresentacoes/titulo-eixo/revogar',{idApresentacao:new FormData(form).get('idApresentacao'),confirmed:true},{form:form,acao:'REVOGAR_REGULARIZACAO'});
   });
   async function abrirRegistroAdministrativoPorAtividade(idAtividade, idApresentacaoAlvo) {
-    var ticket = abrirModalBase('Registro administrativo extraordinário', '<p>Consultando apresentações elegíveis da atividade…</p>');
+    var ticket = abrirModalBase('Regularizar apresentação', '<p>Consultando apresentações elegíveis da atividade…</p>');
     try {
-      var resposta = await api.apiGet('/v2/atividades/relacoes', { idAtividade: idAtividade });
+      var resposta = await api.apiGet('/admin/atividades/detalhe', { idAtividade: idAtividade });
       if (ticket !== geracaoModal_) return;
       if (!resposta || !resposta.ok || !resposta.data) {
         throw Error((resposta && resposta.message) || 'Não foi possível consultar as apresentações desta atividade.');
@@ -2226,7 +2227,7 @@
           var blocoDiag = renderizarDiagnosticoRegularizacao(item, false);
           return '<article class="admin-related-file">' +
             '<strong>' + escBloq((item.nomeApresentador || item.idPessoaPrincipal || item.idApresentacao) + ' — ' + tituloCard) + '</strong>' +
-            (blocoDiag || '<p role="status">Registro administrativo extraordinário indisponível para esta apresentação.</p>') +
+            (blocoDiag || '<p role="status">Regularização indisponível para esta apresentação.</p>') +
             '</article>';
         }).join('');
         atualizarModalConteudo(
@@ -2254,7 +2255,7 @@
           (pend.length ? ' (' + esc(pend.join(', ')) + ')' : '') +
           '</button>';
       }).join('');
-      atualizarModalConteudo('<div class="presentation-card-actions"><p>Selecione a apresentação para registro administrativo extraordinário:</p>' + botoes + '</div>', { geracaoModal: ticket });
+      atualizarModalConteudo('<div class="presentation-card-actions"><p>Selecione a apresentação para regularizar:</p>' + botoes + '</div>', { geracaoModal: ticket });
     } catch (error) {
       atualizarModalConteudo('<p role="alert">' + ui.escaparHtml((error && error.message) || 'Falha ao consultar apresentações.') + '</p>', { geracaoModal: ticket });
     }
@@ -2262,7 +2263,7 @@
   async function abrirRegistroAdministrativo(id){
     const item=estado.itensPorId[id],sections=item?.regularizacaoDocumental;
     if(!sections||!item.acoesGestao?.podeRegistrarRegularizacaoTema)return;
-    const ticket=abrirModalBase('Registro administrativo extraordinário','<p>Carregando apresentação…</p>');
+    const ticket=abrirModalBase('Regularizar apresentação','<p>Carregando apresentação…</p>');
     try{
       const module=await import('/assets/act-ui/theme-extraordinary.mjs');
       const esc=ui.escaparHtml,available=Object.assign({},sections);
@@ -2290,7 +2291,12 @@
           const payload={idApresentacao:id,motivo:String(data.get('motivo')||'').trim(),confirmed:true};
           if(!payload.motivo)throw Error('Informe a justificativa administrativa.');
           if(section==='tema'){
-            for(const key of ['tituloApresentacao','observacoes','eixoTematicoPrincipal','eixoTematicoSecundario'])payload[key]=String(data.get(key)||'');
+            for(const key of ['tituloApresentacao','observacoes','eixoTematicoPrincipal','eixoTematicoSecundario']){
+              const el=form.elements?.[key];
+              if(el&&el.disabled)continue;
+              const val=String(data.get(key)||'').trim();
+              if(val)payload[key]=val;
+            }
           }else{
             const file=data.get(section);
             if(!file?.size||file.size>50*1024*1024)throw Error('Selecione um arquivo de até 50 MB.');
@@ -2298,7 +2304,9 @@
             payload.section=section==='foto'?'PHOTO':'MATERIAL';
             payload.fileRevision=section==='foto'?(item.canonicalPhotoRevision??0):(item.canonicalMaterialBasis?.requirementRevision??0);
             const mime={pdf:'application/pdf',ppt:'application/vnd.ms-powerpoint',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',odp:'application/vnd.oasis.opendocument.presentation',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[file.name.split('.').pop().toLowerCase()];
-            if(!mime||(file.type&&file.type!==mime))throw Error('O formato do arquivo é incompatível.');
+            const genericBrowserMime=!file.type||['application/octet-stream','binary/octet-stream'].includes(String(file.type).toLowerCase());
+            const acceptedSectionMime=section==='foto'?['image/jpeg','image/png','image/webp'].includes(mime):['application/pdf','application/vnd.ms-powerpoint','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.oasis.opendocument.presentation'].includes(mime);
+            if(!mime||!acceptedSectionMime||(!genericBrowserMime&&file.type!==mime))throw Error('O formato do arquivo é incompatível.');
             payload.arquivo={name:file.name,mime,conteudoBase64:await lerArquivoBase64(file)};
           }
           if(ticket!==geracaoModal_||!form.isConnected)return;

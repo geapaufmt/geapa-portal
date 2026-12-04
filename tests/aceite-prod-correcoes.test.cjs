@@ -27,7 +27,7 @@ test('record-actions accepts presentation-regularize and rejects unknown actions
       validUntil: Date.now() + 30000,
       actions: [
         { id: 'detail', label: 'Ver detalhes', enabled: true, reason: '' },
-        { id: 'presentation-regularize', label: 'Registro administrativo extraordinário', enabled: true, reason: '' }
+        { id: 'presentation-regularize', label: 'Regularizar apresentação', enabled: true, reason: '' }
       ],
       extraordinary: null
     });
@@ -52,7 +52,7 @@ test('portal-v2-readonly handles portal:open-presentation-regularize for APR-* h
   const api = {
     async apiGet(route, params) {
       calls.push(['GET', route, params]);
-      if (route === '/v2/atividades/relacoes') {
+      if (route === '/admin/atividades/detalhe') {
         return {
           ok: true,
           data: {
@@ -128,7 +128,7 @@ test('portal-v2-readonly handles portal:open-presentation-regularize for APR-* h
     doc.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
     doc.dispatchEvent(new dom.window.CustomEvent('portal:open-presentation-regularize', { detail: { idAtividade: 'ATV-2026-2-0017' } }));
     await new Promise(r => setTimeout(r, 80));
-    a(calls.some(([m, r, p]) => m === 'GET' && r === '/v2/atividades/relacoes' && p.idAtividade === 'ATV-2026-2-0017'));
+    a(calls.some(([m, r, p]) => m === 'GET' && r === '/admin/atividades/detalhe' && p.idAtividade === 'ATV-2026-2-0017'));
     a(calls.some(([m, r, p]) => m === 'GET' && r === '/v2/apresentacoes/eixos' && p.idApresentacao === 'APR-2026-2-0017'));
     const form = doc.querySelector('[data-administrative-registration]');
     a(form, 'extraordinary modal form should open for APR-2026-2-0017');

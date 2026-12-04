@@ -1,7 +1,7 @@
 /** UI affordances only. The canonical Core authorizes every read and command. */
 export type ActionId = 'detail'|'edit'|'review'|'hide'|'publish'|'reopen'|'cancel'|'realize'|'attendance'|'attendance-view'|'attendance-authorization'|'window'|'history'|'presentation-regularize';
 export interface ActivityAction {id: ActionId; label: string; enabled: boolean; reason: string}
-const discoverable:ReadonlyArray<readonly [ActionId,string]>=[['edit','Editar'],['review','Conferência administrativa'],['publish','Publicar'],['hide','Ocultar'],['cancel','Cancelar atividade'],['reopen','Reabrir'],['realize','Registrar realização'],['attendance','Gerenciar chamada'],['window','Prazo extraordinário de justificativas']];
+const discoverable:ReadonlyArray<readonly [ActionId,string]>=[['edit','Editar atividade'],['publish','Publicar'],['hide','Ocultar'],['cancel','Cancelar atividade'],['reopen','Reabrir'],['realize','Marcar como realizada'],['attendance','Gerenciar chamada'],['window','Prazo extraordinário de justificativas']];
 export function discoverActions(actions:ActivityAction[],director:boolean):ActivityAction[]{return director?[...actions,...discoverable.filter(([id])=>!actions.some(a=>a.id===id)).map(([id,label])=>({id,label,enabled:false,reason:'Não habilitado para seu acesso neste recurso. Consulte Perfis e permissões para conhecer as condições institucionais.'}))]:actions;}
 interface WindowView {openedAt?:number|null;openedByLabel?:string|null;closedAt?:number|null;closedByLabel?:string|null;id: string; revision: number; status: string; deadline: number; reason: string; canClose: boolean}
 export interface ActivityActions {

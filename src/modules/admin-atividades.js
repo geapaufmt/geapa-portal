@@ -19,9 +19,10 @@
     detailRequest: 0, sessionGeneration: 0, pendingFocus: null
   };
 
-  function clearAdminAtividadesState(){state.sessionGeneration++;state.loading=false;state.activities=[];state.details={};state.filterOptions={};if(state.active){var el=getContainer();if(el)el.textContent='';}state.active=false;}
+  function clearAdminAtividadesState(event){state.sessionGeneration++;state.details={};if(event?.type==='portal:act-session-suspended'&&event.detail?.transient===true)return;state.loading=false;state.activities=[];state.filterOptions={};if(state.active){var el=getContainer();if(el)el.textContent='';}state.active=false;}
   document.addEventListener('portal:act-session-cleared',clearAdminAtividadesState);
   document.addEventListener('portal:act-session-suspended',clearAdminAtividadesState);
+  document.addEventListener('portal:act-context-restored',function(){if(state.active&&!state.loading)loadActivities(true);});
   function start() {
     if (!api || !ui || !navigation) return;
     document.addEventListener('portal:navigationchange', function onNavigation(event) {
@@ -32,8 +33,8 @@
     });
     document.addEventListener('click', handleClick);
     document.addEventListener('submit', handleSubmit);
-    document.addEventListener('change', handleFilterChange);
-    document.addEventListener('input', handleFilterInput);
+    document.addEventListener('change', handleFormControlChange);
+    document.addEventListener('input', handleFormControlInput);
     document.addEventListener('portal:atividade-criada', function onActivityCreated(event) {
       state.details = {};
       var activity = event.detail && event.detail.atividade || {};
@@ -53,6 +54,19 @@
         return;
       }
       state.pendingFocus = { idAtividade: idAtividade, focusAction: 'realize' };
+      if (typeof navigation.irPara === 'function') {
+        navigation.irPara('admin-atividades');
+      }
+    });
+    document.addEventListener('portal:open-admin-activity', function onOpenAdminActivity(event) {
+      var idAtividade = event.detail && event.detail.idAtividade;
+      if (typeof idAtividade !== 'string' || !idAtividade.trim()) return;
+      idAtividade = idAtividade.trim();
+      if (state.active) {
+        openDetail(idAtividade, true, 'rectification');
+        return;
+      }
+      state.pendingFocus = { idAtividade: idAtividade, focusAction: 'rectification' };
       if (typeof navigation.irPara === 'function') {
         navigation.irPara('admin-atividades');
       }
@@ -93,7 +107,7 @@
       (global.PortalGeapaAuth?.canConfigureActivity?.()?'<button type="button" class="secondary-button" data-admin-config-open>Modelos e regras</button>':'')+
       (global.PortalAdminNavigation?.isDirector()&&!global.PortalGeapaAuth?.canCreateActivity?.()?global.PortalAdminNavigation.restricted('Criar atividade'):'')+
       (global.PortalAdminNavigation?.isDirector()&&!global.PortalGeapaAuth?.canConfigureActivity?.()?global.PortalAdminNavigation.restricted('Modelos e regras'):'');
-    container.innerHTML = '<div class="geapa-pattern geapa-pattern-list">' + global.PortalDesign.header('Atividades','Calendário, conferência e acompanhamento das atividades.',actions)+
+    container.innerHTML = '<div class="geapa-pattern geapa-pattern-list">' + global.PortalDesign.header('Atividades','Calendário, organização, realização e acompanhamento das atividades.',actions)+
       '<div class="portal-feedback-slot" data-admin-activities-feedback hidden></div>'+content+'</div>';
   }
 
@@ -119,14 +133,14 @@
   }
 
   function filterText(name, label, placeholder) {
-    return '<label><span>' + escape(label) + '</span><input type="search" name="' + name + '" value="' + escape(state.filters[name] || '') + '" placeholder="' + escape(placeholder) + '"></label>';
+    return '<label><span>' + escape(label) + '</span><input data-pwa-ignore-dirty type="search" name="' + name + '" value="' + escape(state.filters[name] || '') + '" placeholder="' + escape(placeholder) + '"></label>';
   }
 
   function filterSelect(name, label, values) {
     var selected = String(state.filters[name] || '');
     var list = Array.isArray(values) ? values : [];
     return [
-      '<label><span>' + escape(label) + '</span><select name="' + name + '">',
+      '<label><span>' + escape(label) + '</span><select data-pwa-ignore-dirty name="' + name + '">',
       '<option value="">Todos</option>',
       list.map(function option(value) {
         return '<option value="' + escape(value) + '"' + (String(value) === selected ? ' selected' : '') + '>' + escape(formatLabel(value)) + '</option>';
@@ -135,18 +149,38 @@
     ].join('');
   }
 
+  function renderDimensionBadges(dims) {
+    if (!dims || typeof dims !== 'object') return '';
+    var ds = global.PortalDesign;
+    var order = [
+      ['planejamento', 'Planej.'],
+      ['publicacao', 'Public.'],
+      ['realizacao', 'Realiz.'],
+      ['frequencia', 'Chamada'],
+      ['documentacao', 'Docum.']
+    ];
+    return order.map(function(entry) {
+      var d = dims[entry[0]];
+      if (!d || !d.rotulo) return '';
+      var label = entry[1] + ': ' + d.rotulo;
+      if (ds && ds.statusBadge && ds.statusToneFor) return ds.statusBadge(label, ds.statusToneFor(d.estado || d.rotulo, 'activity'));
+      return '<span class="geapa-badge geapa-badge--neutral">' + escape(label) + '</span>';
+    }).filter(Boolean).join('');
+  }
+
   function renderTable(items) {
     var ds=global.PortalDesign;
     if(!items.length)return ds.emptyState({title:'Nenhuma atividade encontrada',description:'Ajuste os filtros ou crie uma nova atividade.'});
     return '<div class="geapa-record-grid">'+items.map(function(item){
       var dataFmt=ds.formatDatePtBr?ds.formatDatePtBr(item.dataAtividade,'Não informada'):(ui.formatarData(item.dataAtividade)||'Não informada');
       var opBadge=ds.statusBadge?ds.statusBadge(formatLabel(item.statusOperacional),ds.statusToneFor(item.statusOperacional,'activity')):ds.badge(formatLabel(item.statusOperacional));
-      var confBadge=item.estadoConferencia?(ds.statusBadge?ds.statusBadge(formatLabel(item.estadoConferencia),ds.statusToneFor(item.estadoConferencia,'activity')):ds.badge(item.estadoConferencia,true)):'';
+      var confBadge=item.estadoConferencia==='CONFERIDA'?(ds.statusBadge?ds.statusBadge('CONFERIDA',ds.statusToneFor('CONFERIDA','activity')):ds.badge('CONFERIDA',true)):'';
+      var dimBadges=renderDimensionBadges(item.dimensoesOperacionais);
       return ds.card({id:item.idAtividade,title:item.tituloPublico||'Atividade',titleAttribute:'data-admin-open',
         headHtml:'<button type="button" class="secondary-button compact-button" data-admin-options="'+escape(item.idAtividade)+'" aria-haspopup="dialog" aria-expanded="false" aria-label="Opções de '+escape(item.tituloPublico||item.idAtividade)+'">Opções</button>',
         factsHtml:ds.fact('Data',dataFmt)+ds.fact('Horário',[item.horarioInicio,item.horarioFim].filter(Boolean).join(' – '))+
           ds.fact('Modelo',item.nomeModeloPortal||formatLabel(item.subtipoAtividade))+ds.fact('Responsável',item.nomePessoaPrincipalPublico),
-        statusHtml:opBadge+confBadge,
+        statusHtml:opBadge+confBadge+dimBadges,
         footerHtml:'<span>'+escape(formatLabel(item.statusPublicacaoPortal))+' · '+escape(formatLabel(item.visibilidadePortal))+'</span><span>'+renderPending(getActivePendencies(item))+'</span>'
       });
     }).join('')+'</div>';
@@ -235,6 +269,17 @@
       }
       return;
     }
+    var rectifyToggle = event.target.closest('[data-admin-rectify-toggle]');
+    if (rectifyToggle) {
+      event.preventDefault();
+      var section = rectifyToggle.closest('[data-admin-rectification-section]');
+      var formRect = section && section.querySelector('[data-admin-rectification-propose-form]');
+      if (formRect) {
+        formRect.hidden = !formRect.hidden;
+        if (!formRect.hidden) formRect.querySelector('input,select,textarea')?.focus();
+      }
+      return;
+    }
     var openButton = event.target.closest('[data-admin-open]');
     var actionButton = event.target.closest('[data-admin-state-action]');
     var clearButton = event.target.closest('[data-admin-clear-filters]');
@@ -245,6 +290,30 @@
     if(pageButton&&!pageButton.disabled){state.page+=pageButton.dataset.adminActivitiesPage==='next'?1:-1;renderContent();getContainer().querySelector('.geapa-record-title')?.focus();return;}
     if (clearButton) { state.filters = {}; state.page=1; renderContent(); return; }
     if (closeButton) closeModal();
+  }
+
+  function handleFormControlChange(event) {
+    if (event.target.closest('[data-admin-activity-edit-form]')) {
+      syncEditForm(event.target.closest('[data-admin-activity-edit-form]'));
+      return;
+    }
+    if (event.target.closest('[data-admin-realization-form]')) {
+      syncRealizationForm(event.target.closest('[data-admin-realization-form]'));
+      return;
+    }
+    handleFilterChange(event);
+  }
+
+  function handleFormControlInput(event) {
+    if (event.target.closest('[data-admin-activity-edit-form]')) {
+      syncEditForm(event.target.closest('[data-admin-activity-edit-form]'));
+      return;
+    }
+    if (event.target.closest('[data-admin-realization-form]')) {
+      syncRealizationForm(event.target.closest('[data-admin-realization-form]'));
+      return;
+    }
+    handleFilterInput(event);
   }
 
   function handleFilterChange(event) {
@@ -266,7 +335,9 @@
 
   function handleSubmit(event) {
     if(event.target.matches('[data-admin-activity-filters]')){event.preventDefault();return;}
-    var review=event.target.closest('[data-admin-review-form]');if(review){event.preventDefault();saveReview(review,event.submitter&&event.submitter.value);return;}
+    var rectifyPropose=event.target.closest('[data-admin-rectification-propose-form]');if(rectifyPropose){event.preventDefault();proposeRectification(rectifyPropose);return;}
+    var rectifyDecide=event.target.closest('[data-admin-rectification-decide-form]');if(rectifyDecide){event.preventDefault();decideRectification(rectifyDecide,event.submitter&&event.submitter.value);return;}
+    var rectifyRevoke=event.target.closest('[data-admin-rectification-revoke-form]');if(rectifyRevoke){event.preventDefault();revokeRectification(rectifyRevoke);return;}
     var configForm=event.target.closest('[data-admin-config-form]');if(configForm){event.preventDefault();saveActivityConfig(configForm);return;}
     var realization=event.target.closest('[data-admin-realization-form]');
     if(realization){event.preventDefault();saveRealization(realization);return;}
@@ -287,27 +358,112 @@
         if (!response.ok) throw new Error(response.message || 'Nao foi possivel carregar o detalhe.');
         state.details[idAtividade] = response.data || {};
         renderDetail(state.details[idAtividade]);
-        var selector={edit:'[data-admin-activity-edit-form]',review:'[data-admin-review-form]',realize:'[data-admin-realization-form]',history:'.admin-detail-relations'}[focusAction];var focus=selector&&document.querySelector(selector);if(focus){focus.scrollIntoView({block:'start'});focus.querySelector('input,textarea,button')?.focus();}
+        var selector={edit:'[data-admin-activity-edit-form]',realize:'[data-admin-realization-form]',rectification:'[data-admin-rectification-section]',history:'.admin-detail-relations'}[focusAction];var focus=selector&&document.querySelector(selector);if(focus){focus.scrollIntoView({block:'start'});focus.querySelector('select,input,textarea,button')?.focus();}
       })
       .catch(function(error){if(generation===state.sessionGeneration&&request===state.detailRequest)showModalError(error);});
   }
 
+  function buildEditPolicy(detail) {
+    if (detail && detail.politicaEdicao && detail.politicaEdicao.campos) return detail.politicaEdicao;
+    var editable = Array.isArray(detail && detail.camposEditaveis) ? detail.camposEditaveis : [];
+    var campos = {};
+    editable.forEach(function(field) {
+      campos[field] = {
+        campo: field, rotulo: field,
+        nivel: ['dataAtividade','idConfigModelo','cargaHoraria'].indexOf(field) >= 0 ? 3 : ['horarioInicio','horarioFim','academicSemesterId'].indexOf(field) >= 0 ? 2 : 1,
+        modo: 'DIRECT', editavel: true, exigeJustificativa: false, exigeConfirmacao: false,
+        requerAutorizacaoPresidencial: false, podePropor: false, motivoBloqueio: '', impactos: []
+      };
+    });
+    return {
+      schemaVersion: 'activity-edit-policy-fallback',
+      fase: 'PRE_REALIZATION', realizada: false, bloqueioGeral: '',
+      podeEditar: editable.length > 0, camposEditaveisLista: editable,
+      podeProporRetificacaoNivel3: false, podeDecidirRetificacaoNivel3: false,
+      campos: campos
+    };
+  }
+
+  function renderOperationalDimensions(detail) {
+    var dims = detail.dimensoesOperacionais || (detail.atividade && detail.atividade.dimensoesOperacionais);
+    if (!dims || typeof dims !== 'object') return '';
+    var ds = global.PortalDesign;
+    var defs = [
+      ['planejamento', 'Planejamento'],
+      ['publicacao', 'Publicação'],
+      ['realizacao', 'Realização'],
+      ['frequencia', 'Chamada / Frequência'],
+      ['documentacao', 'Documentação']
+    ];
+    var rows = defs.map(function(item) {
+      var d = dims[item[0]];
+      if (!d) return '';
+      var badgeHtml = ds && ds.statusBadge && ds.statusToneFor
+        ? ds.statusBadge(d.rotulo || d.estado || '-', ds.statusToneFor(d.estado || d.rotulo, 'activity'))
+        : '<span class="geapa-badge geapa-badge--neutral">' + escape(d.rotulo || d.estado || '-') + '</span>';
+      return '<div><dt>' + escape(item[1]) + '</dt><dd>' + badgeHtml + (d.detalhe ? ' <span class="section-note">' + escape(d.detalhe) + '</span>' : '') + '</dd></div>';
+    }).filter(Boolean).join('');
+    if (!rows) return '';
+    return (ds && ds.detailSection ? ds.detailSection('Dimensões operacionais', '<dl class="admin-dimensions-list">' + rows + '</dl>') : '<section class="geapa-detail-section"><h3>Dimensões operacionais</h3><dl>' + rows + '</dl></section>');
+  }
+
+  function renderHistoricalReviewNote(detail) {
+    var v = detail.atividade || {};
+    var hist = detail.conferenciaHistorica || {};
+    var stateConf = hist.estado || v.estadoConferencia;
+    if (stateConf !== 'CONFERIDA') return '';
+    var confEm = (hist.conferidaEm || v.conferenciaEm) && (global.PortalDesign?.formatDateTimePtBr ? global.PortalDesign.formatDateTimePtBr(hist.conferidaEm || v.conferenciaEm, '') : (hist.conferidaEm || v.conferenciaEm));
+    var resp = hist.responsavel || v.conferenciaResponsavel || '';
+    return '<section class="admin-detail-relations"><h3>Conferência histórica preservada</h3>' +
+      '<p><strong>CONFERIDA</strong>' + (resp ? ' por ' + escape(resp) : '') + (confEm ? ' em ' + escape(confEm) : '') + '. Registro histórico preservado somente para consulta.</p></section>';
+  }
+
+  function renderPolicyGuidance(policy) {
+    var lockedLevel3 = Object.values(policy.campos || {}).filter(function(c) { return c.nivel === 3 && !c.editavel; });
+    var level4 = Object.values(policy.campos || {}).filter(function(c) { return c.nivel === 4; });
+    var parts = [];
+    if (policy.bloqueioGeral) {
+      parts.push('<p class="section-note" role="status">' + escape(policy.bloqueioGeral) + '</p>');
+    } else if (policy.fase === 'POST_REALIZATION' && lockedLevel3.length) {
+      parts.push('<p class="section-note">Em atividades já realizadas, alterações estruturais de <strong>Nível 3</strong> (' + escape(lockedLevel3.map(function(c) { return c.rotulo; }).join(', ')) + ') exigem proposta formal e autorização da Presidência.</p>');
+    }
+    if (level4.length && policy.schemaVersion === 'activity-edit-policy-v1') {
+      parts.push('<p class="section-note">Campos de <strong>Nível 4</strong> (' + escape(level4.slice(0, 4).map(function(c) { return c.rotulo; }).join(', ')) + ') são protegidos e imutáveis nesta interface.</p>');
+    }
+    return parts.join('');
+  }
+
   function renderDetail(detail) {
     var activity = detail.atividade || {};
-    var editable = Array.isArray(detail.camposEditaveis) ? detail.camposEditaveis : [];
+    var policy = buildEditPolicy(detail);
+    var editable = policy.camposEditaveisLista || [];
     var ds=global.PortalDesign;
+    var tags = [formatLabel(activity.statusOperacional), activity.estadoConferencia === 'CONFERIDA' ? 'CONFERIDA' : null, formatLabel(activity.statusPublicacaoPortal), formatLabel(activity.visibilidadePortal)].filter(Boolean);
     var content = [
-      ds.detailHeader(activity.idAtividade,[formatLabel(activity.statusOperacional),activity.estadoConferencia,formatLabel(activity.statusPublicacaoPortal),formatLabel(activity.visibilidadePortal)],activity.descricaoPublica),
+      ds.detailHeader(activity.idAtividade,tags,activity.descricaoPublica),
       ds.detailSection('Informações da atividade',ds.detailFacts([['Data',ds.formatDatePtBr?ds.formatDatePtBr(activity.dataAtividade,'Não informada'):ui.formatarData(activity.dataAtividade)],['Horário inicial',activity.horarioInicio],['Horário final',activity.horarioFim],['Local',activity.local],['Formato',formatLabel(activity.formato)],['Ciclo canônico',activity.cycleId],['Semestre letivo',activity.academicSemesterId?(activity.academicSemesterLabel||'Semestre não definido'):(activity.historicalSemesterLabel||'Semestre não definido')],['Responsável',activity.responsavelInterno],['Público-alvo',activity.publicoAlvo]])),
-      editable.length?'<section class="geapa-detail-section"><h3>Editar dados permitidos</h3>':'',
-      editable.length?'<form class="admin-activity-edit-form" data-admin-activity-edit-form>':'',
-      editable.length?'<input type="hidden" name="idAtividade" value="' + escape(activity.idAtividade || '') + '"><input type="hidden" name="revision" value="' + detail.canonicalActivityRevision + '">':'',
-      editable.length?renderEditableFields(activity, editable):'',
-      editable.length?'<div class="admin-form-actions"><button type="submit">Salvar edição</button></div></form></section>':'',
-      renderReview(detail),
+      renderOperationalDimensions(detail),
+      editable.length ? [
+        '<section class="geapa-detail-section"><h3>Editar atividade</h3>',
+        policy.realizada ? '<p class="section-note">Atividade realizada: ajustes de Nível 1 são diretos e ajustes de Nível 2 exigem justificativa única com ciência dos impactos.</p>' : '',
+        '<form class="admin-activity-edit-form" data-admin-activity-edit-form data-edit-id="' + escape(activity.idAtividade || '') + '" data-edit-fase="' + escape(policy.fase || '') + '">',
+        '<input type="hidden" name="idAtividade" value="' + escape(activity.idAtividade || '') + '"><input type="hidden" name="revision" value="' + detail.canonicalActivityRevision + '">',
+        renderEditableFields(activity, editable, detail, policy),
+        '<div class="admin-edit-justification" data-admin-edit-justification hidden>',
+        '<div class="geapa-callout geapa-callout--info" data-admin-edit-impacts hidden></div>',
+        '<label class="admin-field-wide"><span>Justificativa da alteração</span><textarea name="motivo" maxlength="2000"></textarea></label>',
+        '<label><input type="checkbox" name="confirmado" value="1"> Confirmo os ajustes preenchidos e estou ciente dos impactos operacionais desta alteração.</label>',
+        '</div>',
+        '<p data-edit-feedback role="status"></p>',
+        '<div class="admin-form-actions"><button type="submit">Salvar alterações</button></div></form>',
+        renderPolicyGuidance(policy),
+        '</section>'
+      ].join('') : (policy.schemaVersion === 'activity-edit-policy-v1' ? '<section class="geapa-detail-section"><h3>Editar atividade</h3>' + renderPolicyGuidance(policy) + '</section>' : ''),
+      renderHistoricalReviewNote(detail),
       renderProtectedFields(activity, detail.modeloAplicado),
       renderRelations(detail),
       renderRealization(detail),
+      renderRectifications(detail, policy),
       ds.techDetails('Referências técnicas',[['ID da atividade',activity.idAtividade],['ID do modelo',activity.idConfigModelo],['ID do semestre canônico',activity.academicSemesterId],['Ciclo histórico declarado',activity.historicalCycleId],['Semestre histórico declarado',activity.historicalSemesterLabel],['Proveniência do semestre',activity.semesterProvenanceRef?.id]]),
       '<div class="admin-detail-actions">',
       detail.podePublicar ? '<button type="button" data-admin-state-action="publicar" data-id-atividade="' + escape(activity.idAtividade) + '">Publicar</button>' : '',
@@ -319,59 +475,295 @@
     openModal(activity.tituloPublico || 'Detalhes da atividade', content);
   }
 
-  function renderReview(detail) {
-    var v=detail.atividade||{};if(!v.estadoConferencia)return '';
-    var head='<section class="admin-detail-relations"><h3>Conferência administrativa</h3><p><strong>'+escape(v.estadoConferencia)+'</strong></p>';
-    if(v.estadoConferencia==='CONFERIDA'){var confEm=v.conferenciaEm&&(global.PortalDesign?.formatDateTimePtBr?global.PortalDesign.formatDateTimePtBr(v.conferenciaEm,v.conferenciaEm):v.conferenciaEm);return head+'<p>Conferida por '+escape(v.conferenciaResponsavel||'')+(confEm?' em '+escape(confEm):'')+'. Novas edições comuns estão bloqueadas.</p></section>';}
-    if(!v.podeConferir)return head+'<p>Conferência pendente. Operação indisponível para este acesso.</p></section>';
-    return head+'<p>A conferência é independente da realização, das apresentações e da frequência. As correções abaixo preservam os fatos históricos.</p><form data-admin-review-form><input type="hidden" name="idAtividade" value="'+escape(v.idAtividade)+'"><input type="hidden" name="revision" value="'+detail.canonicalActivityRevision+'">'+renderEditableFields(v,v.camposConferencia||[])+'<label>Justificativa da conferência ou correção<textarea name="motivo" maxlength="2000" required></textarea></label><label><input type="checkbox" name="confirmado"> Conferi os dados e eventuais correções preenchidas e estou ciente de que marcar como conferida bloqueia novas edições comuns, sem reabertura nesta etapa.</label><p data-review-feedback role="status"></p><div class="admin-form-actions"><button type="submit" value="EDIT">Salvar correções da conferência</button><button type="submit" value="CONFIRM">Marcar como conferida</button></div><p>Salvar é opcional. Marcar como conferida registra eventuais correções e confirma a atividade em uma única operação.</p></form></section>';
-  }
-  function saveReview(form,action) {
-    var data=new FormData(form),feedback=form.querySelector('[data-review-feedback]'),id=String(data.get('idAtividade')),fields={};
-    if(!['EDIT','CONFIRM'].includes(action))return;
-    if(action==='CONFIRM'&&!data.has('confirmado')){feedback.textContent='Confirme explicitamente a conferência antes de continuar.';return;}
-    Array.from(form.querySelectorAll('input,textarea')).forEach(function(el){if(el.name&&!['idAtividade','revision','motivo','confirmado'].includes(el.name)&&String(el.value).trim()!==String(el.defaultValue).trim())fields[el.name]=String(el.value);});
-    if(action==='EDIT'&&!Object.keys(fields).length){feedback.textContent='Não há correções para salvar. Você pode marcar a atividade como conferida diretamente.';return;}
-    var payload={idAtividade:id,revision:Number(data.get('revision')),action:action,campos:fields,motivo:String(data.get('motivo')),confirmado:action==='CONFIRM'};
-    setFormBusy(form,true);feedback.textContent='Registrando conferência...';
-    api.apiPost('/admin/atividades/conferencia',{payload:JSON.stringify(payload)}).then(function(response){if(!response.ok)throw response;delete state.details[id];notificarAtividadesAtualizadas(id,'CONFERENCIA');toast('success',action==='CONFIRM'?'Atividade conferida.':'Correções registradas.');closeModal();loadActivities(true);openDetail(id,true);}).catch(function(error){feedback.textContent=adminErrorMessage(error,'Não foi possível registrar a conferência. Atualize o detalhe antes de uma nova tentativa.');}).finally(function(){setFormBusy(form,false);});
-  }
-  function renderEditableFields(activity, editable) {
+  function renderEditableFields(activity, editable, detail, policy) {
     function has(name) { return editable.indexOf(name) >= 0; }
+    var campos = (policy && policy.campos) || {};
+    function metaAttr(name, val) {
+      var rule = campos[name] || {};
+      var badge = rule.nivel === 2 ? ' (Nível 2 · exige justificativa)' : rule.nivel === 3 ? ' (Nível 3)' : '';
+      return { badge: badge, initial: val === null || val === undefined ? '' : String(val) };
+    }
+    function taggedInput(name, label, value, type) {
+      var m = metaAttr(name, value);
+      return '<label><span>' + escape(label + m.badge) + '</span><input type="' + (type || 'text') + '" name="' + name + '" data-edit-field="' + name + '" data-initial-value="' + escape(m.initial) + '" value="' + escape(m.initial) + '"></label>';
+    }
+    function taggedTextarea(name, label, value) {
+      var m = metaAttr(name, value);
+      return '<label class="admin-field-wide"><span>' + escape(label + m.badge) + '</span><textarea name="' + name + '" rows="3" data-edit-field="' + name + '" data-initial-value="' + escape(m.initial) + '">' + escape(m.initial) + '</textarea></label>';
+    }
+    function taggedSelect(name, label, optionsList, selectedVal) {
+      var m = metaAttr(name, selectedVal);
+      return '<label><span>' + escape(label + m.badge) + '</span><select name="' + name + '" data-edit-field="' + name + '" data-initial-value="' + escape(m.initial) + '">' + optionsList.map(function(opt) {
+        var val = Array.isArray(opt) ? opt[0] : opt;
+        var textLabel = Array.isArray(opt) ? opt[1] : formatLabel(opt);
+        return '<option value="' + escape(val) + '"' + (String(val) === m.initial ? ' selected' : '') + '>' + escape(textLabel) + '</option>';
+      }).join('') + '</select></label>';
+    }
     var fields = [];
-    if (has('tituloPublico')) fields.push(textField('tituloPublico', 'Titulo publico', activity.tituloPublico));
-    if (has('descricaoPublica')) fields.push(textareaField('descricaoPublica', 'Descricao publica', activity.descricaoPublica));
-    if (has('descricaoInterna')) fields.push(textareaField('descricaoInterna', 'Descricao interna', activity.descricaoInterna));
-    if (has('dataAtividade')) fields.push(textField('dataAtividade', 'Data', activity.dataAtividade, 'date'));
-    if (has('horarioInicio')) fields.push(textField('horarioInicio', 'Horario inicial', normalizeTimeInput(activity.horarioInicio), 'time'));
-    if (has('horarioFim')) fields.push(textField('horarioFim', 'Horario final', normalizeTimeInput(activity.horarioFim), 'time'));
-    if (has('local')) fields.push(textField('local', 'Local', activity.local));
-    if (has('formato')) fields.push(selectField('formato', 'Formato', ['PRESENCIAL', 'REMOTO', 'HIBRIDO'], activity.formato));
-    if (has('responsavelEmail')) fields.push(textField('responsavelEmail', 'E-mail do responsável', activity.responsavelEmail));
-    if (has('responsavelInterno')) fields.push(textField('responsavelInterno', 'Responsavel interno', activity.responsavelInterno));
-    if (has('publicoAlvo')) fields.push(textField('publicoAlvo', 'Publico-alvo', activity.publicoAlvo));
-    if (has('observacoes')) fields.push(textareaField('observacoes', 'Observacoes internas', activity.observacoes));
+    if (has('tituloPublico')) fields.push(taggedInput('tituloPublico', 'Título público', activity.tituloPublico));
+    if (has('descricaoPublica')) fields.push(taggedTextarea('descricaoPublica', 'Descrição pública', activity.descricaoPublica));
+    if (has('descricaoInterna')) fields.push(taggedTextarea('descricaoInterna', 'Descrição interna', activity.descricaoInterna));
+    if (has('dataAtividade')) fields.push(taggedInput('dataAtividade', 'Data', activity.dataAtividade, 'date'));
+    if (has('horarioInicio')) fields.push(taggedInput('horarioInicio', 'Horário inicial', normalizeTimeInput(activity.horarioInicio), 'time'));
+    if (has('horarioFim')) fields.push(taggedInput('horarioFim', 'Horário final', normalizeTimeInput(activity.horarioFim), 'time'));
+    if (has('local')) fields.push(taggedInput('local', 'Local', activity.local));
+    if (has('formato')) fields.push(taggedSelect('formato', 'Formato', ['PRESENCIAL', 'REMOTO', 'HIBRIDO'], activity.formato));
+    if (has('responsavelEmail')) fields.push(taggedInput('responsavelEmail', 'E-mail do responsável', activity.responsavelEmail, 'email'));
+    if (has('responsavelInterno')) fields.push(taggedInput('responsavelInterno', 'Responsável interno', activity.responsavelInterno));
+    if (has('publicoAlvo')) fields.push(taggedInput('publicoAlvo', 'Público-alvo', activity.publicoAlvo));
+    if (has('observacoes')) fields.push(taggedTextarea('observacoes', 'Observações internas', activity.observacoes));
+    if (has('academicSemesterId')) {
+      var semList = Array.isArray(detail && detail.semestresDisponiveis) ? detail.semestresDisponiveis.map(function(s) { return [s.id, s.label || s.id]; }) : [];
+      fields.push(taggedSelect('academicSemesterId', 'Semestre letivo', [['', 'Manter / selecionar']].concat(semList), activity.academicSemesterId || ''));
+    }
+    if (has('idConfigModelo')) {
+      var modList = Array.isArray(detail && detail.modelosDisponiveis) ? detail.modelosDisponiveis.map(function(m) { return [m.idConfig, m.nome || m.idConfig]; }) : [];
+      if (modList.length) fields.push(taggedSelect('idConfigModelo', 'Modelo de atividade', modList, activity.idConfigModelo || ''));
+    }
+    if (has('cargaHoraria')) {
+      var ch = activity.cargaHoraria != null ? activity.cargaHoraria : (detail && detail.modeloAplicado && detail.modeloAplicado.cargaHoraria != null ? detail.modeloAplicado.cargaHoraria : '');
+      var mCh = metaAttr('cargaHoraria', ch);
+      fields.push('<label><span>' + escape('Carga horária (horas)' + mCh.badge) + '</span><input type="number" step="0.25" min="0.25" max="24" name="cargaHoraria" data-edit-field="cargaHoraria" data-initial-value="' + escape(mCh.initial) + '" value="' + escape(mCh.initial) + '"></label>');
+    }
     return '<div class="admin-activity-form-grid">' + fields.join('') + '</div>';
   }
 
+  function syncEditForm(form) {
+    if (!form) return;
+    var id = form.getAttribute('data-edit-id') || '';
+    var detail = state.details[id] || {};
+    var policy = buildEditPolicy(detail);
+    var campos = policy.campos || {};
+    var needsReason = false, needsConfirm = false, impacts = [];
+    Array.prototype.forEach.call(form.querySelectorAll('[data-edit-field]'), function(ctrl) {
+      var key = ctrl.getAttribute('data-edit-field');
+      var initial = ctrl.getAttribute('data-initial-value') || '';
+      var current = String(ctrl.value ?? '');
+      if (current !== initial) {
+        var rule = campos[key] || {};
+        if (rule.exigeJustificativa) needsReason = true;
+        if (rule.exigeConfirmacao) needsConfirm = true;
+        if (Array.isArray(rule.impactos)) {
+          rule.impactos.forEach(function(imp) { if (impacts.indexOf(imp) < 0) impacts.push(imp); });
+        }
+      }
+    });
+    var box = form.querySelector('[data-admin-edit-justification]');
+    var impBox = form.querySelector('[data-admin-edit-impacts]');
+    var motivoEl = form.querySelector('textarea[name="motivo"]');
+    var confEl = form.querySelector('input[name="confirmado"]');
+    if (box) box.hidden = !(needsReason || needsConfirm);
+    if (motivoEl) motivoEl.required = needsReason;
+    if (confEl) confEl.required = needsConfirm;
+    if (impBox) {
+      if (impacts.length) {
+        impBox.hidden = false;
+        impBox.innerHTML = '<div class="geapa-callout-body"><strong>Impactos da alteração:</strong><ul>' + impacts.map(function(t) { return '<li>' + escape(t) + '</li>'; }).join('') + '</ul></div>';
+      } else {
+        impBox.hidden = true;
+        impBox.textContent = '';
+      }
+    }
+  }
+
   function renderRealization(detail) {
-    if(!detail.canonicalActivityRevision)return '';
+    if(!Number.isSafeInteger(detail.canonicalActivityRevision))return '';
     var activity=detail.atividade||{},history=detail.historicoRealizacao||[];
+    var canFinalize = detail.podeFinalizarChamadaNaRealizacao === true && Number.isSafeInteger(detail.collectionRevisionParaRealizacao);
+    var firstRecord = !history.length;
     return '<section class="admin-related-data"><h3>Realização</h3>' +
       (history.length?'<ol>'+history.map(function(v){return '<li>'+escape(ui.formatarData(v.dataOcorrencia))+' — '+(v.ocorreu?'Ocorreu':'Não ocorreu')+'<p>'+escape(v.motivo)+'</p></li>';}).join('')+'</ol>':'<p>A realização ainda não foi reconhecida.</p>') +
-      (detail.podeRegistrarRealizacao?'<form data-admin-realization-form><input type="hidden" name="idAtividade" value="'+escape(activity.idAtividade)+'"><input type="hidden" name="revision" value="'+detail.canonicalActivityRevision+'"><div class="admin-activity-form-grid"><label>Resultado<select name="ocorreu" required><option value="">Selecionar</option><option value="SIM">Ocorreu</option><option value="NAO">Não ocorreu</option></select></label><label>Data da ocorrência<input name="dataOcorrencia" type="date" required value="'+escape(activity.dataAtividade||'')+'"></label><label>Fundamento do reconhecimento ou revisão<textarea name="motivo" maxlength="2000" required></textarea></label></div><p data-realization-feedback role="status"></p><button type="submit">'+(history.length?'Registrar revisão da realização':'Reconhecer realização')+'</button></form>':'') + '</section>';
+      (detail.podeRegistrarRealizacao?'<form data-admin-realization-form data-scheduled-date="'+escape(activity.dataAtividade||'')+'" data-has-history="'+(history.length?'1':'0')+'"><input type="hidden" name="idAtividade" value="'+escape(activity.idAtividade)+'"><input type="hidden" name="revision" value="'+detail.canonicalActivityRevision+'">'+(canFinalize?'<input type="hidden" name="collectionRevision" value="'+detail.collectionRevisionParaRealizacao+'">':'')+'<div class="admin-activity-form-grid"><label>Resultado<select name="ocorreu" required>'+(firstRecord?'<option value="SIM" selected>Ocorreu</option><option value="NAO">Não ocorreu</option>':'<option value="">Selecionar</option><option value="SIM">Ocorreu</option><option value="NAO">Não ocorreu</option>')+'</select></label><label>Data da ocorrência<input name="dataOcorrencia" type="date" required value="'+escape(activity.dataAtividade||'')+'"></label><label class="admin-field-wide">Observação ou fundamento <span class="section-note" data-realization-reason-hint>'+(firstRecord?'(opcional para confirmação na data prevista)':'(obrigatório para revisão)')+'</span><textarea name="motivo" maxlength="2000"'+(firstRecord?'':' required')+'></textarea></label>'+(canFinalize?'<label class="admin-field-wide" data-admin-finalize-wrap><input type="checkbox" name="finalizarChamada" value="1"> Também finalizar a chamada agora</label>':'')+'</div><p data-realization-feedback role="status"></p><button type="submit">'+(history.length?'Registrar revisão da realização':'Marcar como realizada')+'</button></form>':'') + '</section>';
   }
+
+  function syncRealizationForm(form) {
+    if (!form) return;
+    var ocorreu = form.querySelector('select[name="ocorreu"]')?.value || '';
+    var dataOcorrencia = form.querySelector('input[name="dataOcorrencia"]')?.value || '';
+    var scheduledDate = form.getAttribute('data-scheduled-date') || '';
+    var hasHistory = form.getAttribute('data-has-history') === '1';
+    var reasonRequired = hasHistory || ocorreu !== 'SIM' || dataOcorrencia !== scheduledDate;
+    var motivo = form.querySelector('textarea[name="motivo"]');
+    var hint = form.querySelector('[data-realization-reason-hint]');
+    if (motivo) motivo.required = reasonRequired;
+    if (hint) hint.textContent = reasonRequired ? '(obrigatório)' : '(opcional para confirmação na data prevista)';
+    var finalizeWrap = form.querySelector('[data-admin-finalize-wrap]');
+    if (finalizeWrap) {
+      var showFinalize = ocorreu === 'SIM';
+      finalizeWrap.hidden = !showFinalize;
+      var cb = finalizeWrap.querySelector('input[name="finalizarChamada"]');
+      if (cb && !showFinalize) cb.checked = false;
+    }
+  }
+
+  function renderRectifications(detail, policy) {
+    var proposals = Array.isArray(detail.propostasRetificacao) ? detail.propostasRetificacao : [];
+    var canPropose = !!(policy && policy.podeProporRetificacaoNivel3);
+    if (!canPropose && !proposals.length) return '';
+    var ds = global.PortalDesign;
+    var activity = detail.atividade || {};
+    var modList = Array.isArray(detail.modelosDisponiveis) ? detail.modelosDisponiveis : [];
+    var applied = detail.modeloAplicado || {};
+    var curHours = activity.cargaHoraria != null ? activity.cargaHoraria : (applied.cargaHoraria != null ? applied.cargaHoraria : '');
+    var proposeFormHtml = canPropose ? [
+      '<div><button type="button" class="secondary-button" data-admin-rectify-toggle="1">Propor retificação Nível 3</button></div>',
+      '<form class="admin-activity-edit-form" data-admin-rectification-propose-form hidden>',
+      '<input type="hidden" name="idAtividade" value="' + escape(activity.idAtividade || '') + '">',
+      '<input type="hidden" name="revision" value="' + detail.canonicalActivityRevision + '">',
+      '<div class="admin-activity-form-grid">',
+      '<label><span>Data da atividade</span><input type="date" name="dataAtividade" data-rect-initial="' + escape(activity.dataAtividade || '') + '" value="' + escape(activity.dataAtividade || '') + '"></label>',
+      modList.length ? '<label><span>Modelo de atividade</span><select name="idConfigModelo" data-rect-initial="' + escape(activity.idConfigModelo || '') + '">' + modList.map(function(m) { return '<option value="' + escape(m.idConfig) + '"' + (m.idConfig === activity.idConfigModelo ? ' selected' : '') + '>' + escape(m.nome || m.idConfig) + '</option>'; }).join('') + '</select></label>' : '',
+      '<label><span>Carga horária (horas)</span><input type="number" step="0.25" min="0.25" max="24" name="cargaHoraria" data-rect-initial="' + escape(curHours === null || curHours === undefined ? '' : String(curHours)) + '" value="' + escape(curHours === null || curHours === undefined ? '' : String(curHours)) + '"></label>',
+      '<label><span>Contabiliza presença</span><select name="contaPresenca" data-rect-initial="' + escape(String(applied.contaPresenca === true)) + '"><option value="true"' + (applied.contaPresenca === true ? ' selected' : '') + '>Sim</option><option value="false"' + (applied.contaPresenca === false ? ' selected' : '') + '>Não</option></select></label>',
+      '<label><span>Contabiliza falta</span><select name="contaFalta" data-rect-initial="' + escape(String(applied.contaFalta === true)) + '"><option value="true"' + (applied.contaFalta === true ? ' selected' : '') + '>Sim</option><option value="false"' + (applied.contaFalta === false ? ' selected' : '') + '>Não</option></select></label>',
+      '<label><span>Permite justificativa</span><select name="permiteJustificativa" data-rect-initial="' + escape(String(applied.permiteJustificativa === true)) + '"><option value="true"' + (applied.permiteJustificativa === true ? ' selected' : '') + '>Sim</option><option value="false"' + (applied.permiteJustificativa === false ? ' selected' : '') + '>Não</option></select></label>',
+      '<label class="admin-field-wide"><span>Justificativa formal da proposta</span><textarea name="motivo" maxlength="2000" required></textarea></label>',
+      '</div>',
+      '<p class="section-note">A alteração estrutural Nível 3 somente será aplicada após autorização da Presidência. Nenhuma falta retroativa será gerada.</p>',
+      '<p data-rectify-propose-feedback role="status"></p>',
+      '<div class="admin-form-actions"><button type="submit">Enviar proposta à Presidência</button></div>',
+      '</form>'
+    ].join('') : '';
+
+    var cardsHtml = proposals.map(function(pr) {
+      var badge = ds && ds.statusBadge && ds.statusToneFor
+        ? ds.statusBadge(formatLabel(pr.estado), ds.statusToneFor(pr.estado, 'activity'))
+        : '<span class="geapa-badge geapa-badge--neutral">' + escape(formatLabel(pr.estado)) + '</span>';
+      var criadaFmt = pr.criadaEm && ds?.formatDateTimePtBr ? ds.formatDateTimePtBr(pr.criadaEm, pr.criadaEm) : (pr.criadaEm || '');
+      var decididaFmt = pr.decididaEm && ds?.formatDateTimePtBr ? ds.formatDateTimePtBr(pr.decididaEm, pr.decididaEm) : (pr.decididaEm || '');
+      var diffRows = Array.isArray(pr.alteracoes) ? '<ul>' + pr.alteracoes.map(function(ch) {
+        return '<li><strong>' + escape(ch.rotulo || ch.campo) + ':</strong> ' + escape(ch.antes == null || ch.antes === '' ? '-' : formatLabel(ch.antes)) + ' -&gt; ' + escape(ch.depois == null || ch.depois === '' ? '-' : formatLabel(ch.depois)) + '</li>';
+      }).join('') + '</ul>' : '';
+      var decideForm = pr.podeDecidir ? '<form data-admin-rectification-decide-form><input type="hidden" name="idProposta" value="' + escape(pr.id) + '"><input type="hidden" name="idAtividade" value="' + escape(activity.idAtividade || '') + '"><label><span>Despacho presidencial</span><textarea name="motivo" maxlength="2000" required></textarea></label><p data-rectify-decide-feedback role="status"></p><div class="admin-form-actions"><button type="submit" value="APPROVE">Aprovar e aplicar</button><button type="submit" class="secondary-button" value="REJECT">Indeferir</button></div></form>' : '';
+      var revokeForm = pr.podeRevogar ? '<form data-admin-rectification-revoke-form><input type="hidden" name="idProposta" value="' + escape(pr.id) + '"><input type="hidden" name="idAtividade" value="' + escape(activity.idAtividade || '') + '"><label><span>Motivo da revogação</span><textarea name="motivo" maxlength="2000" required></textarea></label><p data-rectify-revoke-feedback role="status"></p><div class="admin-form-actions"><button type="submit" class="secondary-button">Revogar proposta</button></div></form>' : '';
+      return '<article class="admin-related-file">' +
+        '<div class="admin-form-actions">' + badge + ' <strong>Proposta ' + escape(pr.id) + '</strong></div>' +
+        '<p><strong>Proponente:</strong> ' + escape(pr.proponenteNome || pr.proponentePessoaId) + (criadaFmt ? ' · <strong>Em:</strong> ' + escape(criadaFmt) : '') + ' · <strong>Revisão base:</strong> ' + escape(pr.baseActivityRevision) + '</p>' +
+        '<p><strong>Justificativa:</strong> ' + escape(pr.motivo) + '</p>' +
+        diffRows +
+        (pr.decisorNome || decididaFmt || pr.motivoDecisao ? '<p><strong>Despacho:</strong> ' + escape(pr.decisorNome || '') + (decididaFmt ? ' em ' + escape(decididaFmt) : '') + (pr.motivoDecisao ? ' — ' + escape(pr.motivoDecisao) : '') + '</p>' : '') +
+        decideForm + revokeForm +
+        '</article>';
+    }).join('');
+
+    return '<section class="admin-related-data" data-admin-rectification-section><h3>Retificações Nível 3 (Autorização Presidencial)</h3>' +
+      proposeFormHtml + (cardsHtml || '<p class="section-note">Nenhuma proposta de retificação Nível 3 registrada para esta atividade.</p>') + '</section>';
+  }
+
+  function proposeRectification(form) {
+    var data = new FormData(form);
+    var id = String(data.get('idAtividade') || '');
+    var revision = Number(data.get('revision'));
+    var motivo = String(data.get('motivo') || '').trim();
+    var feedback = form.querySelector('[data-rectify-propose-feedback]');
+    var campos = {};
+    Array.prototype.forEach.call(form.querySelectorAll('[data-rect-initial]'), function(ctrl) {
+      var name = ctrl.name;
+      var initial = ctrl.getAttribute('data-rect-initial') || '';
+      var val = String(ctrl.value ?? '');
+      if (val !== initial) {
+        if (name === 'cargaHoraria') campos[name] = Number(val);
+        else if (['contaPresenca', 'contaFalta', 'permiteJustificativa'].indexOf(name) >= 0) campos[name] = val === 'true';
+        else campos[name] = val;
+      }
+    });
+    if (!Object.keys(campos).length) { if (feedback) feedback.textContent = 'Altere pelo menos um campo Nível 3 antes de enviar a proposta.'; return; }
+    if (!motivo) { if (feedback) feedback.textContent = 'Informe a justificativa formal da retificação.'; return; }
+    setFormBusy(form, true); if (feedback) feedback.textContent = 'Enviando proposta à Presidência...';
+    api.apiPost('/admin/atividades/retificacao/propor', { payload: JSON.stringify({ idAtividade: id, revision: revision, campos: campos, motivo: motivo }) })
+      .then(function(res) {
+        if (!res.ok) throw res;
+        delete state.details[id];
+        notificarAtividadesAtualizadas(id, 'RETIFICACAO_PROPOR');
+        toast('success', 'Proposta de retificação Nível 3 enviada à Presidência.');
+        openDetail(id, true, 'rectification');
+      })
+      .catch(function(err) {
+        var msg = adminErrorMessage(err, 'Não foi possível enviar a proposta de retificação.');
+        if (feedback) feedback.textContent = msg;
+        toast('error', msg);
+      })
+      .finally(function() { setFormBusy(form, false); });
+  }
+
+  function decideRectification(form, decisao) {
+    if (!['APPROVE', 'REJECT'].includes(decisao)) return;
+    var data = new FormData(form);
+    var idProposta = String(data.get('idProposta') || '');
+    var idAtividade = String(data.get('idAtividade') || '');
+    var motivo = String(data.get('motivo') || '').trim();
+    var feedback = form.querySelector('[data-rectify-decide-feedback]');
+    if (!motivo) { if (feedback) feedback.textContent = 'Informe o despacho presidencial.'; return; }
+    setFormBusy(form, true); if (feedback) feedback.textContent = 'Registrando decisão presidencial...';
+    api.apiPost('/admin/atividades/retificacao/decidir', { payload: JSON.stringify({ idProposta: idProposta, decisao: decisao, motivo: motivo }) })
+      .then(function(res) {
+        if (!res.ok) throw res;
+        delete state.details[idAtividade];
+        notificarAtividadesAtualizadas(idAtividade, 'RETIFICACAO_' + decisao);
+        var invalidated = res.data?.code === 'PROPOSAL_INVALIDATED' || res.data?.state === 'INVALIDATED';
+        toast(invalidated ? 'warning' : 'success', invalidated
+          ? 'A proposta foi invalidada porque a atividade sofreu alteração concorrente.'
+          : (decisao === 'APPROVE' ? 'Retificação Nível 3 aprovada e aplicada.' : 'Proposta de retificação indeferida.'));
+        openDetail(idAtividade, true, 'rectification');
+        loadActivities(true);
+      })
+      .catch(function(err) {
+        var msg = adminErrorMessage(err, 'Não foi possível registrar a decisão presidencial.');
+        if (feedback) feedback.textContent = msg;
+        toast('error', msg);
+      })
+      .finally(function() { setFormBusy(form, false); });
+  }
+
+  function revokeRectification(form) {
+    var data = new FormData(form);
+    var idProposta = String(data.get('idProposta') || '');
+    var idAtividade = String(data.get('idAtividade') || '');
+    var motivo = String(data.get('motivo') || '').trim();
+    var feedback = form.querySelector('[data-rectify-revoke-feedback]');
+    if (!motivo) { if (feedback) feedback.textContent = 'Informe o motivo da revogação.'; return; }
+    setFormBusy(form, true); if (feedback) feedback.textContent = 'Revogando proposta...';
+    api.apiPost('/admin/atividades/retificacao/revogar', { payload: JSON.stringify({ idProposta: idProposta, motivo: motivo }) })
+      .then(function(res) {
+        if (!res.ok) throw res;
+        delete state.details[idAtividade];
+        notificarAtividadesAtualizadas(idAtividade, 'RETIFICACAO_REVOKE');
+        toast('success', 'Proposta de retificação revogada.');
+        openDetail(idAtividade, true, 'rectification');
+      })
+      .catch(function(err) {
+        var msg = adminErrorMessage(err, 'Não foi possível revogar a proposta.');
+        if (feedback) feedback.textContent = msg;
+        toast('error', msg);
+      })
+      .finally(function() { setFormBusy(form, false); });
+  }
+
   function saveRealization(form) {
-    var data=new FormData(form),payload={idAtividade:String(data.get('idAtividade')),revision:Number(data.get('revision')),ocorreu:data.get('ocorreu')==='SIM',dataOcorrencia:String(data.get('dataOcorrencia')),motivo:String(data.get('motivo'))};
-    if(!['SIM','NAO'].includes(data.get('ocorreu'))||!payload.motivo.trim())return;
-    setFormBusy(form,true);var feedback=form.querySelector('[data-realization-feedback]');feedback.textContent='Registrando realização...';
-    api.apiPost('/admin/atividades/realizacao',{payload:JSON.stringify(payload)}).then(function(answer){if(!answer.ok)throw Error(answer.message||'Não foi possível registrar a realização.');delete state.details[payload.idAtividade];notificarAtividadesAtualizadas(payload.idAtividade,'REALIZACAO');toast('success','Realização registrada.');openDetail(payload.idAtividade,true);loadActivities(true);}).catch(function(error){feedback.textContent=error.message||'Não foi possível registrar a realização. Atualize os dados antes de tentar novamente.';}).finally(function(){setFormBusy(form,false);});
+    var data=new FormData(form);
+    var ocorreuVal = data.get('ocorreu');
+    var dataOcorrencia = String(data.get('dataOcorrencia') || '');
+    var scheduledDate = form.getAttribute('data-scheduled-date') || '';
+    var hasHistory = form.getAttribute('data-has-history') === '1';
+    var rawReason = String(data.get('motivo') || '').trim();
+    var reasonRequired = hasHistory || ocorreuVal !== 'SIM' || dataOcorrencia !== scheduledDate;
+    var feedback=form.querySelector('[data-realization-feedback]');
+    if(!['SIM','NAO'].includes(ocorreuVal))return;
+    if(reasonRequired && !rawReason){feedback.textContent='Informe o motivo ao revisar a realização, marcar como não ocorreu ou alterar a data.';return;}
+    var payload={idAtividade:String(data.get('idAtividade')),revision:Number(data.get('revision')),ocorreu:ocorreuVal==='SIM',dataOcorrencia:dataOcorrencia};
+    if (rawReason) payload.motivo = rawReason;
+    if (ocorreuVal === 'SIM' && data.has('finalizarChamada')) {
+      payload.finalizarChamada = true;
+      payload.collectionRevision = Number(data.get('collectionRevision'));
+    }
+    setFormBusy(form,true);feedback.textContent='Registrando realização...';
+    api.apiPost('/admin/atividades/realizacao',{payload:JSON.stringify(payload)}).then(function(answer){if(!answer.ok)throw Error(answer.message||'Não foi possível registrar a realização.');delete state.details[payload.idAtividade];notificarAtividadesAtualizadas(payload.idAtividade,'REALIZACAO');toast('success',answer.projection?.state==='PENDING'?'Realização registrada pelo Core. Atualizando listagem em segundo plano.':'Realização registrada.');openDetail(payload.idAtividade,true);loadActivities(true);}).catch(function(error){feedback.textContent=error.message||'Não foi possível registrar a realização. Atualize os dados antes de tentar novamente.';}).finally(function(){setFormBusy(form,false);});
   }
   var activityConfig={kind:'models',items:[],related:[],proofDestinations:[],generation:0};
   var configKinds={models:'Modelos de atividade',windows:'Prazos de chamada'};
   var configFields={models:[['name','Nome do modelo','text'],['type','Tipo','text'],['subtype','Subtipo','text'],['durationMinutes','Carga horária em minutos','number'],['visibility','Visibilidade permitida','visibility'],['countsAttendance','Contabiliza presença?','boolean'],['countsAbsence','Contabiliza falta?','boolean'],['allowsJustification','Permite justificativa?','boolean'],['status','Status','status'],['attendancePolicyId','Prazos de chamada','related'],...[["group","Grupo do modelo","text"],["description","Descrição do modelo","text"],["principalRole","Papel da pessoa principal","text"],["requiresPrincipal","Exige pessoa principal?","boolean"],["allowedPrincipalTypes","Tipos de pessoa: MEMBRO, PROFESSOR, CONVIDADO, EXTERNO, EGRESSO","text"],["requiresPrincipalEmail","Exige e-mail da pessoa principal?","boolean"],["requiresPrincipalInstitution","Exige instituição da pessoa principal?","boolean"],["requiresAxis","Exige eixo temático?","boolean"],["allowsSecondaryAxis","Permite eixo secundário?","boolean"],["memberPresentation","Apresentação de membro com título e material posteriores?","boolean"],["requiresMaterial","Exige material?","boolean"],["materialExtensions","Extensões do material, separadas por vírgula","text"],["maxMaterialMb","Limite do material em MB","number"],["materialInstructions","Orientação sobre o material","text"],["showCalendar","Exibir no calendário?","boolean"],["showUpcoming","Exibir em próximas atividades?","boolean"]]],periods:[['label','Nome do período','text'],['civilStart','Primeiro dia','date'],['civilEnd','Último dia','date'],['unit','Unidade de frequência','unit'],['justifiedMode','Falta justificada','mode'],['excusedMode','Falta abonada','mode']],windows:[['cycleId','Ciclo de atividades','related'],['opensBeforeMinutes','Abrir chamada: minutos antes do início','number'],['closesAfterMinutes','Fechar chamada: minutos depois do término','number'],['previousJustificationDays','Justificativa prévia: dias antes','number'],['justificationAfterDays','Justificativa: dias depois','number'],['acceptLateJustification','Aceitar envio de justificativa fora do prazo para análise?','boolean'],['proofUploadPolicyId','Destino privado dos comprovantes','proofDestinations']]};
   var configOptions={visibility:[['BOARD','Diretoria'],['MEMBERS','Membros'],['PUBLIC','Pública']],status:[['ACTIVE','Ativo'],['INACTIVE','Inativo']],unit:[['ACTIVITY','Por atividade'],['MINUTE','Por minuto']],mode:[['EXCLUDE','Excluir do cálculo'],['COUNT_PRESENT','Contar como presença'],['COUNT_ABSENT','Contar como falta']],boolean:[['true','Sim'],['false','Não']]};
-  function clearActivityConfigState(){activityConfig.generation++;activityConfig.items=[];activityConfig.related=[];activityConfig.proofDestinations=[];activityConfig.modelCreation=null;closeModal();}
+  function clearActivityConfigState(event){activityConfig.generation++;if(event?.type==='portal:act-session-suspended'&&event.detail?.transient===true)return;activityConfig.items=[];activityConfig.related=[];activityConfig.proofDestinations=[];activityConfig.modelCreation=null;closeModal();}
   document.addEventListener('portal:act-session-cleared',clearActivityConfigState);
   document.addEventListener('portal:act-session-suspended',clearActivityConfigState);
   function configLabel(v){return v.name||v.label||'Abre '+v.opensBeforeMinutes+' min antes / fecha '+v.closesAfterMinutes+' min depois';}
@@ -438,13 +830,13 @@
                 return '<div class="admin-impediment-item"><p><strong>Impedimento operacional:</strong> ' + escape(imp.titulo) + ' — ' + escape(imp.motivo) + '</p>' +
                   '<p><strong>Como resolver:</strong> ' + escape(imp.procedimento) + '</p>' +
                   '<p><strong>Competência necessária:</strong> ' + escape(imp.competencia) + '</p>' +
-                  (imp.acaoDireta === 'realize' && detail.podeRegistrarRealizacao ? '<button type="button" class="secondary-button compact-button" data-admin-focus-realize="1">Ir para Registrar realização</button>' : '') +
+                  (imp.acaoDireta === 'realize' && detail.podeRegistrarRealizacao ? '<button type="button" class="secondary-button compact-button" data-admin-focus-realize="1">Ir para Marcar como realizada</button>' : '') +
                   '</div>';
               }).join('') +
             '</div></div>'
           : '';
         var regularizeBtn = presentation.acoesGestao && presentation.acoesGestao.podeRegistrarRegularizacaoTema === true
-          ? '<div><button type="button" class="secondary-button compact-button" data-admin-presentation-regularize="1" data-id-atividade="' + escape(activity.idAtividade || '') + '" data-id-apresentacao="' + escape(presentation.idApresentacao || '') + '">Registro administrativo extraordinário</button></div>'
+          ? '<div><button type="button" class="secondary-button compact-button" data-admin-presentation-regularize="1" data-id-atividade="' + escape(activity.idAtividade || '') + '" data-id-apresentacao="' + escape(presentation.idApresentacao || '') + '">Regularizar apresentação</button></div>'
           : '';
         return '<article class="admin-related-file"><strong>' + escape(presentation.idApresentacao || 'Apresentacao') + '</strong>' +
           (presentation.nomeApresentador ? '<p><strong>Apresentador:</strong> ' + escape(presentation.nomeApresentador) + '</p>' : '') +
@@ -470,15 +862,46 @@
   function saveEdit(form) {
     var data = new FormData(form);
     var id = String(data.get('idAtividade') || '');
-    var fields = {};
-    data.forEach(function(value, key) { if (key !== 'idAtividade' && key !== 'revision') fields[key] = value; });
+    var detail = state.details[id] || {};
+    var policy = buildEditPolicy(detail);
+    var camposPolicy = policy.campos || {};
+    var fields = {}, needsReason = false, needsConfirm = false;
+    Array.prototype.forEach.call(form.querySelectorAll('[data-edit-field]'), function(ctrl) {
+      var key = ctrl.getAttribute('data-edit-field');
+      var initial = ctrl.getAttribute('data-initial-value') || '';
+      var value = String(ctrl.value ?? '');
+      if (value !== initial) {
+        fields[key] = key === 'cargaHoraria' && value !== '' ? Number(value) : value;
+        if (camposPolicy[key]?.exigeJustificativa) needsReason = true;
+        if (camposPolicy[key]?.exigeConfirmacao) needsConfirm = true;
+      }
+    });
+    var feedback = form.querySelector('[data-edit-feedback]');
+    if (!Object.keys(fields).length) {
+      if (feedback) feedback.textContent = 'Nenhuma alteração detectada para salvar.';
+      return;
+    }
+    var motivo = String(data.get('motivo') || '').trim();
+    var confirmado = data.has('confirmado');
+    if (needsReason && !motivo) {
+      if (feedback) feedback.textContent = 'Informe a justificativa para salvar esta alteração.';
+      return;
+    }
+    if (needsConfirm && !confirmado) {
+      if (feedback) feedback.textContent = 'Marque a confirmação ciente dos impactos operacionais.';
+      return;
+    }
+    var reqPayload = { idAtividade: id, revision: Number(data.get('revision')), campos: fields };
+    if (motivo) reqPayload.motivo = motivo;
+    if (confirmado) reqPayload.confirmado = true;
     setFormBusy(form, true);
-    api.apiPost('/admin/atividades/salvar', { payload: JSON.stringify({ idAtividade: id, revision: Number(data.get('revision')), campos: fields }) })
+    if (feedback) feedback.textContent = 'Salvando alterações...';
+    api.apiPost('/admin/atividades/salvar', { payload: JSON.stringify(reqPayload) })
       .then(function onResponse(response) {
         if (!response.ok) throw response;
         delete state.details[id];
         notificarAtividadesAtualizadas(id, 'SALVAR');
-        toast('success', response.message || 'Atividade atualizada.');
+        toast('success', response.projection?.state === 'PENDING' ? 'Alteração salva pelo Core. A listagem será atualizada em instantes.' : (response.message || 'Atividade atualizada.'));
         closeModal();
         loadActivities(true);
       })
@@ -488,13 +911,51 @@
         if (Object.keys(fieldErrors).length && ui.aplicarErrosCampos) {
           ui.aplicarErrosCampos(form, fieldErrors);
         }
+        if (feedback) feedback.textContent = message;
         toast('error', message);
       })
       .finally(function done() { setFormBusy(form, false); });
   }
 
+  function confirmActionDialog(title, message, confirmLabel, onConfirm, returnFocus) {
+    var existing = document.getElementById('admin-state-confirm-dialog');
+    if (existing) existing.remove();
+    var dialog = document.createElement('dialog');
+    dialog.id = 'admin-state-confirm-dialog';
+    dialog.className = 'geapa-detail-dialog';
+    dialog.setAttribute('role', 'alertdialog');
+    dialog.setAttribute('aria-modal', 'true');
+    dialog.innerHTML = '<header class="geapa-detail-dialog-header"><h2>' + escape(title) + '</h2></header>' +
+      '<p>' + escape(message) + '</p>' +
+      '<div class="admin-form-actions">' +
+      '<button type="button" class="secondary-button" data-confirm-cancel>Cancelar</button>' +
+      '<button type="button" class="primary-button" data-confirm-ok>' + escape(confirmLabel || 'Confirmar') + '</button>' +
+      '</div>';
+    document.body.appendChild(dialog);
+    function cleanup(confirmed) {
+      dialog.removeEventListener('cancel', onCancel);
+      if (typeof dialog.close === 'function' && dialog.open) dialog.close();
+      dialog.remove();
+      if (returnFocus && returnFocus.isConnected && typeof returnFocus.focus === 'function') returnFocus.focus();
+      if (confirmed) onConfirm();
+    }
+    function onCancel(e) { e.preventDefault(); cleanup(false); }
+    dialog.addEventListener('cancel', onCancel);
+    dialog.querySelector('[data-confirm-cancel]').addEventListener('click', function() { cleanup(false); });
+    dialog.querySelector('[data-confirm-ok]').addEventListener('click', function() { cleanup(true); });
+    if (typeof dialog.showModal === 'function') dialog.showModal();
+    else dialog.setAttribute('open', '');
+    dialog.querySelector('[data-confirm-cancel]').focus();
+  }
+
   function executeStateAction(action, idAtividade, button) {
     if (!idAtividade) return;
+    var titles = {
+      publicar: 'Confirmar publicação',
+      ocultar: 'Ocultar atividade',
+      cancelar: 'Cancelar atividade',
+      reabrir: 'Reabrir atividade'
+    };
     var messages = {
       publicar: 'Publicar esta atividade no Portal?',
       ocultar: 'Ocultar esta atividade do Portal?',
@@ -504,36 +965,34 @@
     var shown = state.details[idAtividade] || state.activities.find(function(item) { return item.idAtividade === idAtividade; });
     var revision = shown && shown.canonicalActivityRevision;
     if (!Number.isSafeInteger(revision)) { toast('error', 'Atualize os dados da atividade antes de confirmar.'); return; }
-    var shown = state.details[idAtividade] || state.activities.find(function(item) { return item.idAtividade === idAtividade; });
-    var revision = shown && shown.canonicalActivityRevision;
-    if (!Number.isSafeInteger(revision)) { toast('error', 'Atualize os dados da atividade antes de confirmar.'); return; }
-    if (!global.confirm(messages[action] || 'Confirmar esta acao?')) return;
-    var originalText = button && button.textContent || '';
-    if (button) {
-      button.disabled = true;
-      button.textContent = 'Enviando...';
-    }
-    ui.mostrarLoading('Atualizando atividade...');
-    api.apiPost('/admin/atividades/' + action, { payload: JSON.stringify({ idAtividade: idAtividade, revision: revision }) })
-      .then(function onResponse(response) {
-        if (!response.ok) throw response;
-        delete state.details[idAtividade];
-        notificarAtividadesAtualizadas(idAtividade, action.toUpperCase());
-        var warnings = response.warnings || response.avisos || response.data && response.data.warnings || [];
-        toast(warnings.length ? 'warning' : 'success', warnings.length
-          ? (warnings[0].message || warnings[0].mensagem || response.message || 'Acao registrada com pendencias secundarias.')
-          : (response.message || 'Acao concluida.'));
-        closeModal();
-        loadActivities(true);
-      })
-      .catch(function onError(error) { toast('error', error && error.message ? error.message : 'Nao foi possivel concluir a acao.'); })
-      .finally(function done() {
-        if (button) {
-          button.disabled = false;
-          button.textContent = originalText;
-        }
-        ui.ocultarLoading();
-      });
+    confirmActionDialog(titles[action] || 'Confirmar ação', messages[action] || 'Confirmar esta ação?', 'Confirmar', function() {
+      var originalText = button && button.textContent || '';
+      if (button) {
+        button.disabled = true;
+        button.textContent = 'Enviando...';
+      }
+      ui.mostrarLoading('Atualizando atividade...');
+      api.apiPost('/admin/atividades/' + action, { payload: JSON.stringify({ idAtividade: idAtividade, revision: revision }) })
+        .then(function onResponse(response) {
+          if (!response.ok) throw response;
+          delete state.details[idAtividade];
+          notificarAtividadesAtualizadas(idAtividade, action.toUpperCase());
+          var warnings = response.warnings || response.avisos || response.data && response.data.warnings || [];
+          toast(warnings.length ? 'warning' : 'success', warnings.length
+            ? (warnings[0].message || warnings[0].mensagem || response.message || 'Acao registrada com pendencias secundarias.')
+            : (response.projection?.state === 'PENDING' ? 'Ação confirmada pelo Core. Listagem em atualização.' : (response.message || 'Acao concluida.')));
+          closeModal();
+          loadActivities(true);
+        })
+        .catch(function onError(error) { toast('error', error && error.message ? error.message : 'Nao foi possivel concluir a acao.'); })
+        .finally(function done() {
+          if (button) {
+            button.disabled = false;
+            button.textContent = originalText;
+          }
+          ui.ocultarLoading();
+        });
+    }, button);
   }
 
   function filterActivities(items, filters) {
