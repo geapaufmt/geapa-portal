@@ -1,7 +1,41 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.02.1",
+  "currentEditorialId": "2026.12.04.1",
   "updates": [
+    {
+      "id": "2026.12.04.1",
+      "releaseRef": "2026.12.04.1",
+      "publishedDate": "2026-12-04",
+      "title": "Gestão de atividades mais simples e flexível",
+      "summary": "Nova organização da Gestão de Atividades com dimensões operacionais independentes, tela unificada de edição contextual por níveis, confirmação simplificada de realização e fluxo formal de retificações pós-realização com autorização da Presidência.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Exibição clara de cinco dimensões operacionais independentes: planejamento, publicação, realização, frequência e documentação.",
+            "Unificação das ações de edição em um único fluxo contextual (Editar atividade) com indicação dos níveis de proteção de cada campo.",
+            "Confirmação de realização simplificada (Marcar como realizada), sem exigência de motivo na data prevista."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Remoção da etapa ordinária de conferência administrativa, preservando eventuais conferências históricas existentes em modo somente leitura.",
+            "Permissão de alteração de modelo, carga horária e data antes da realização quando ainda não houver fatos registrados na chamada.",
+            "Edição direta justificada pós-realização para horário, semestre letivo, convidados e conteúdo complementar, sem alterar a frequência consolidada.",
+            "Fluxo formal de proposta, decisão presidencial ou em exercício e revogação para retificações estruturais pós-realização, com notificações no Portal."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Normalização do roteamento, leitura e escrita segura de atividades, apresentações e notificações no núcleo institucional.",
+            "Prevenção de loops de recarregamento na atualização do aplicativo e estabilidade na troca entre perfis e sessões.",
+            "Finalização atômica opcional da chamada durante a confirmação de realização para usuários com as duas permissões."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.02.1",
       "releaseRef": "2026.12.02.1",
