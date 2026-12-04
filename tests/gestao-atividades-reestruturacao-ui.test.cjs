@@ -49,7 +49,11 @@ async function loadAdminFixture({ activities = [], detail = null, navRoute = 'ad
     HTMLDialogElement: dom.window.HTMLDialogElement,
     FormData: dom.window.FormData,
     CustomEvent: dom.window.CustomEvent,
-    PortalDesign: ds,
+    PortalDesign: {
+      ...ds,
+      openDetailDialog(m) { m.hidden = false; },
+      closeDetailDialog(m) { m.hidden = true; }
+    },
     PortalGeapaApi: api,
     PortalGeapaUi: ui,
     PortalGeapaAuth: { canCreateActivity: () => true, canConfigureActivity: () => true },
@@ -83,15 +87,16 @@ test('[S28][S29][S30] controlled-save handles FLOW lane and PENDING projection j
   // Verify DEV/PROD controlled-save handles lane FLOW cleanly by returning null without writing a journal
   const storageMap = new Map();
   const csSrc = fs.readFileSync(path.join(root, 'src/services/controlled-save.mjs'), 'utf8');
-  a(csSrc.includes("routing.lane === 'FLOW'") || csSrc.includes("routing.lane==='FLOW'"));
-  a(csSrc.includes("state: 'PENDING'") || csSrc.includes("state:'PENDING'"));
+  a(csSrc.includes("routedLane === 'FLOW'") || csSrc.includes("routedLane==='FLOW'"));
+  a(csSrc.includes("state:'PENDING'") || csSrc.includes("state: 'PENDING'"));
   a.equal(typeof createControlledSave, 'function');
   a.equal(storageMap.size, 0);
 });
 
 test('[S31][S32][S33] pwa-updater awaits controllerchange, preserves dismiss on hashchange, and admin-atividades uses DS V2 alertdialog instead of confirm()', async () => {
   const updater = await import(pathToFileURL(path.join(root, 'dist/prod/assets/act-ui/pwa-updater.mjs')));
-  const dom = new JSDOM('<!doctype html><html><head><meta name="geapa-release" content="rel1"></head><body data-boot="READY"><form><input id="f" value="edit"></form></body></html>', { url: 'https://portal-geapa.web.app/' });
+  const dom = new JSDOM('<!doctype html><html><head><meta name="geapa-release" content="rel1"></head><body data-boot="READY"><form><input id="f" value=""></form></body></html>', { url: 'https://portal-geapa.web.app/' });
+  dom.window.document.getElementById('f').value = 'Texto nao salvo';
   let reloads = 0, listeners = {};
   const waitingWorker = { postMessage(msg) { if (msg?.type === 'SKIP_WAITING') setTimeout(() => listeners.controllerchange?.forEach(fn => fn()), 5); } };
   const ctrl = updater.createPwaUpdateController({
