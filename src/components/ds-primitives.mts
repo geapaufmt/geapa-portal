@@ -66,6 +66,32 @@ export function pagination(page: number, pages: number, attribute: string): stri
   return `<nav class="geapa-pagination" aria-label="Páginas dos resultados"><button type="button" ${attribute}="prev"${page <= 1 ? ' disabled' : ''}>${icon('chevronLeft', 16)} Anterior</button><span>${page} / ${pages}</span><button type="button" ${attribute}="next"${page >= pages ? ' disabled' : ''}>Próxima ${icon('chevronRight', 16)}</button></nav>`;
 }
 
+export interface CursorPaginationOptions {
+  page: number;
+  totalPages?: number | null;
+  hasPrev: boolean;
+  hasMore: boolean;
+  ariaLabel?: string;
+  attr: string;
+  prevValue?: string;
+  nextValue?: string;
+  resetValue?: string;
+  resetLabel?: string;
+}
+
+export function cursorPagination(opts: CursorPaginationOptions): string {
+  if (!/^data-[a-z0-9-]+$/.test(opts.attr)) throw Error('INVALID_PAGINATION_ATTRIBUTE');
+  const prevVal = esc(opts.prevValue ?? 'prev');
+  const nextVal = esc(opts.nextValue ?? 'next');
+  const resetBtn = opts.resetValue
+    ? ` <button type="button" class="secondary-button" ${opts.attr}="${esc(opts.resetValue)}">${esc(opts.resetLabel || 'Atualizar lista')}</button>`
+    : '';
+  const pageText = Number.isInteger(opts.totalPages) && (opts.totalPages as number) > 0
+    ? `Página ${opts.page} de ${opts.totalPages}`
+    : `Página ${opts.page}`;
+  return `<nav class="geapa-pagination" aria-label="${esc(opts.ariaLabel || 'Páginas dos resultados')}"><button type="button" class="secondary-button" ${opts.attr}="${prevVal}"${!opts.hasPrev ? ' disabled' : ''}>${icon('chevronLeft', 16)} Anterior</button><span>${pageText}</span><button type="button" class="secondary-button" ${opts.attr}="${nextVal}"${!opts.hasMore ? ' disabled' : ''}>Próxima ${icon('chevronRight', 16)}</button>${resetBtn}</nav>`;
+}
+
 export function badge(label: unknown, secondary = false): string {
   return `<span class="geapa-badge${secondary ? ' geapa-badge-secondary' : ''}">${esc(label)}</span>`;
 }

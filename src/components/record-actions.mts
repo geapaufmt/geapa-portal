@@ -1,8 +1,8 @@
 /** UI affordances only. The canonical Core authorizes every read and command. */
 export type ActionId = 'detail'|'edit'|'review'|'hide'|'publish'|'reopen'|'cancel'|'realize'|'attendance'|'attendance-view'|'attendance-authorization'|'window'|'history'|'presentation-regularize';
-export interface ActivityAction {id: ActionId; label: string; enabled: boolean; reason: string}
+export interface ActivityAction {id: ActionId; label: string; enabled: boolean; reason: string; reasonCategory?: string | null}
 const discoverable:ReadonlyArray<readonly [ActionId,string]>=[['edit','Editar atividade'],['publish','Publicar'],['hide','Ocultar'],['cancel','Cancelar atividade'],['reopen','Reabrir'],['realize','Marcar como realizada'],['attendance','Gerenciar chamada'],['window','Prazo extraordinário de justificativas']];
-export function discoverActions(actions:ActivityAction[],director:boolean):ActivityAction[]{return director?[...actions,...discoverable.filter(([id])=>!actions.some(a=>a.id===id)).map(([id,label])=>({id,label,enabled:false,reason:'Não habilitado para seu acesso neste recurso. Consulte Perfis e permissões para conhecer as condições institucionais.'}))]:actions;}
+export function discoverActions(actions:ActivityAction[],director:boolean):ActivityAction[]{return director?[...actions,...discoverable.filter(([id])=>!actions.some(a=>a.id===id)&&!(id==='hide'&&actions.some(a=>a.id==='publish'))&&!(id==='publish'&&actions.some(a=>a.id==='hide'))&&!(id==='reopen'&&actions.some(a=>a.id==='cancel'))&&!(id==='cancel'&&actions.some(a=>a.id==='reopen'))).map(([id,label])=>({id,label,enabled:false,reasonCategory:'NO_INSTITUTIONAL_COMPETENCE',reason:'Não habilitado para seu acesso neste recurso. Consulte Perfis e permissões para conhecer as condições institucionais.'}))]:actions;}
 interface WindowView {openedAt?:number|null;openedByLabel?:string|null;closedAt?:number|null;closedByLabel?:string|null;id: string; revision: number; status: string; deadline: number; reason: string; canClose: boolean}
 export interface ActivityActions {
   schemaVersion: 'activity-actions-v1'; activityId: string; revision: number; title: string;
@@ -22,7 +22,7 @@ const actionIds = new Set<ActionId>(['detail','edit','review','hide','publish','
 const object=(v:unknown):v is Record<string,unknown>=>typeof v==='object'&&v!==null;
 export function parseActions(value:unknown):ActivityActions {
   if(!object(value)||value.schemaVersion!=='activity-actions-v1'||typeof value.activityId!=='string'||typeof value.title!=='string'||!Number.isSafeInteger(value.revision)||typeof value.validUntil!=='number'||!Array.isArray(value.actions))throw Error('INVALID_ACTION_CONTRACT');
-  for(const v of value.actions)if(!object(v)||!actionIds.has(v.id as ActionId)||typeof v.label!=='string'||typeof v.enabled!=='boolean'||typeof v.reason!=='string')throw Error('INVALID_ACTION_CONTRACT');
+  for(const v of value.actions)if(!object(v)||!actionIds.has(v.id as ActionId)||typeof v.label!=='string'||typeof v.enabled!=='boolean'||typeof v.reason!=='string'||(v.reasonCategory!==undefined&&v.reasonCategory!==null&&typeof v.reasonCategory!=='string'))throw Error('INVALID_ACTION_CONTRACT');
   const w=value.extraordinary;
   if(w!==null){if(!object(w)||typeof w.eligible!=='boolean'||typeof w.reason!=='string'||typeof w.canOpen!=='boolean'||!Array.isArray(w.windows)||!Array.isArray(w.recipients))throw Error('INVALID_ACTION_CONTRACT');
     for(const r of w.recipients)if(!object(r)||typeof r.id!=='string'||typeof r.label!=='string')throw Error('INVALID_ACTION_CONTRACT');

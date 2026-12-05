@@ -219,6 +219,13 @@
   function reiniciarPaginaApresentacoesSelf(){paginaApresentacoesSelf={cursor:null,anteriores:[],proxima:null};}
   document.addEventListener('portal:act-session-cleared',reiniciarPaginaApresentacoesSelf);
   document.addEventListener('portal:act-session-suspended',reiniciarPaginaApresentacoesSelf);
+  document.addEventListener('portal:institutional-parameter-updated',function(ev){
+    var pid=ev&&ev.detail&&ev.detail.parameterId;
+    if(pid&&pid!=='APRESENTACOES_ITENS_POR_PAGINA')return;
+    reiniciarPaginaApresentacoesAdmin();
+    invalidarCacheApresentacoes();
+    if(estado.rotaAtual==='admin-apresentacoes'||estado.rotaAtual==='minhas-apresentacoes')carregarTela(estado.rotaAtual);
+  });
   var leituraTelaGeracao = 0;
   function reiniciarPaginaJustificativas() {paginaJustificativas={cursor:null,anteriores:[],proxima:null};}
   function clearJustificativasReadonly(){filtroJustificativas={cycleId:null,queue:'ALL'};reiniciarPaginaJustificativas();leituraTelaGeracao++;}
@@ -265,7 +272,6 @@
     var params = {};
     if(definicao.idRota==='admin-apresentacoes'){
       params.scope='CYCLE';
-      params.pageSize=15;
       if(estado.apresentacoesTodas)params.incluirSemPendencias=true;
       if(definicao.filtroApresentacoes?.incluirOutrosCiclos)params.incluirOutrosCiclos=true;
       else if(definicao.filtroApresentacoes?.cycleId)params.cycleId=definicao.filtroApresentacoes.cycleId;
@@ -280,8 +286,11 @@
         importarTimingLeituraGestaoApresentacoesDev_(managementTiming, resposta);
         if (typeof hooks.onResponse === 'function') hooks.onResponse();
         if (!resposta.ok) {
-          throw new Error(resposta.message || 'Não foi possível carregar os dados.');
+          var err = new Error(resposta.message || 'Não foi possível carregar os dados.');
+          err.code = resposta.errorCode || resposta.code || '';
+          throw err;
         }
+        estado._apresentacoesCursorResetRetried = false;
 
         salvarCachePortal(cacheKey, resposta.data || {}, TTL_CACHE_PRIVADO_MS);
         if (definicao.idRota && estado.rotaAtual !== definicao.idRota) {
@@ -295,6 +304,12 @@
       })
       .catch(function tratarErro(erro) {
         if(definicao.leituraGeracao!==leituraTelaGeracao)return;
+        if(erro&&erro.code==='STALE_REVISION'&&definicao.cursor&&(definicao.idRota==='admin-apresentacoes'||definicao.idRota==='minhas-apresentacoes')&&!estado._apresentacoesCursorResetRetried){
+          estado._apresentacoesCursorResetRetried=true;
+          if(definicao.idRota==='admin-apresentacoes')reiniciarPaginaApresentacoesAdmin();
+          invalidarCacheApresentacoes();
+          return buscarTela(Object.assign({},definicao,{cursor:null,leituraGeracao:leituraTelaGeracao}),container,String(cacheKey).replace(/cursor=[^&]*/,'cursor=null'),emSegundoPlano,timingHooks,managementTiming);
+        }
         publicarTimingLeituraGestaoApresentacoesDev_(managementTiming);
         if (emSegundoPlano&&!['admin-justificativas','minhas-apresentacoes'].includes(definicao.idRota)) {
           return;
@@ -505,10 +520,26 @@
   function montarPaginacaoApresentacoesAdmin(pagination){
     if(!pagination)return '';
     paginaApresentacoesAdmin.proxima=pagination.nextCursor||null;
+    var pg=paginaApresentacoesAdmin.anteriores.length+1;
+    var hasPrev=!!paginaApresentacoesAdmin.anteriores.length;
+    var hasMore=!!paginaApresentacoesAdmin.proxima;
+    if(global.PortalDesign&&typeof global.PortalDesign.cursorPagination==='function'){
+      return global.PortalDesign.cursorPagination({
+        page:pg,
+        hasPrev:hasPrev,
+        hasMore:hasMore,
+        ariaLabel:'Páginas de apresentações',
+        attr:'data-portal-v2-action',
+        prevValue:'apresentacoes-admin-anterior',
+        nextValue:'apresentacoes-admin-proxima',
+        resetValue:'apresentacoes-admin-primeira',
+        resetLabel:'Atualizar lista'
+      });
+    }
     return '<nav class="presentation-card-actions" aria-label="Páginas de apresentações">'+
-      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-anterior"'+(!paginaApresentacoesAdmin.anteriores.length?' disabled':'')+'>Anterior</button>'+
-      '<span>Página '+(paginaApresentacoesAdmin.anteriores.length+1)+'</span>'+
-      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-proxima"'+(!paginaApresentacoesAdmin.proxima?' disabled':'')+'>Próxima</button>'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-anterior"'+(!hasPrev?' disabled':'')+'>Anterior</button>'+
+      '<span>Página '+pg+'</span>'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-proxima"'+(!hasMore?' disabled':'')+'>Próxima</button>'+
       '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-primeira">Atualizar lista</button></nav>';
   }
 
@@ -528,10 +559,26 @@
   function montarPaginacaoApresentacoesSelf(pagination){
     if(!pagination)return '';
     paginaApresentacoesSelf.proxima=pagination.nextCursor||null;
+    var pg=paginaApresentacoesSelf.anteriores.length+1;
+    var hasPrev=!!paginaApresentacoesSelf.anteriores.length;
+    var hasMore=!!paginaApresentacoesSelf.proxima;
+    if(global.PortalDesign&&typeof global.PortalDesign.cursorPagination==='function'){
+      return global.PortalDesign.cursorPagination({
+        page:pg,
+        hasPrev:hasPrev,
+        hasMore:hasMore,
+        ariaLabel:'Páginas de minhas apresentações',
+        attr:'data-portal-v2-action',
+        prevValue:'apresentacoes-self-anterior',
+        nextValue:'apresentacoes-self-proxima',
+        resetValue:'apresentacoes-self-primeira',
+        resetLabel:'Atualizar lista'
+      });
+    }
     return '<nav class="presentation-card-actions" aria-label="Páginas de minhas apresentações">'+
-      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-anterior"'+(!paginaApresentacoesSelf.anteriores.length?' disabled':'')+'>Anterior</button>'+
-      '<span>Página '+(paginaApresentacoesSelf.anteriores.length+1)+'</span>'+
-      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-proxima"'+(!paginaApresentacoesSelf.proxima?' disabled':'')+'>Próxima</button>'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-anterior"'+(!hasPrev?' disabled':'')+'>Anterior</button>'+
+      '<span>Página '+pg+'</span>'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-proxima"'+(!hasMore?' disabled':'')+'>Próxima</button>'+
       '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-primeira">Atualizar lista</button></nav>';
   }
   function formatarDataPtBr(valor) {

@@ -18,7 +18,6 @@
     selectedCycleId: null,
     unclassified: false,
     requiresCycleSelection: false,
-    pageSize: 15,
     cursor: null,
     cursorStack: [],
     pagination: null,
@@ -36,7 +35,7 @@
     if(event?.type==='portal:act-session-suspended'&&event.detail?.transient===true)return;
     state.loading=false;state.activities=[];state.filterOptions={};state.catalog=null;
     state.selectedCycleId=null;state.unclassified=false;state.requiresCycleSelection=false;
-    state.pageSize=15;resetPaginationState();
+    resetPaginationState();
     if(state.active){var el=getContainer();if(el)el.textContent='';}
     state.legacyDirectResponse=null;
     state.active=false;
@@ -44,6 +43,12 @@
   document.addEventListener('portal:act-session-cleared',clearAdminAtividadesState);
   document.addEventListener('portal:act-session-suspended',clearAdminAtividadesState);
   document.addEventListener('portal:act-context-restored',function(){if(state.active&&!state.loading)loadActivities(true);});
+  document.addEventListener('portal:institutional-parameter-updated',function(ev){
+    var pid=ev&&ev.detail&&ev.detail.parameterId;
+    if(pid&&pid!=='ATIVIDADES_ITENS_POR_PAGINA'&&pid!=='ATIVIDADES_DESTACAR_PROXIMA')return;
+    state.catalog=null;state.pageCache.clear();state.legacyDirectResponse=null;resetPaginationState();
+    if(state.active&&!state.loading)loadActivities(true,{forceCatalog:true});
+  });
   function start() {
     if (!api || !ui || !navigation) return;
     document.addEventListener('portal:navigationchange', function onNavigation(event) {
@@ -103,8 +108,6 @@
     if (state.unclassified) params.unclassified = true;
     else if (state.selectedCycleId) params.cycleId = state.selectedCycleId;
     if (state.cursor) params.cursor = state.cursor;
-    var defSize = (state.catalog && Number(state.catalog.defaultPageSize)) || 15;
-    if (state.pageSize && Number(state.pageSize) !== defSize) params.pageSize = Number(state.pageSize);
     if (state.order && state.order !== 'canonical') params.order = state.order;
     if (state.filters.semesterId) params.semesterId = state.filters.semesterId;
     if (state.filters.texto) params.texto = String(state.filters.texto).trim();
@@ -132,7 +135,6 @@
       state.legacyDirectResponse = null;
       state.catalog = resp.data;
       state.filterOptions = resp.data.filterOptions || state.filterOptions || {};
-      if (!forceCatalog) state.pageSize = Number(resp.data.defaultPageSize || 15);
       if (!state.unclassified && !state.selectedCycleId) {
         if (resp.data.currentCycleId) {
           state.selectedCycleId = resp.data.currentCycleId;
@@ -198,7 +200,14 @@
         }
         return api.apiGet('/admin/atividades', params).then(function onResponse(response) {
           if (generation !== state.sessionGeneration || reqId !== state.listRequest) return;
-          if (!response || !response.ok) throw new Error((response && response.message) || 'Nao foi possivel carregar as atividades.');
+          if (!response || !response.ok) {
+            if (response && response.errorCode === 'STALE_REVISION' && params.cursor && !(opts && opts.cursorResetRetried)) {
+              state.pageCache.clear();
+              resetPaginationState();
+              return loadActivities(background, { forceCatalog: true, cursorResetRetried: true });
+            }
+            throw new Error((response && response.message) || 'Nao foi possivel carregar as atividades.');
+          }
           applyAdminActivitiesResponse(response, cacheKey);
         });
       })
@@ -248,13 +257,17 @@
     var pag=state.pagination||{};
     var items=Array.isArray(state.activities)?state.activities:[];
     var pgNum=Number(pag.page)||1;
-    var total=Number.isInteger(pag.totalItems)?pag.totalItems:(pag.hasMore?(pgNum*Number(pag.pageSize||state.pageSize||15))+1:((pgNum-1)*Number(pag.pageSize||state.pageSize||15))+items.length);
+    var effectiveSize=Number(pag.pageSize||(state.catalog&&state.catalog.defaultPageSize)||15);
+    var total=Number.isInteger(pag.totalItems)?pag.totalItems:(pag.hasMore?(pgNum*effectiveSize)+1:((pgNum-1)*effectiveSize)+items.length);
     var pages=Number.isInteger(pag.totalPages)&&pag.totalPages>0?pag.totalPages:(pag.hasMore?pgNum+1:pgNum);
-    var pagNav='<nav class="geapa-pagination" aria-label="Paginação de atividades">'
-      +'<button type="button" class="secondary-button" data-admin-activities-page="prev"'+((!pag.hasPrev&&!state.cursorStack.length)?' disabled':'')+'>Anterior</button>'
-      +'<span>Página '+pgNum+(Number.isInteger(pag.totalPages)?' de '+pag.totalPages:'')+'</span>'
-      +'<button type="button" class="secondary-button" data-admin-activities-page="next"'+(!pag.hasMore?' disabled':'')+'>Próxima</button>'
-      +'</nav>';
+    var hasPrev=!!(pag.hasPrev||state.cursorStack.length);
+    var pagNav=typeof ds.cursorPagination==='function'
+      ?ds.cursorPagination({page:pgNum,totalPages:pag.totalPages,hasPrev:hasPrev,hasMore:!!pag.hasMore,ariaLabel:'Paginação de atividades',attr:'data-admin-activities-page',prevValue:'prev',nextValue:'next'})
+      :('<nav class="geapa-pagination" aria-label="Paginação de atividades">'
+        +'<button type="button" class="secondary-button" data-admin-activities-page="prev"'+(!hasPrev?' disabled':'')+'>Anterior</button>'
+        +'<span>Página '+pgNum+(Number.isInteger(pag.totalPages)?' de '+pag.totalPages:'')+'</span>'
+        +'<button type="button" class="secondary-button" data-admin-activities-page="next"'+(!pag.hasMore?' disabled':'')+'>Próxima</button>'
+        +'</nav>');
     renderShell(renderFilters()+ds.summary(total,total===1?'atividade encontrada':'atividades encontradas',pgNum,pages)+renderTable(items)+pagNav);
     if (state.pendingFocus && state.pendingFocus.idAtividade) {
       var pending = state.pendingFocus;
@@ -276,14 +289,6 @@
     return '<label><span>Ciclo institucional</span><select data-pwa-ignore-dirty data-admin-cycle-select name="cycleId">' + opts.join('') + '</select></label>';
   }
 
-  function renderPageSizeSelector() {
-    var sizes = Array.isArray(state.catalog && state.catalog.allowedPageSizes) && state.catalog.allowedPageSizes.length ? state.catalog.allowedPageSizes : [10, 15, 20, 25, 30];
-    var current = Number(state.pageSize || 15);
-    return '<label><span>Itens por página</span><select data-pwa-ignore-dirty data-admin-page-size name="pageSize">' + sizes.map(function(n) {
-      return '<option value="' + n + '"' + (Number(n) === current ? ' selected' : '') + '>' + n + ' por página</option>';
-    }).join('') + '</select></label>';
-  }
-
   function renderSortField(selectedOrder) {
     var opts = [['canonical','Ordem canônica'],['date-desc','Mais recentes'],['date-asc','Mais antigas'],['title-asc','Título (A–Z)']];
     return '<label><span>Ordenação</span><select data-pwa-ignore-dirty name="ordem">' + opts.map(function(o) {
@@ -299,7 +304,7 @@
     var fields=[filterSelect('semesterId','Semestre letivo',semValues),filterSelect('statusOperacional','Status operacional',options.statusOperacionais),filterSelect('statusPublicacao','Publicação',options.statusPublicacao),
       filterSelect('visibilidade','Visibilidade',options.visibilidades),filterSelect('modelo','Modelo',options.modelos),
       filterSelect('tipo','Tipo',options.tipos),filterSelect('subtipo','Subtipo',options.subtipos),filterSelect('pendencia','Pendência',['TITULO_EIXO','MATERIAL','FOTO_REUNIAO'])].join('');
-    var topControls='<div class="geapa-cycle-scope-bar">'+renderCycleSelector()+renderPageSizeSelector()+'</div>';
+    var topControls='<div class="geapa-cycle-scope-bar">'+renderCycleSelector()+'</div>';
     return '<form class="geapa-list-toolbar-box" data-admin-activity-filters>'+topControls+ds.filters(filterText('texto','Buscar no ciclo','Título, ID, modelo, local ou data'),renderSortField(state.order),fields,ds.activeFilters(state.filters),state.filtersOpen,
       '<button type="button" data-admin-clear-filters>Limpar filtros</button>')+'</form>';
   }
@@ -508,12 +513,6 @@
       state.unclassified = val === 'SEM_CICLO_RECONSTRUIDO';
       state.selectedCycleId = state.unclassified ? null : (val || null);
       delete state.filters.semesterId;
-      resetPaginationState();
-      loadActivities(false);
-      return;
-    }
-    if (event.target.name === 'pageSize') {
-      state.pageSize = Number(event.target.value || 15);
       resetPaginationState();
       loadActivities(false);
       return;

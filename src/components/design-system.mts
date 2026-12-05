@@ -13,6 +13,8 @@ export {
   filters,
   summary,
   pagination,
+  cursorPagination,
+  type CursorPaginationOptions,
   badge,
   fact,
   type RecordCard,
@@ -66,6 +68,7 @@ import {
   filters,
   summary,
   pagination,
+  cursorPagination,
   badge,
   fact,
   card,
@@ -115,6 +118,7 @@ declare global {
       sortField: typeof sortField;
       summary: typeof summary;
       pagination: typeof pagination;
+      cursorPagination: typeof cursorPagination;
       ordered: typeof ordered;
       pageOf: typeof pageOf;
       badge: typeof badge;
@@ -170,6 +174,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     sortField,
     summary,
     pagination,
+    cursorPagination,
     ordered,
     pageOf,
     badge,

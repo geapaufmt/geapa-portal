@@ -172,9 +172,16 @@ test('[S34][S35][S36][S37] Stage 2 UI: 5 dimensions, no ordinary review form (CO
   } finally {
     delete globalThis.window; delete globalThis.document; delete globalThis.Element; delete globalThis.HTMLElement; delete globalThis.HTMLDialogElement;
   }
-  const disc = recordActions.discoverActions([], true);
+  const disc = recordActions.discoverActions([
+    { id: 'edit', label: 'Editar atividade', enabled: false, reasonCategory: 'MISSING_DEPENDENCY', reason: 'A atividade ainda não possui tipo canônico vinculado.' },
+    { id: 'publish', label: 'Publicar', enabled: true, reason: '' },
+    { id: 'cancel', label: 'Cancelar atividade', enabled: false, reasonCategory: 'AUTHORIZATION_EXPIRED', reason: 'Autorização administrativa vencida para o contexto.' }
+  ], true);
   a(!disc.some(d => d.id === 'review'), 'Ordinary review must not appear in discoverable actions');
-  a.equal(disc.find(d => d.id === 'edit').label, 'Editar atividade');
+  a(!disc.some(d => d.id === 'hide'), 'Mutually exclusive hide must not be appended when publish is present');
+  a(!disc.some(d => d.id === 'reopen'), 'Mutually exclusive reopen must not be appended when cancel is present');
+  a.equal(disc.find(d => d.id === 'edit').reason, 'A atividade ainda não possui tipo canônico vinculado.');
+  a.equal(disc.find(d => d.id === 'cancel').reasonCategory, 'AUTHORIZATION_EXPIRED');
   a.equal(disc.find(d => d.id === 'realize').label, 'Marcar como realizada');
 
   const dims = {
@@ -546,7 +553,9 @@ test('[CYCLE-PAGINATION-UI] admin-atividades uses cycles_catalog, selector, pagi
   a(html1.includes('CUR_P1'));
   a(html1.includes('data-admin-cycle-select'));
   a(html1.includes('SEM_CICLO_RECONSTRUIDO'));
-  a(html1.includes('data-admin-page-size'));
+  a(!html1.includes('data-admin-page-size'), 'Individual user page-size selector must be removed');
+  a(html1.includes('class="geapa-pagination"'));
+  a(apiCalls.every(([, p]) => !Object.hasOwn(p || {}, 'pageSize')), 'Client must never send pageSize');
 
   // 1. Open detail when backend returns error -> single close button in modal header ONLY + working retry
   (listeners.click || []).forEach(fn => fn({ target: doc.querySelector('[data-admin-open="CUR_P1"]'), preventDefault() {} }));
@@ -577,6 +586,12 @@ test('[CYCLE-PAGINATION-UI] admin-atividades uses cycles_catalog, selector, pagi
   (listeners.change || []).forEach(fn => fn({ target: cycSel }));
   await new Promise(r => setTimeout(r, 20));
   a(doc.getElementById('placeholder-content').innerHTML.includes('OLD_U1'));
+
+  // 4. Parameter update event invalidates cache and forces catalog reload
+  const beforeParamCalls = apiCalls.length;
+  (listeners['portal:institutional-parameter-updated'] || []).forEach(fn => fn({ detail: { parameterId: 'ATIVIDADES_ITENS_POR_PAGINA', value: 20, revision: 2 } }));
+  await new Promise(r => setTimeout(r, 20));
+  a(apiCalls.length > beforeParamCalls, 'Parameter update event must invalidate cache and reload catalog/activities');
   } finally {
     global.document = prevDoc;
     global.HTMLElement = prevHtmlEl;
@@ -609,8 +624,8 @@ test('[CYCLE-PAGINATION-UI] portal-v2-readonly admin-apresentacoes sends scope:C
       calls.push([route, params]);
       if (route === '/v2/apresentacoes/pendencias') {
         a.equal(Object.hasOwn(params, 'correlationId'), false, 'correlationId must never be sent to Core exact() endpoint');
+        a.equal(Object.hasOwn(params, 'pageSize'), false, 'pageSize must never be sent by Portal client');
         a.equal(params.scope, 'CYCLE');
-        a.equal(params.pageSize, 15);
         return {
           ok: true,
           data: {
@@ -668,6 +683,11 @@ test('[CYCLE-PAGINATION-UI] portal-v2-readonly admin-apresentacoes sends scope:C
   (listeners.click || []).forEach(fn => fn({ target: allBtn, preventDefault() {} }));
   await new Promise(r => setTimeout(r, 20));
   a(doc.getElementById('placeholder-content').innerHTML.includes('APU_ALL'));
+
+  const beforePresUpdate = calls.length;
+  (listeners['portal:institutional-parameter-updated'] || []).forEach(fn => fn({ detail: { parameterId: 'APRESENTACOES_ITENS_POR_PAGINA', value: 10, revision: 2 } }));
+  await new Promise(r => setTimeout(r, 20));
+  a(calls.length > beforePresUpdate, 'Presentation parameter update must invalidate cache and reload');
 
   dom.window.close();
 });

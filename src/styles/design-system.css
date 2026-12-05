@@ -2579,6 +2579,23 @@ body:has([data-axis-public]) #session-retry { display: none; }
   margin-top: 8px;
 }
 
+.geapa-setting-group {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+
+.geapa-setting-group:last-child {
+  margin-bottom: 0;
+}
+
+.geapa-setting-group-title {
+  margin: 4px 0 0;
+  font-size: var(--geapa-text-sm);
+  font-weight: 700;
+  color: var(--geapa-text-secondary);
+}
+
 .geapa-settings-list {
   background: var(--geapa-surface-card);
   border: 1px solid var(--geapa-border-subtle);

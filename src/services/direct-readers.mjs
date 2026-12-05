@@ -47,7 +47,7 @@ export function createDirectReaders({auth,db,sdk,clock=Date.now,record=()=>{}}){
  function isSegmentedUnfilteredPage1(params={}){
   if(!params||typeof params!=='object')return false;
   if(!(params.cycleId||params.unclassified===true))return false;
-  return !params.cursor&&!params.search&&!params.texto&&!params.semesterId&&!params.order&&!params.pageSize&&!params.statusOperacional&&!params.statusPublicacao&&!params.visibilidade&&!params.modelo&&!params.tipo&&!params.subtipo&&!params.pendencia&&!params.modo&&!params.filtros;
+  return !Object.hasOwn(params,'pageSize')&&!params.cursor&&!params.search&&!params.texto&&!params.semesterId&&!params.order&&!params.pageSize&&!params.statusOperacional&&!params.statusPublicacao&&!params.visibilidade&&!params.modelo&&!params.tipo&&!params.subtipo&&!params.pendencia&&!params.modo&&!params.filtros;
  }
  function hasSegmentedParams(params={}){
   if(!params||typeof params!=='object')return false;
