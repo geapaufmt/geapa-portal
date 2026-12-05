@@ -13,13 +13,34 @@
     loading: false,
     activities: [],
     filterOptions: {},
+    catalog: null,
+    legacyDirectResponse: null,
+    selectedCycleId: null,
+    unclassified: false,
+    requiresCycleSelection: false,
+    pageSize: 15,
+    cursor: null,
+    cursorStack: [],
+    pagination: null,
     details: {},
     filters: {},
-    order: "date-desc", page: 1, filtersOpen: false,
-    detailRequest: 0, sessionGeneration: 0, pendingFocus: null
+    order: "canonical", page: 1, filtersOpen: false,
+    detailRequest: 0, sessionGeneration: 0, listRequest: 0, pendingFocus: null,
+    searchTimer: null, scrollY: 0, pageCache: new Map()
   };
 
-  function clearAdminAtividadesState(event){state.sessionGeneration++;state.details={};if(event?.type==='portal:act-session-suspended'&&event.detail?.transient===true)return;state.loading=false;state.activities=[];state.filterOptions={};if(state.active){var el=getContainer();if(el)el.textContent='';}state.active=false;}
+  function resetPaginationState(){state.cursor=null;state.cursorStack=[];state.page=1;state.pagination=null;}
+  function clearAdminAtividadesState(event){
+    state.sessionGeneration++;state.listRequest++;state.detailRequest++;state.details={};state.pageCache.clear();
+    if(state.searchTimer){global.clearTimeout(state.searchTimer);state.searchTimer=null;}
+    if(event?.type==='portal:act-session-suspended'&&event.detail?.transient===true)return;
+    state.loading=false;state.activities=[];state.filterOptions={};state.catalog=null;
+    state.selectedCycleId=null;state.unclassified=false;state.requiresCycleSelection=false;
+    state.pageSize=15;resetPaginationState();
+    if(state.active){var el=getContainer();if(el)el.textContent='';}
+    state.legacyDirectResponse=null;
+    state.active=false;
+  }
   document.addEventListener('portal:act-session-cleared',clearAdminAtividadesState);
   document.addEventListener('portal:act-session-suspended',clearAdminAtividadesState);
   document.addEventListener('portal:act-context-restored',function(){if(state.active&&!state.loading)loadActivities(true);});
@@ -77,26 +98,117 @@
     }
   }
 
-  function loadActivities(background) {
+  function buildAdminListParams() {
+    var params = { scope: 'CYCLE' };
+    if (state.unclassified) params.unclassified = true;
+    else if (state.selectedCycleId) params.cycleId = state.selectedCycleId;
+    if (state.cursor) params.cursor = state.cursor;
+    var defSize = (state.catalog && Number(state.catalog.defaultPageSize)) || 15;
+    if (state.pageSize && Number(state.pageSize) !== defSize) params.pageSize = Number(state.pageSize);
+    if (state.order && state.order !== 'canonical') params.order = state.order;
+    if (state.filters.semesterId) params.semesterId = state.filters.semesterId;
+    if (state.filters.texto) params.texto = String(state.filters.texto).trim();
+    if (state.filters.statusOperacional) params.statusOperacional = state.filters.statusOperacional;
+    if (state.filters.statusPublicacao) params.statusPublicacao = state.filters.statusPublicacao;
+    if (state.filters.visibilidade) params.visibilidade = state.filters.visibilidade;
+    if (state.filters.modelo) params.modelo = state.filters.modelo;
+    if (state.filters.tipo) params.tipo = state.filters.tipo;
+    if (state.filters.subtipo) params.subtipo = state.filters.subtipo;
+    if (state.filters.pendencia) params.pendencia = state.filters.pendencia;
+    return params;
+  }
+
+  function fetchCatalogIfNeeded(forceCatalog, generation) {
+    if (!forceCatalog && state.catalog) return Promise.resolve(state.catalog);
+    return api.apiGet('/admin/atividades', { catalogOnly: true }).then(function onCat(resp) {
+      if (generation !== state.sessionGeneration) return null;
+      if (!resp || !resp.ok || !resp.data) throw new Error((resp && resp.message) || 'Nao foi possivel carregar o catalogo de ciclos.');
+      if (Array.isArray(resp.data.atividades) && !Array.isArray(resp.data.cycles)) {
+        state.catalog = { cycles: [], currentCycleId: null, legacyDirect: true };
+        state.legacyDirectResponse = resp;
+        state.filterOptions = resp.data.opcoesFiltros || {};
+        return state.catalog;
+      }
+      state.legacyDirectResponse = null;
+      state.catalog = resp.data;
+      state.filterOptions = resp.data.filterOptions || state.filterOptions || {};
+      if (!forceCatalog) state.pageSize = Number(resp.data.defaultPageSize || 15);
+      if (!state.unclassified && !state.selectedCycleId) {
+        if (resp.data.currentCycleId) {
+          state.selectedCycleId = resp.data.currentCycleId;
+          state.requiresCycleSelection = false;
+        } else {
+          state.requiresCycleSelection = true;
+        }
+      }
+      return state.catalog;
+    });
+  }
+
+  function applyAdminActivitiesResponse(response, cacheKey) {
+    var data = (response && response.data) || {};
+    state.activities = Array.isArray(data.atividades) ? data.atividades : [];
+    state.filterOptions = Object.assign({}, state.catalog && state.catalog.filterOptions || {}, data.opcoesFiltros || {});
+    state.pagination = data.pagination || null;
+    if (typeof data.requiresCycleSelection === 'boolean') state.requiresCycleSelection = data.requiresCycleSelection;
+    if (data.cycleId && !state.selectedCycleId && !state.unclassified) state.selectedCycleId = data.cycleId;
+    if (cacheKey) {
+      if (state.pageCache.size >= 20) state.pageCache.delete(state.pageCache.keys().next().value);
+      state.pageCache.set(cacheKey, { response: response, at: Date.now() });
+    }
+    renderContent();
+  }
+
+  function loadActivities(background, opts) {
     var container = getContainer();
-    if (!container || state.loading) return;
-    state.loading = true;
+    if (!container) return;
+    if (background) { state.pageCache.clear(); state.legacyDirectResponse = null; }
     var generation = state.sessionGeneration;
+    var reqId = ++state.listRequest;
+    state.loading = true;
     if (!background) renderShell('<p class="empty-state">Carregando atividades administrativas...</p>');
-    api.apiGet('/admin/atividades', { filtros: JSON.stringify({}) })
-      .then(function onResponse(response) {
-        if(generation!==state.sessionGeneration)return;
-        if (!response.ok) throw new Error(response.message || 'Nao foi possivel carregar as atividades.');
-        var data = response.data || {};
-        state.activities = Array.isArray(data.atividades) ? data.atividades : [];
-        state.filterOptions = data.opcoesFiltros || {};
-        renderContent();
+    fetchCatalogIfNeeded(!!(opts && opts.forceCatalog) || !!background, generation)
+      .then(function afterCatalog(catalog) {
+        if (generation !== state.sessionGeneration || reqId !== state.listRequest) return;
+        if (catalog && catalog.legacyDirect) {
+          if (state.legacyDirectResponse) {
+            var directResp = state.legacyDirectResponse;
+            state.legacyDirectResponse = null;
+            applyAdminActivitiesResponse(directResp, null);
+            return;
+          }
+          return api.apiGet('/admin/atividades', { filtros: JSON.stringify({}) }).then(function onLegacyResp(resp) {
+            if (generation !== state.sessionGeneration || reqId !== state.listRequest) return;
+            if (!resp || !resp.ok) throw new Error((resp && resp.message) || 'Nao foi possivel carregar as atividades.');
+            applyAdminActivitiesResponse(resp, null);
+          });
+        }
+        if (!state.selectedCycleId && !state.unclassified) {
+          state.activities = [];
+          state.pagination = null;
+          renderContent();
+          return;
+        }
+        var params = buildAdminListParams();
+        var cacheKey = generation + '|' + JSON.stringify(params);
+        var cached = !background && state.pageCache.get(cacheKey);
+        if (cached && (Date.now() - cached.at) < 15000) {
+          applyAdminActivitiesResponse(cached.response, null);
+          return;
+        }
+        return api.apiGet('/admin/atividades', params).then(function onResponse(response) {
+          if (generation !== state.sessionGeneration || reqId !== state.listRequest) return;
+          if (!response || !response.ok) throw new Error((response && response.message) || 'Nao foi possivel carregar as atividades.');
+          applyAdminActivitiesResponse(response, cacheKey);
+        });
       })
       .catch(function onError(error) {
-        if(generation!==state.sessionGeneration)return;
-        renderShell('<p class="empty-state readonly-error">' + escape(adminErrorMessage(error, 'Erro ao carregar atividades.')) + '</p>');
+        if (generation !== state.sessionGeneration || reqId !== state.listRequest) return;
+        renderShell('<p class="empty-state readonly-error">' + escape(adminErrorMessage(error, 'Erro ao carregar atividades.')) + '</p><div class="geapa-actions-row"><button type="button" class="secondary-button" data-admin-activities-retry>Tentar novamente</button></div>');
       })
-      .then(function done() { if(generation===state.sessionGeneration)state.loading = false; });
+      .then(function done() {
+        if (generation === state.sessionGeneration && reqId === state.listRequest) state.loading = false;
+      });
   }
 
   function renderShell(content) {
@@ -112,10 +224,38 @@
   }
 
   function renderContent() {
-    var ds=global.PortalDesign, filtered=filterActivities(state.activities,state.filters);
-    var sorted=ds.ordered(filtered,state.order,{title:v=>v.tituloPublico||'',date:v=>/^\d{4}-\d{2}-\d{2}/.test(v.dataAtividade||'')?v.dataAtividade:'',id:v=>v.idAtividade});
-    var page=ds.pageOf(sorted,state.page);state.page=page.page;
-    renderShell(renderFilters()+ds.summary(page.total,page.total===1?'atividade encontrada':'atividades encontradas',page.page,page.pages)+renderTable(page.items)+ds.pagination(page.page,page.pages,'data-admin-activities-page'));
+    var ds=global.PortalDesign;
+    if (state.catalog && state.catalog.legacyDirect) {
+      var filtered=filterActivities(state.activities,state.filters);
+      var sortKey=state.order==='canonical'?'date-desc':state.order;
+      var sorted=ds.ordered(filtered,sortKey,{title:v=>v.tituloPublico||'',date:v=>/^\d{4}-\d{2}-\d{2}/.test(v.dataAtividade||'')?v.dataAtividade:'',id:v=>v.idAtividade});
+      var pageLegacy=ds.pageOf(sorted,state.page);state.page=pageLegacy.page;
+      renderShell(renderFilters()+ds.summary(pageLegacy.total,pageLegacy.total===1?'atividade encontrada':'atividades encontradas',pageLegacy.page,pageLegacy.pages)+renderTable(pageLegacy.items)+ds.pagination(pageLegacy.page,pageLegacy.pages,'data-admin-activities-page'));
+      if (state.pendingFocus && state.pendingFocus.idAtividade) {
+        var pendL = state.pendingFocus;
+        state.pendingFocus = null;
+        openDetail(pendL.idAtividade, true, pendL.focusAction || 'realize');
+      }
+      return;
+    }
+    if (!state.selectedCycleId && !state.unclassified) {
+      var promptMsg = state.catalog && state.catalog.currentCycleResolution === 'MULTIPLE_OPEN_CYCLES'
+        ? 'Existem vários ciclos abertos neste ambiente. Selecione o ciclo institucional para consultar as atividades.'
+        : 'Selecione um ciclo institucional (ou a categoria de registros históricos sem ciclo canônico) para consultar as atividades.';
+      renderShell(renderFilters() + '<p class="empty-state" data-admin-cycle-prompt>' + escape(promptMsg) + '</p>');
+      return;
+    }
+    var pag=state.pagination||{};
+    var items=Array.isArray(state.activities)?state.activities:[];
+    var pgNum=Number(pag.page)||1;
+    var total=Number.isInteger(pag.totalItems)?pag.totalItems:(pag.hasMore?(pgNum*Number(pag.pageSize||state.pageSize||15))+1:((pgNum-1)*Number(pag.pageSize||state.pageSize||15))+items.length);
+    var pages=Number.isInteger(pag.totalPages)&&pag.totalPages>0?pag.totalPages:(pag.hasMore?pgNum+1:pgNum);
+    var pagNav='<nav class="geapa-pagination" aria-label="Paginação de atividades">'
+      +'<button type="button" class="secondary-button" data-admin-activities-page="prev"'+((!pag.hasPrev&&!state.cursorStack.length)?' disabled':'')+'>Anterior</button>'
+      +'<span>Página '+pgNum+(Number.isInteger(pag.totalPages)?' de '+pag.totalPages:'')+'</span>'
+      +'<button type="button" class="secondary-button" data-admin-activities-page="next"'+(!pag.hasMore?' disabled':'')+'>Próxima</button>'
+      +'</nav>';
+    renderShell(renderFilters()+ds.summary(total,total===1?'atividade encontrada':'atividades encontradas',pgNum,pages)+renderTable(items)+pagNav);
     if (state.pendingFocus && state.pendingFocus.idAtividade) {
       var pending = state.pendingFocus;
       state.pendingFocus = null;
@@ -123,12 +263,44 @@
     }
   }
 
+  function renderCycleSelector() {
+    var cat = state.catalog || {};
+    var cycles = Array.isArray(cat.cycles) ? cat.cycles : [];
+    var currentVal = state.unclassified ? 'SEM_CICLO_RECONSTRUIDO' : String(state.selectedCycleId || '');
+    var opts = ['<option value="">Selecione um ciclo</option>'].concat(cycles.map(function(c) {
+      var suffix = c.isCurrent ? ' (Ciclo atual)' : c.status === 'CLOSED' ? ' (Encerrado)' : c.status === 'DRAFT' ? ' (Rascunho)' : '';
+      return '<option value="' + escape(c.id) + '"' + (c.id === currentVal ? ' selected' : '') + '>' + escape((c.label || c.id) + suffix) + '</option>';
+    }));
+    var uncat = cat.unclassifiedCategory || { id: 'SEM_CICLO_RECONSTRUIDO', label: 'Registros históricos sem ciclo canônico' };
+    opts.push('<option value="SEM_CICLO_RECONSTRUIDO"' + (currentVal === 'SEM_CICLO_RECONSTRUIDO' ? ' selected' : '') + '>' + escape(uncat.label || 'Registros históricos sem ciclo canônico') + '</option>');
+    return '<label><span>Ciclo institucional</span><select data-pwa-ignore-dirty data-admin-cycle-select name="cycleId">' + opts.join('') + '</select></label>';
+  }
+
+  function renderPageSizeSelector() {
+    var sizes = Array.isArray(state.catalog && state.catalog.allowedPageSizes) && state.catalog.allowedPageSizes.length ? state.catalog.allowedPageSizes : [10, 15, 20, 25, 30];
+    var current = Number(state.pageSize || 15);
+    return '<label><span>Itens por página</span><select data-pwa-ignore-dirty data-admin-page-size name="pageSize">' + sizes.map(function(n) {
+      return '<option value="' + n + '"' + (Number(n) === current ? ' selected' : '') + '>' + n + ' por página</option>';
+    }).join('') + '</select></label>';
+  }
+
+  function renderSortField(selectedOrder) {
+    var opts = [['canonical','Ordem canônica'],['date-desc','Mais recentes'],['date-asc','Mais antigas'],['title-asc','Título (A–Z)']];
+    return '<label><span>Ordenação</span><select data-pwa-ignore-dirty name="ordem">' + opts.map(function(o) {
+      return '<option value="' + o[0] + '"' + (o[0] === selectedOrder ? ' selected' : '') + '>' + o[1] + '</option>';
+    }).join('') + '</select></label>';
+  }
+
   function renderFilters() {
     var options=state.filterOptions||{},ds=global.PortalDesign;
-    var fields=[filterSelect('statusOperacional','Status operacional',options.statusOperacionais),filterSelect('statusPublicacao','Publicação',options.statusPublicacao),
-      filterSelect('visibilidade','Visibilidade',options.visibilidades),filterSelect('ciclo','Semestre letivo',options.ciclos),filterSelect('modelo','Modelo',options.modelos),
+    var catCycles=Array.isArray(state.catalog&&state.catalog.cycles)?state.catalog.cycles:[];
+    var activeCycle=!state.unclassified&&state.selectedCycleId?catCycles.find(function(c){return c.id===state.selectedCycleId;}):null;
+    var semValues=(Array.isArray(activeCycle&&activeCycle.semesters)&&activeCycle.semesters.length)?activeCycle.semesters.map(function(s){return {value:s.id,label:s.label||s.id};}):(Array.isArray(options.semestres)&&options.semestres.length?options.semestres.map(function(s){return {value:s.id,label:s.label||s.id};}):options.ciclos);
+    var fields=[filterSelect('semesterId','Semestre letivo',semValues),filterSelect('statusOperacional','Status operacional',options.statusOperacionais),filterSelect('statusPublicacao','Publicação',options.statusPublicacao),
+      filterSelect('visibilidade','Visibilidade',options.visibilidades),filterSelect('modelo','Modelo',options.modelos),
       filterSelect('tipo','Tipo',options.tipos),filterSelect('subtipo','Subtipo',options.subtipos),filterSelect('pendencia','Pendência',['TITULO_EIXO','MATERIAL','FOTO_REUNIAO'])].join('');
-    return '<form class="geapa-list-toolbar-box" data-admin-activity-filters>'+ds.filters(filterText('texto','Buscar atividades','Título, ID, modelo ou responsável'),ds.sortField(state.order),fields,ds.activeFilters(state.filters),state.filtersOpen,
+    var topControls='<div class="geapa-cycle-scope-bar">'+renderCycleSelector()+renderPageSizeSelector()+'</div>';
+    return '<form class="geapa-list-toolbar-box" data-admin-activity-filters>'+topControls+ds.filters(filterText('texto','Buscar no ciclo','Título, ID, modelo, local ou data'),renderSortField(state.order),fields,ds.activeFilters(state.filters),state.filtersOpen,
       '<button type="button" data-admin-clear-filters>Limpar filtros</button>')+'</form>';
   }
 
@@ -142,8 +314,10 @@
     return [
       '<label><span>' + escape(label) + '</span><select data-pwa-ignore-dirty name="' + name + '">',
       '<option value="">Todos</option>',
-      list.map(function option(value) {
-        return '<option value="' + escape(value) + '"' + (String(value) === selected ? ' selected' : '') + '>' + escape(formatLabel(value)) + '</option>';
+      list.map(function option(entry) {
+        var val = entry && typeof entry === 'object' ? String(entry.value ?? entry.id ?? '') : String(entry);
+        var lbl = entry && typeof entry === 'object' ? String(entry.label ?? val) : formatLabel(val);
+        return '<option value="' + escape(val) + '"' + (val === selected ? ' selected' : '') + '>' + escape(lbl) + '</option>';
       }).join(''),
       '</select></label>'
     ].join('');
@@ -280,6 +454,10 @@
       }
       return;
     }
+    var listRetryButton = event.target.closest('[data-admin-activities-retry]');
+    if (listRetryButton) { event.preventDefault(); loadActivities(false, { forceCatalog: !state.catalog }); return; }
+    var detailRetryButton = event.target.closest('[data-admin-detail-retry]');
+    if (detailRetryButton) { event.preventDefault(); openDetail(detailRetryButton.getAttribute('data-admin-detail-retry'), true); return; }
     var openButton = event.target.closest('[data-admin-open]');
     var actionButton = event.target.closest('[data-admin-state-action]');
     var clearButton = event.target.closest('[data-admin-clear-filters]');
@@ -287,8 +465,14 @@
     if (openButton) return openDetail(openButton.getAttribute('data-admin-open'));
     if (actionButton) return executeStateAction(actionButton.getAttribute('data-admin-state-action'), actionButton.getAttribute('data-id-atividade'), actionButton);
     var pageButton=event.target.closest('[data-admin-activities-page]');
-    if(pageButton&&!pageButton.disabled){state.page+=pageButton.dataset.adminActivitiesPage==='next'?1:-1;renderContent();getContainer().querySelector('.geapa-record-title')?.focus();return;}
-    if (clearButton) { state.filters = {}; state.page=1; renderContent(); return; }
+    if(pageButton&&!pageButton.disabled){
+      if(state.catalog&&state.catalog.legacyDirect){state.page+=pageButton.dataset.adminActivitiesPage==='next'?1:-1;renderContent();getContainer().querySelector('.geapa-record-title')?.focus();return;}
+      var dir=pageButton.dataset.adminActivitiesPage;
+      if(dir==='next'&&state.pagination?.nextCursor){state.cursorStack.push(state.cursor);state.cursor=state.pagination.nextCursor;state.page++;loadActivities(false);}
+      else if(dir==='prev'){state.cursor=state.cursorStack.length?state.cursorStack.pop():null;state.page=Math.max(1,state.page-1);loadActivities(false);}
+      return;
+    }
+    if (clearButton) { state.filters = {}; resetPaginationState(); if(state.catalog&&state.catalog.legacyDirect){renderContent();}else{loadActivities(false);} return; }
     if (closeButton) closeModal();
   }
 
@@ -319,22 +503,42 @@
   function handleFilterChange(event) {
     if (!state.active || !event.target.closest('[data-admin-activity-filters]')) return;
     state.filtersOpen=!!event.target.closest('form')?.querySelector('[data-geapa-filters]')?.open;
+    if (event.target.name === 'cycleId') {
+      var val = String(event.target.value || '');
+      state.unclassified = val === 'SEM_CICLO_RECONSTRUIDO';
+      state.selectedCycleId = state.unclassified ? null : (val || null);
+      delete state.filters.semesterId;
+      resetPaginationState();
+      loadActivities(false);
+      return;
+    }
+    if (event.target.name === 'pageSize') {
+      state.pageSize = Number(event.target.value || 15);
+      resetPaginationState();
+      loadActivities(false);
+      return;
+    }
     if(event.target.name==='ordem')state.order=event.target.value;else state.filters[event.target.name]=event.target.value;
-    state.page=1;renderContent();
-    getContainer().querySelector('[name="'+event.target.name+'"]')?.focus();
+    resetPaginationState();
+    if(state.catalog&&state.catalog.legacyDirect){renderContent();getContainer().querySelector('[name="'+event.target.name+'"]')?.focus();return;}
+    loadActivities(false);
   }
 
   function handleFilterInput(event) {
     if (!state.active || event.target.name !== 'texto' || !event.target.closest('[data-admin-activity-filters]')) return;
     state.filtersOpen=!!event.target.closest("form")?.querySelector("[data-geapa-filters]")?.open;
-    state.page=1;state.filters.texto = event.target.value;
-    renderContent();
-    var input = document.querySelector('[data-admin-activity-filters] [name="texto"]');
-    if (input) { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }
+    state.filters.texto = event.target.value;
+    resetPaginationState();
+    if(state.catalog&&state.catalog.legacyDirect){renderContent();var input=document.querySelector('[data-admin-activity-filters] [name="texto"]');if(input){input.focus();input.setSelectionRange(input.value.length,input.value.length);}return;}
+    if (state.searchTimer) global.clearTimeout(state.searchTimer);
+    state.searchTimer = global.setTimeout(function() {
+      state.searchTimer = null;
+      if (state.active) loadActivities(false);
+    }, 300);
   }
 
   function handleSubmit(event) {
-    if(event.target.matches('[data-admin-activity-filters]')){event.preventDefault();return;}
+    if(event.target.matches('[data-admin-activity-filters]')){event.preventDefault();if(state.searchTimer){global.clearTimeout(state.searchTimer);state.searchTimer=null;}resetPaginationState();loadActivities(false);return;}
     var rectifyPropose=event.target.closest('[data-admin-rectification-propose-form]');if(rectifyPropose){event.preventDefault();proposeRectification(rectifyPropose);return;}
     var rectifyDecide=event.target.closest('[data-admin-rectification-decide-form]');if(rectifyDecide){event.preventDefault();decideRectification(rectifyDecide,event.submitter&&event.submitter.value);return;}
     var rectifyRevoke=event.target.closest('[data-admin-rectification-revoke-form]');if(rectifyRevoke){event.preventDefault();revokeRectification(rectifyRevoke);return;}
@@ -349,6 +553,7 @@
 
   function openDetail(idAtividade, force,focusAction) {
     if (!idAtividade) return;
+    state.scrollY = Number(global.scrollY || 0);
     var generation = state.sessionGeneration, request = ++state.detailRequest;
     if (!force && state.details[idAtividade]) return renderDetail(state.details[idAtividade]);
     openModal('Gestao da atividade', '<p class="empty-state">Carregando detalhe administrativo...</p>');
@@ -360,7 +565,7 @@
         renderDetail(state.details[idAtividade]);
         var selector={edit:'[data-admin-activity-edit-form]',realize:'[data-admin-realization-form]',rectification:'[data-admin-rectification-section]',history:'.admin-detail-relations'}[focusAction];var focus=selector&&document.querySelector(selector);if(focus){focus.scrollIntoView?.({block:'start'});focus.querySelector('select,input,textarea,button')?.focus();}
       })
-      .catch(function(error){if(generation===state.sessionGeneration&&request===state.detailRequest)showModalError(error);});
+      .catch(function(error){if(generation===state.sessionGeneration&&request===state.detailRequest)showModalError(error, idAtividade);});
   }
 
   function buildEditPolicy(detail) {
@@ -1136,10 +1341,11 @@
     global.PortalDesign.closeDetailDialog(modal);
     if (modal) modal.hidden = true;
     document.body.classList.remove('modal-open');
+    if (state.scrollY > 0 && typeof global.scrollTo === 'function') global.scrollTo(0, state.scrollY);
   }
 
-  function showModalError(error) {
-    openModal('Gestao da atividade', '<p class="empty-state readonly-error">' + escape(adminErrorMessage(error, 'Erro ao carregar detalhe.')) + '</p><button class="secondary-button" type="button" data-admin-modal-close>Fechar</button>');
+  function showModalError(error, idAtividade) {
+    openModal('Gestao da atividade', '<p class="empty-state readonly-error">' + escape(adminErrorMessage(error, 'Erro ao carregar detalhe.')) + '</p>' + (idAtividade ? '<div class="geapa-actions-row"><button class="secondary-button" type="button" data-admin-detail-retry="' + escape(idAtividade) + '">Tentar novamente</button></div>' : ''));
   }
 
   function setFormBusy(form, busy) {

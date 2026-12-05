@@ -25,7 +25,13 @@ test('GEAPA empty, Portal catalog, keyboard, filters and original modal indices'
 });
 test('old Core records classify only known technical IDs; explicit GEAPA stays institutional',async()=>{
  const m=await import(pathToFileURL(resolve('dist/dev/assets/act-ui/institutional-parameters.mjs')));
- for(const id of ids)a.equal(m.parameterCategory({id}),'PORTAL');a.equal(m.parameterCategory({id:'UNKNOWN'}),null);a.equal(m.parameterCategory({id:ids[0],effect:'GEAPA'}),'GEAPA');
+ for(const id of ids)a.equal(m.parameterCategory({id}),'PORTAL');a.equal(m.parameterCategory({id:'ATIVIDADES_ITENS_POR_PAGINA'}),'PORTAL');a.equal(m.parameterCategory({id:'UNKNOWN'}),null);a.equal(m.parameterCategory({id:ids[0],effect:'GEAPA'}),'GEAPA');
  const p=items[0].parameter,html=m.parameterDetail({...p,proposals:[{id:'b'.repeat(32),revision:1,state:'PROPOSED',value:false,reason:'Registro anterior',proposerPersonId:'SYN',expiresAt:1,mode:'AWARENESS',compatibility:'STALE_BASE',actions:[]}]});
  a.match(html,/Ciência de outro responsável/);a.match(html,/Base superada/);a.doesNotMatch(html,/data-parameter-action="ACKNOWLEDGE"/);
+ const intParam={...p,id:'ATIVIDADES_ITENS_POR_PAGINA',title:'Itens por página',type:'INTEGER',value:15,allowedValues:[10,15,20,25,30]};
+ a.match(m.parameterDetail(intParam),/>15</);
+ a.match(m.parameterDetail(intParam),/Alterar quantidade/);
+ const formHtml=m.parameterForm(intParam,'PROPOSE');
+ for(const n of [10,15,20,25,30])a.match(formHtml,new RegExp(`value="${n}"`));
+ a.match(formHtml,/<option value="15" selected>/);
 });

@@ -43,6 +43,27 @@
   var detalhesRequisicoesEmVoo = {};
   var detalhesIntersectionObserver = null;
   var chamadaAtual = null;
+  var atividadesCicloEstado = {
+    activeScope: false,
+    catalog: null,
+    cycleId: null,
+    unclassified: false,
+    requiresCycleSelection: false,
+    semesterId: '',
+    search: '',
+    pageSize: 15,
+    cursor: null,
+    cursorStack: [],
+    pagination: null,
+    pageCache: {},
+    requestSeq: 0,
+    searchTimer: null
+  };
+  function resetPaginacaoCicloMembro_() {
+    atividadesCicloEstado.cursor = null;
+    atividadesCicloEstado.cursorStack = [];
+    atividadesCicloEstado.pagination = null;
+  }
   var isChamadaLoading = false;
   var isChamadaSaving = false;
   var isChamadaFinalizing = false;
@@ -87,7 +108,8 @@
 
   document.addEventListener('portal:atividade-configurada',function(){modelosCriacaoAtividadeCache=[];modelosCriacaoAtividadeExpiraEm=0;});
   document.addEventListener('portal:act-session-cleared', function() {
-    invalidarCacheAtividades(); modelosCriacaoAtividadeCache=[]; modelosCriacaoAtividadeExpiraEm=0; eixosCriacaoAtividadeCache=[]; eixosCriacaoAtividadeExpiraEm=0; membrosApresentadoresCache={}; justificativasConfig=null; justificativasConfigExpiraEm=0; chamadaAtual=null;
+    invalidarCacheAtividades(); atividadesCicloEstado.activeScope=false; atividadesCicloEstado.catalog=null; atividadesCicloEstado.cycleId=null; atividadesCicloEstado.unclassified=false; atividadesCicloEstado.requiresCycleSelection=false; atividadesCicloEstado.semesterId=''; atividadesCicloEstado.search=''; atividadesCicloEstado.pageSize=15; resetPaginacaoCicloMembro_(); atividadesCicloEstado.requestSeq++; if(atividadesCicloEstado.searchTimer){global.clearTimeout(atividadesCicloEstado.searchTimer);atividadesCicloEstado.searchTimer=null;}
+    modelosCriacaoAtividadeCache=[]; modelosCriacaoAtividadeExpiraEm=0; eixosCriacaoAtividadeCache=[]; eixosCriacaoAtividadeExpiraEm=0; membrosApresentadoresCache={}; justificativasConfig=null; justificativasConfigExpiraEm=0; chamadaAtual=null;
     if(detalhesPreloadTimer) global.clearTimeout(detalhesPreloadTimer); detalhesPreloadFila=[]; detalhesPreloadIds={};
     ['atividades-lista','atividade-modal-content'].forEach(function(id){var el=document.getElementById(id);if(el)el.textContent='';});
     var modal=document.getElementById('atividade-modal');if(modal)modal.hidden=true;document.body.classList.remove('modal-open');
@@ -322,7 +344,8 @@
 
   function carregarAtividadesComLista(lista, status, modo) {
     var inicio = obterTempoAtual();
-    var bundleCache = readerCanonicoNovoSelecionado_() ? null : lerBundleAtividadesCacheValido();
+    var usaCicloCanonico = !!(global.PortalDevContext && global.PortalDevContext.act && global.PortalDevContext.act.available);
+    var bundleCache = (readerCanonicoNovoSelecionado_() || usaCicloCanonico) ? null : lerBundleAtividadesCacheValido();
     var rotulos = obterRotulosAtividades(modo);
 
     if (bundleCache && bundleCache.calendarioCarregado) {
@@ -347,7 +370,7 @@
     status.textContent = rotulos.buscando;
     ui.mostrarLoading(rotulos.carregando);
 
-    return buscarAtividadesComFirestoreFallback_()
+    return buscarAtividadesComFirestoreFallback_(modo)
       .then(function tratarResposta(resposta) {
         if (!resposta.ok) {
           var falha = new Error(resposta.message || 'Não foi possível carregar atividades.');
@@ -399,11 +422,72 @@
       });
   }
 
-  function buscarAtividadesComFirestoreFallback_() {
+  function carregarAtividadesPorCicloCanonico_(modo) {
+    var reqSeq = ++atividadesCicloEstado.requestSeq;
+    atividadesCicloEstado.activeScope = true;
+    var catPromise = atividadesCicloEstado.catalog
+      ? Promise.resolve({ ok: true, data: atividadesCicloEstado.catalog })
+      : api.apiGet('/atividades/listar', { catalogOnly: true });
+    return catPromise.then(function afterCatalog(catResp) {
+      if (reqSeq !== atividadesCicloEstado.requestSeq) return { ok: true, data: [], meta: {} };
+      if (!catResp || !catResp.ok || !catResp.data) {
+        return { ok: false, errorCode: catResp && catResp.errorCode || 'READ_UNAVAILABLE', message: catResp && catResp.message || 'Nao foi possivel carregar o catalogo de ciclos.' };
+      }
+      if (Array.isArray(catResp.data)) {
+        atividadesCicloEstado.activeScope = false;
+        return catResp;
+      }
+      atividadesCicloEstado.catalog = catResp.data;
+      if (!atividadesCicloEstado.cursor && !atividadesCicloEstado.pagination) {
+        atividadesCicloEstado.pageSize = Number(atividadesCicloEstado.pageSize || catResp.data.defaultPageSize || 15);
+      }
+      if (!atividadesCicloEstado.unclassified && !atividadesCicloEstado.cycleId) {
+        if (catResp.data.currentCycleId) {
+          atividadesCicloEstado.cycleId = catResp.data.currentCycleId;
+          atividadesCicloEstado.requiresCycleSelection = false;
+        } else {
+          atividadesCicloEstado.requiresCycleSelection = true;
+          atividadesCicloEstado.pagination = null;
+          return { ok: true, data: [], meta: { desempenho: { origemDados: 'CYCLES_CATALOG_SELECTION_REQUIRED' } } };
+        }
+      }
+      var params = { scope: 'CYCLE' };
+      if (atividadesCicloEstado.unclassified) params.unclassified = true;
+      else if (atividadesCicloEstado.cycleId) params.cycleId = atividadesCicloEstado.cycleId;
+      if (modo) params.modo = modo;
+      if (atividadesCicloEstado.cursor) params.cursor = atividadesCicloEstado.cursor;
+      var defSize = Number(catResp.data.defaultPageSize || 15);
+      if (atividadesCicloEstado.pageSize && Number(atividadesCicloEstado.pageSize) !== defSize) params.pageSize = Number(atividadesCicloEstado.pageSize);
+      if (atividadesCicloEstado.semesterId) params.semesterId = atividadesCicloEstado.semesterId;
+      if (atividadesCicloEstado.search) params.search = String(atividadesCicloEstado.search).trim();
+      var cacheKey = JSON.stringify(params);
+      var cached = atividadesCicloEstado.pageCache[cacheKey];
+      if (cached && (Date.now() - cached.at) < 15000) {
+        atividadesCicloEstado.pagination = cached.pagination || null;
+        return cached.resposta;
+      }
+      return api.apiGet('/atividades/listar', params).then(function onListResp(resp) {
+        if (reqSeq !== atividadesCicloEstado.requestSeq) return resp;
+        if (resp && resp.ok) {
+          var pag = resp.pagination || (resp.data && !Array.isArray(resp.data) ? resp.data.pagination : null) || null;
+          var list = Array.isArray(resp.data) ? resp.data : (resp.data && Array.isArray(resp.data.calendario) ? resp.data.calendario : []);
+          var normalizedResp = Object.assign({}, resp, { data: list, pagination: pag });
+          atividadesCicloEstado.pagination = pag;
+          atividadesCicloEstado.pageCache[cacheKey] = { resposta: normalizedResp, pagination: pag, at: Date.now() };
+          return normalizedResp;
+        }
+        return resp;
+      });
+    });
+  }
+
+  function buscarAtividadesComFirestoreFallback_(modo) {
     // The installed canonical facade is the source for every institutional
     // profile. A legacy Firestore adapter must not choose another scope/cache.
     if (global.PortalDevContext && global.PortalDevContext.act && global.PortalDevContext.act.available) {
-      return api.apiGet('/atividades/listar', {});
+      return typeof carregarAtividadesPorCicloCanonico_ === 'function'
+        ? carregarAtividadesPorCicloCanonico_(modo)
+        : api.apiGet('/atividades/listar', {});
     }
     var client = global.PortalGeapaFirestoreActivities;
     if (!configEmModoMock() && readerCanonicoNovoSelecionado_()) {
@@ -1174,6 +1258,8 @@
     atividadesBundleCacheOrigem = '';
     detalhesCache = {};
     atividadesResumoCache = {};
+    atividadesCicloEstado.pageCache = {};
+    atividadesCicloEstado.catalog = null;
 
     try {
       var chave = obterChaveCacheAtividades();
@@ -1396,8 +1482,11 @@
     var proxima = historico || !destacar ? null : obterProximaAtividade(dados);
     var rotulos = obterRotulosAtividades(modo);
     var avisoHistorico = historico ? montarAvisoEscopoHistoricoAtividades() : '';
+    var barraCicloMembro = typeof montarBarraCicloMembro_ === 'function' ? montarBarraCicloMembro_(modo) : '';
     var filtrosHistorico = historico ? montarFiltrosHistoricoAtividades(base) : '';
     var filtrosProximas = historico ? '' : montarFiltrosProximasAtividades(base);
+    var paginacaoMembro = typeof montarPaginacaoCicloMembro_ === 'function' ? montarPaginacaoCicloMembro_() : '';
+    var cicloAtivoScoped = typeof atividadesCicloEstado !== 'undefined' && atividadesCicloEstado.activeScope;
 
     // Counts only: no IDs, names, tokens or private fields in diagnostics.
     container.dataset.readOutcome = !todas.length ? 'EMPTY_AUTHORIZED_SCOPE' : !base.length ? 'EMPTY_DATE_STATUS' : !dados.length ? 'EMPTY_USER_FILTERS' : 'OK';
@@ -1406,14 +1495,24 @@
     container.dataset.renderedCount = String(dados.length);
     delete container.dataset.readError;
 
+    if (cicloAtivoScoped && atividadesCicloEstado.requiresCycleSelection && !atividadesCicloEstado.cycleId && !atividadesCicloEstado.unclassified) {
+      var promptTexto = atividadesCicloEstado.catalog && atividadesCicloEstado.catalog.currentCycleResolution === 'MULTIPLE_OPEN_CYCLES'
+        ? 'Existem vários ciclos abertos neste ambiente. Selecione o ciclo institucional para consultar as atividades.'
+        : 'Selecione um ciclo institucional para consultar as atividades.';
+      container.innerHTML = barraCicloMembro + '<p class="empty-state" data-member-cycle-prompt>' + ui.escaparHtml(promptTexto) + '</p>';
+      if (typeof registrarEventosCicloMembro_ === 'function') registrarEventosCicloMembro_(container, modo);
+      return;
+    }
+
     if (!dados.length) {
-      container.innerHTML = avisoHistorico + filtrosHistorico + filtrosProximas + '<p class="empty-state">' +
+      container.innerHTML = barraCicloMembro + avisoHistorico + filtrosHistorico + filtrosProximas + '<p class="empty-state">' +
         ui.escaparHtml(todas.length
           ? (historico
             ? 'Nenhuma atividade realizada atende aos filtros selecionados.'
             : 'Nenhuma próxima atividade atende ao filtro selecionado.')
           : rotulos.vazio) +
-        '</p>';
+        '</p>' + paginacaoMembro;
+      if (typeof registrarEventosCicloMembro_ === 'function') registrarEventosCicloMembro_(container, modo);
       registrarEventosFiltrosHistorico(container, todas, modo);
       registrarEventosFiltrosProximas(container, todas, modo);
       return;
@@ -1426,6 +1525,7 @@
     });
 
     container.innerHTML = [
+      barraCicloMembro,
       avisoHistorico,
       filtrosHistorico,
       filtrosProximas,
@@ -1445,8 +1545,11 @@
       dados.map(function montarAtividade(atividade) {
         return montarCardAtividade(atividade, false, modo);
       }).join(''),
-      '</section>'
+      '</section>',
+      paginacaoMembro
     ].join('');
+
+    if (typeof registrarEventosCicloMembro_ === 'function') registrarEventosCicloMembro_(container, modo);
 
     Array.prototype.forEach.call(
       container.querySelectorAll('[data-activity-details]'),
@@ -1469,6 +1572,111 @@
     registrarEventosFiltrosHistorico(container, todas, modo);
     registrarEventosFiltrosProximas(container, todas, modo);
     observarPreloadDetalhes(container);
+  }
+
+  function montarBarraCicloMembro_(modo) {
+    var cat = atividadesCicloEstado.catalog;
+    if (!atividadesCicloEstado.activeScope || !cat) return '';
+    var cycles = Array.isArray(cat.cycles) ? cat.cycles : [];
+    var currentVal = atividadesCicloEstado.unclassified ? 'SEM_CICLO_RECONSTRUIDO' : String(atividadesCicloEstado.cycleId || '');
+    var activeCycle = !atividadesCicloEstado.unclassified && atividadesCicloEstado.cycleId
+      ? cycles.find(function(c) { return c.id === atividadesCicloEstado.cycleId; })
+      : null;
+    var sems = Array.isArray(activeCycle && activeCycle.semesters) ? activeCycle.semesters : [];
+    var sizes = Array.isArray(cat.allowedPageSizes) && cat.allowedPageSizes.length ? cat.allowedPageSizes : [10, 15, 20, 25, 30];
+    var cycleOpts = ['<option value="">Selecione um ciclo</option>'].concat(cycles.map(function(c) {
+      var suffix = c.isCurrent ? ' (Ciclo atual)' : c.status === 'CLOSED' ? ' (Encerrado)' : '';
+      return '<option value="' + ui.escaparHtml(c.id) + '"' + (c.id === currentVal ? ' selected' : '') + '>' + ui.escaparHtml((c.label || c.id) + suffix) + '</option>';
+    }));
+    if (modo === MODO_ATIVIDADES_HISTORICO) {
+      var uncat = cat.unclassifiedCategory || {};
+      cycleOpts.push('<option value="SEM_CICLO_RECONSTRUIDO"' + (currentVal === 'SEM_CICLO_RECONSTRUIDO' ? ' selected' : '') + '>' + ui.escaparHtml(uncat.label || 'Registros históricos sem ciclo canônico') + '</option>');
+    }
+    return [
+      '<div class="geapa-list-toolbar-box geapa-cycle-scope-bar" aria-label="Escopo e busca por ciclo">',
+      '<label><span>Ciclo institucional</span><select data-pwa-ignore-dirty data-member-cycle-select>' + cycleOpts.join('') + '</select></label>',
+      '<label><span>Semestre letivo</span><select data-pwa-ignore-dirty data-member-semester-select><option value="">Todos</option>' + sems.map(function(s) {
+        return '<option value="' + ui.escaparHtml(s.id) + '"' + (s.id === atividadesCicloEstado.semesterId ? ' selected' : '') + '>' + ui.escaparHtml(s.label || s.id) + '</option>';
+      }).join('') + '</select></label>',
+      '<label><span>Itens por página</span><select data-pwa-ignore-dirty data-member-page-size>' + sizes.map(function(n) {
+        return '<option value="' + n + '"' + (Number(n) === Number(atividadesCicloEstado.pageSize || 15) ? ' selected' : '') + '>' + n + '</option>';
+      }).join('') + '</select></label>',
+      '<label><span>Buscar no ciclo</span><input data-pwa-ignore-dirty type="search" data-member-cycle-search value="' + ui.escaparHtml(atividadesCicloEstado.search || '') + '" placeholder="Título, tipo ou local"></label>',
+      '</div>'
+    ].join('');
+  }
+
+  function montarPaginacaoCicloMembro_() {
+    var pag = atividadesCicloEstado.pagination;
+    if (!atividadesCicloEstado.activeScope || !pag) return '';
+    var pgNum = Number(pag.page) || 1;
+    var hasPrev = !!pag.hasPrev || atividadesCicloEstado.cursorStack.length > 0;
+    var hasMore = !!pag.hasMore;
+    return '<nav class="geapa-pagination" aria-label="Paginação de atividades">' +
+      '<button type="button" class="secondary-button" data-member-activities-page="prev"' + (!hasPrev ? ' disabled' : '') + '>Anterior</button>' +
+      '<span>Página ' + pgNum + (Number.isInteger(pag.totalPages) ? ' de ' + pag.totalPages : '') + '</span>' +
+      '<button type="button" class="secondary-button" data-member-activities-page="next"' + (!hasMore ? ' disabled' : '') + '>Próxima</button>' +
+      '</nav>';
+  }
+
+  function registrarEventosCicloMembro_(container, modo) {
+    var listaEl = document.getElementById('atividades-lista') || container;
+    var statusEl = document.getElementById('atividades-status');
+    var cycleSel = container.querySelector('[data-member-cycle-select]');
+    if (cycleSel) {
+      cycleSel.addEventListener('change', function() {
+        var val = String(cycleSel.value || '');
+        atividadesCicloEstado.unclassified = val === 'SEM_CICLO_RECONSTRUIDO';
+        atividadesCicloEstado.cycleId = atividadesCicloEstado.unclassified ? null : (val || null);
+        atividadesCicloEstado.requiresCycleSelection = !atividadesCicloEstado.cycleId && !atividadesCicloEstado.unclassified;
+        atividadesCicloEstado.semesterId = '';
+        resetPaginacaoCicloMembro_();
+        carregarAtividadesComLista(listaEl, statusEl, modo);
+      });
+    }
+    var semSel = container.querySelector('[data-member-semester-select]');
+    if (semSel) {
+      semSel.addEventListener('change', function() {
+        atividadesCicloEstado.semesterId = String(semSel.value || '');
+        resetPaginacaoCicloMembro_();
+        carregarAtividadesComLista(listaEl, statusEl, modo);
+      });
+    }
+    var sizeSel = container.querySelector('[data-member-page-size]');
+    if (sizeSel) {
+      sizeSel.addEventListener('change', function() {
+        atividadesCicloEstado.pageSize = Number(sizeSel.value || 15);
+        resetPaginacaoCicloMembro_();
+        carregarAtividadesComLista(listaEl, statusEl, modo);
+      });
+    }
+    var searchInput = container.querySelector('[data-member-cycle-search]');
+    if (searchInput) {
+      searchInput.addEventListener('input', function() {
+        atividadesCicloEstado.search = searchInput.value;
+        resetPaginacaoCicloMembro_();
+        if (atividadesCicloEstado.searchTimer) global.clearTimeout(atividadesCicloEstado.searchTimer);
+        atividadesCicloEstado.searchTimer = global.setTimeout(function() {
+          atividadesCicloEstado.searchTimer = null;
+          carregarAtividadesComLista(listaEl, statusEl, modo);
+        }, 300);
+      });
+    }
+    Array.prototype.forEach.call(container.querySelectorAll('[data-member-activities-page]'), function(btn) {
+      btn.addEventListener('click', function() {
+        if (btn.disabled) return;
+        var dir = btn.getAttribute('data-member-activities-page');
+        var pag = atividadesCicloEstado.pagination;
+        if (dir === 'next' && pag && pag.nextCursor) {
+          atividadesCicloEstado.cursorStack.push(atividadesCicloEstado.cursor);
+          atividadesCicloEstado.cursor = pag.nextCursor;
+          carregarAtividadesComLista(listaEl, statusEl, modo);
+        } else if (dir === 'prev') {
+          atividadesCicloEstado.cursor = atividadesCicloEstado.cursorStack.length ? atividadesCicloEstado.cursorStack.pop() : null;
+          carregarAtividadesComLista(listaEl, statusEl, modo);
+        }
+      });
+    });
   }
 
   function montarAvisoEscopoHistoricoAtividades() {

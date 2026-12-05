@@ -466,3 +466,208 @@ test('[DEV-FIX-UI] act-session differentiates read query errors (SCOPE_TOO_LARGE
 
   app.dispose();
 });
+
+test('[CYCLE-PAGINATION-UI] admin-atividades uses cycles_catalog, selector, pagination, preserves scroll/filters across detail modal, and showModalError has no duplicate close button + working retry', async () => {
+  const ds = await import(pathToFileURL(path.join(root, 'dist/prod/assets/act-ui/design-system.mjs')));
+  const src = fs.readFileSync(path.join(root, 'dist/prod/assets/act-ui/admin-atividades.js'), 'utf8');
+  const dom = new JSDOM('<!doctype html><html><body><div id="placeholder-content"></div><div id="atividade-modal" hidden><button type="button" data-admin-modal-close aria-label="Fechar">×</button><h2 id="atividade-modal-title"></h2><div id="atividade-modal-content"></div></div></body></html>');
+  const doc = dom.window.document;
+  const apiCalls = [];
+  let detailShouldFail = true;
+  const sampleRow = (id, title) => ({
+    idAtividade: id, tituloPublico: title, dataAtividade: '2026-12-10', horarioInicio: '18:30',
+    idConfigModelo: 'MOD1', nomeModeloPortal: 'Modelo', nomePessoaPrincipalPublico: 'Resp',
+    statusOperacional: 'PLANEJADA', estadoConferencia: 'NAO_CONFERIDA', statusPublicacaoPortal: 'PUBLICADA', visibilidadePortal: 'MEMBERS', pendencias: []
+  });
+  const catalogResp = {
+    schemaVersion: 'activities-cycle-catalog-v1', currentCycleId: 'CYC_CURRENT', currentCycleResolution: 'UNIQUE_OPEN_CYCLE',
+    requiresCycleSelection: false,
+    cycles: [
+      { id: 'CYC_CURRENT', label: 'Ciclo 2026', status: 'OPEN', isCurrent: true, semesters: [{ id: 'SEM_1', label: '2026/1' }] },
+      { id: 'CYC_OLD', label: 'Ciclo 2025', status: 'CLOSED', isCurrent: false, semesters: [] }
+    ],
+    unclassifiedCategory: { id: 'SEM_CICLO_RECONSTRUIDO', viewId: 'activities_unclassified', label: 'Registros históricos sem ciclo canônico' },
+    defaultPageSize: 15, allowedPageSizes: [10, 15, 20, 25, 30], filterOptions: { statusOperacionais: ['PLANEJADA'], statusPublicacao: ['PUBLICADA'], visibilidades: ['MEMBERS'], modelos: ['MOD1'], tipos: [], subtipos: [] }
+  };
+  const api = {
+    async apiGet(route, params) {
+      apiCalls.push([route, params]);
+      if (route === '/admin/atividades') {
+        if (params.catalogOnly) return { ok: true, data: catalogResp };
+        if (params.unclassified) {
+          return { ok: true, data: { atividades: [sampleRow('OLD_U1', 'Historico Sem Ciclo')], opcoesFiltros: catalogResp.filterOptions, pagination: { page: 1, pageSize: params.pageSize || 15, hasMore: false, hasPrev: false, nextCursor: null } } };
+        }
+        if (params.cursor) {
+          return { ok: true, data: { atividades: [sampleRow('CUR_P2', 'Item Pagina 2')], opcoesFiltros: catalogResp.filterOptions, pagination: { page: 2, pageSize: params.pageSize || 15, hasMore: false, hasPrev: true, nextCursor: null, totalPages: 2, totalItems: 16 } } };
+        }
+        return { ok: true, data: { atividades: [sampleRow('CUR_P1', 'Item Pagina 1')], opcoesFiltros: catalogResp.filterOptions, pagination: { page: 1, pageSize: params.pageSize || 15, hasMore: true, hasPrev: false, nextCursor: { offset: params.pageSize || 15, page: 2, pageSize: params.pageSize || 15 }, totalPages: 2, totalItems: 16 } } };
+      }
+      if (route === '/admin/atividades/detalhe') {
+        if (detailShouldFail) return { ok: false, message: 'Falha transitória sintética.' };
+        return { ok: true, data: { atividade: { ...sampleRow(params.idAtividade, 'Detalhe Carregado'), descricaoPublica: 'Detalhe Carregado', editableFields: [] }, politicaEdicao: { campos: {}, camposEditaveisLista: [] }, dimensoesOperacionais: {}, camposEditaveis: [] } };
+      }
+      return { ok: false };
+    },
+    async apiPost() { return { ok: true, data: {} }; }
+  };
+  let navCb = null;
+  let scrollRestored = null;
+  const win = {
+    PortalDesign: ds,
+    PortalGeapaUi: { escaparHtml: ds.esc, formatarData: v => String(v || ''), formatarRotulo: v => String(v || ''), mostrarLoading() {}, ocultarLoading() {}, mostrarToast() {}, aplicarErrosCampos() {} },
+    PortalGeapaNavigation: { getRotaAtual: () => 'admin-atividades', irPara() {} },
+    PortalGeapaAuth: { canCreateActivity: () => true, canConfigureActivity: () => false },
+    PortalGeapaApi: api,
+    scrollY: 240,
+    scrollTo(_x, y) { scrollRestored = y; },
+    setTimeout, clearTimeout, Date, Math, JSON, Object, Array, Promise, Map, Set, String, Number, Boolean, Error, CustomEvent: dom.window.CustomEvent
+  };
+  win.window = win;
+  const listeners = {};
+  const proxyDoc = {
+    readyState: 'complete',
+    body: doc.body,
+    getElementById: id => doc.getElementById(id),
+    querySelector: s => doc.querySelector(s),
+    querySelectorAll: s => doc.querySelectorAll(s),
+    addEventListener(n, fn) { (listeners[n] ??= []).push(fn); if (n === 'portal:navigationchange') navCb = fn; },
+    removeEventListener(n, fn) { listeners[n] = (listeners[n] || []).filter(x => x !== fn); },
+    dispatchEvent(e) { (listeners[e.type] || []).forEach(fn => fn(e)); return true; }
+  };
+  const prevDoc = global.document, prevHtmlEl = global.HTMLElement;
+  global.document = proxyDoc;
+  global.HTMLElement = dom.window.HTMLElement;
+  try {
+  vm.runInNewContext(src, { ...win, document: proxyDoc, console });
+  navCb({ detail: { rota: { id: 'admin-atividades' } } });
+  await new Promise(r => setTimeout(r, 30));
+
+  const html1 = doc.getElementById('placeholder-content').innerHTML;
+  a(html1.includes('CUR_P1'));
+  a(html1.includes('data-admin-cycle-select'));
+  a(html1.includes('SEM_CICLO_RECONSTRUIDO'));
+  a(html1.includes('data-admin-page-size'));
+
+  // 1. Open detail when backend returns error -> single close button in modal header ONLY + working retry
+  (listeners.click || []).forEach(fn => fn({ target: doc.querySelector('[data-admin-open="CUR_P1"]'), preventDefault() {} }));
+  await new Promise(r => setTimeout(r, 20));
+  a.equal(doc.querySelectorAll('#atividade-modal-content [data-admin-modal-close]').length, 0, 'Duplicate Fechar button must not exist in modal error body');
+  const retryBtn = doc.querySelector('[data-admin-detail-retry="CUR_P1"]');
+  a(retryBtn, 'Retry button missing in modal error');
+
+  detailShouldFail = false;
+  (listeners.click || []).forEach(fn => fn({ target: retryBtn, preventDefault() {} }));
+  await new Promise(r => setTimeout(r, 20));
+  a(doc.getElementById('atividade-modal-content').innerHTML.includes('Detalhe Carregado'));
+
+  // Close modal -> scroll position preserved
+  (listeners.click || []).forEach(fn => fn({ target: doc.querySelector('#atividade-modal [data-admin-modal-close]'), preventDefault() {} }));
+  a.equal(scrollRestored, 240);
+
+  // 2. Navigate to Page 2 with cursor
+  const nextBtn = doc.querySelector('[data-admin-activities-page="next"]');
+  a(nextBtn && !nextBtn.disabled);
+  (listeners.click || []).forEach(fn => fn({ target: nextBtn, preventDefault() {} }));
+  await new Promise(r => setTimeout(r, 20));
+  a(doc.getElementById('placeholder-content').innerHTML.includes('CUR_P2'));
+
+  // 3. Switch to SEM_CICLO_RECONSTRUIDO
+  const cycSel = doc.querySelector('[data-admin-cycle-select]');
+  cycSel.value = 'SEM_CICLO_RECONSTRUIDO';
+  (listeners.change || []).forEach(fn => fn({ target: cycSel }));
+  await new Promise(r => setTimeout(r, 20));
+  a(doc.getElementById('placeholder-content').innerHTML.includes('OLD_U1'));
+  } finally {
+    global.document = prevDoc;
+    global.HTMLElement = prevHtmlEl;
+    dom.window.close();
+  }
+});
+
+test('[CYCLE-PAGINATION-UI] DEV & PROD configs include /admin/atividades and cycle viewIds in projection-recovery without diverging', () => {
+  for (const rel of ['src/services/specialized-readers-config.mjs', 'config/variants/dev/src/services/specialized-readers-config.mjs']) {
+    const raw = fs.readFileSync(path.join(root, rel), 'utf8');
+    a(raw.includes('"/admin/atividades"'), rel + ' must include /admin/atividades');
+  }
+  for (const rel of ['src/services/projection-recovery.mjs', 'config/variants/dev/src/services/projection-recovery.mjs']) {
+    const raw = fs.readFileSync(path.join(root, rel), 'utf8');
+    a(raw.includes('cycles_catalog'), rel);
+    a(raw.includes('activities_unclassified'), rel);
+    a(raw.includes('activities_cycle_'), rel);
+  }
+});
+
+test('[CYCLE-PAGINATION-UI] portal-v2-readonly admin-apresentacoes sends scope:CYCLE without correlationId, renders cycle selector, outrosCiclosPendentes callout and cursor pagination', async () => {
+  const ds = await import(pathToFileURL(path.join(root, 'dist/dev/assets/act-ui/design-system.mjs')));
+  const src = fs.readFileSync(path.join(root, 'dist/dev/assets/act-ui/portal-v2-readonly.js'), 'utf8');
+  const dom = new JSDOM('<!doctype html><html><body><div id="placeholder-content"></div><div id="readonly-modal" hidden><div id="readonly-modal-content"></div></div></body></html>');
+  const doc = dom.window.document;
+  const calls = [];
+  const samplePend = id => ({ idApresentacao: id, idAtividade: 'ACT_1', tituloApresentacao: 'Tema ' + id, tituloAtividade: 'Atividade 1', nomeApresentador: 'Membro', dataAtividade: '2026-12-01', statusTituloEixo: 'ENVIADO', statusMaterial: 'PENDENTE', statusFotoReuniao: 'OPCIONAL', acoesGestao: {}, acoesMembro: {} });
+  const api = {
+    async apiGet(route, params) {
+      calls.push([route, params]);
+      if (route === '/v2/apresentacoes/pendencias') {
+        a.equal(Object.hasOwn(params, 'correlationId'), false, 'correlationId must never be sent to Core exact() endpoint');
+        a.equal(params.scope, 'CYCLE');
+        a.equal(params.pageSize, 15);
+        return {
+          ok: true,
+          data: {
+            pendencias: [samplePend(params.cursor ? 'APU_P2' : params.incluirOutrosCiclos ? 'APU_ALL' : 'APU_P1')],
+            cycleId: params.incluirOutrosCiclos ? null : (params.cycleId || 'CYC_2026'),
+            incluirOutrosCiclos: params.incluirOutrosCiclos === true,
+            cycles: [{ id: 'CYC_2026', label: 'Ciclo 2026', isCurrent: true, status: 'OPEN' }, { id: 'CYC_2025', label: 'Ciclo 2025', isCurrent: false, status: 'CLOSED' }],
+            outrosCiclosPendentes: params.incluirOutrosCiclos ? [] : [{ id: 'CYC_2025', label: 'Ciclo 2025' }],
+            pagination: { page: params.cursor ? 2 : 1, pageSize: 15, hasMore: !params.cursor, hasPrev: !!params.cursor, nextCursor: params.cursor ? null : { offset: 15, page: 2, pageSize: 15 } },
+            ultimaAtualizacao: '2026-12-04T20:00:00Z'
+          }
+        };
+      }
+      return { ok: true, data: {} };
+    },
+    async apiPost() { return { ok: true, data: {} }; }
+  };
+  const listeners = {};
+  let navCb = null;
+  const win = {
+    PortalDesign: ds,
+    PortalGeapaConfig: { ENVIRONMENT: 'DEV' },
+    PortalGeapaUi: { escaparHtml: ds.esc, formatarData: v => String(v || ''), formatarRotulo: v => String(v || ''), mostrarLoading() {}, ocultarLoading() {}, mostrarToast() {}, ocultarFeedbackPersistente() {}, mostrarMensagemPersistente() {}, montarLoadingLocal: m => m, hidratarLoadersLocais() {} },
+    PortalGeapaNavigation: { getRotaAtual: () => 'admin-apresentacoes', irPara() {} },
+    PortalGeapaApi: api,
+    setTimeout, clearTimeout, Date, Math, JSON, Object, Array, Promise, Map, Set, String, Number, Boolean, Error, CustomEvent: dom.window.CustomEvent
+  };
+  win.window = win;
+  const proxyDoc = {
+    readyState: 'complete',
+    body: doc.body,
+    getElementById: id => doc.getElementById(id),
+    querySelector: s => doc.querySelector(s),
+    querySelectorAll: s => doc.querySelectorAll(s),
+    addEventListener(n, fn) { (listeners[n] ??= []).push(fn); if (n === 'portal:navigationchange') navCb = fn; },
+    removeEventListener(n, fn) { listeners[n] = (listeners[n] || []).filter(x => x !== fn); },
+    dispatchEvent(e) { (listeners[e.type] || []).forEach(fn => fn(e)); return true; }
+  };
+  vm.runInNewContext(src, { ...win, document: proxyDoc, console });
+  await new Promise(r => setTimeout(r, 30));
+
+  const html = doc.getElementById('placeholder-content').innerHTML;
+  a(html.includes('data-apresentacoes-scope="cycleId"'));
+  a(html.includes('apresentacoes-outros-ciclos'));
+  a(html.includes('APU_P1'));
+
+  const nextBtn = doc.querySelector('[data-portal-v2-action="apresentacoes-admin-proxima"]');
+  a(nextBtn && !nextBtn.disabled);
+  (listeners.click || []).forEach(fn => fn({ target: nextBtn, preventDefault() {} }));
+  await new Promise(r => setTimeout(r, 20));
+  a(doc.getElementById('placeholder-content').innerHTML.includes('APU_P2'));
+
+  const allBtn = doc.querySelector('[data-portal-v2-action="apresentacoes-outros-ciclos"]');
+  a(allBtn);
+  (listeners.click || []).forEach(fn => fn({ target: allBtn, preventDefault() {} }));
+  await new Promise(r => setTimeout(r, 20));
+  a(doc.getElementById('placeholder-content').innerHTML.includes('APU_ALL'));
+
+  dom.window.close();
+});

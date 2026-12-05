@@ -9,7 +9,7 @@ export function createProjectionRecovery({auth,db,storage,config,fetchImpl=fetch
  const scope=route=>enabled&&(config.frequencyEnabled===true&&route==='/v2/minha-frequencia'||['/admin/atividades','/atividades/listar','/atividades/bundle','/atividades/detalhes-preload','/atividades/detalhe','/admin/atividades/detalhe'].includes(route));
  async function recover(viewId){
   if(!enabled||db.app.options.projectId!==PROJECT||config.projectId!==PROJECT||config.endpoint!==ENDPOINT||typeof config.siteKey!=='string'||!config.siteKey)fail('PROJECTION_UNAVAILABLE');
-  if(!(viewId==='frequency'&&config.frequencyEnabled===true)&&viewId!=='activities'&&!/^activity_[A-Za-z0-9_-]{1,128}$/.test(viewId))fail('PROJECTION_UNAVAILABLE');
+  if(!(viewId==='frequency'&&config.frequencyEnabled===true)&&viewId!=='activities'&&viewId!=='cycles_catalog'&&viewId!=='activities_unclassified'&&!/^activities_cycle_[A-Za-z0-9_-]{1,128}$/.test(viewId)&&!/^activity_[A-Za-z0-9_-]{1,128}$/.test(viewId))fail('PROJECTION_UNAVAILABLE');
   const t=auth.capture(),e=epoch,key=t.uid+'|'+viewId,deadline=Date.now()+120000;
   const assert=()=>{auth.assert(t);if(e!==epoch)fail('STALE_AUTHORIZATION');};
   if(pending.has(key))return pending.get(key);
@@ -23,7 +23,7 @@ export function createProjectionRecovery({auth,db,storage,config,fetchImpl=fetch
     const c=new AbortController(),timer=setTimeout(()=>c.abort(),Math.min(110000,remaining));controllers.add(c);auth.pending?.add(c);
     try{const r=await fetchImpl(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'X-Firebase-AppCheck':appToken},body:JSON.stringify({action,request:{viewId}}),credentials:'omit',redirect:'error',cache:'no-store',signal:c.signal});const v=await r.json();assert();
      if(!r.ok||v.error)fail(['AUTH_BINDING_INVALID','ACCESS_REVOKED','AUTHORIZATION_DENIED','APP_CHECK_REQUIRED','APP_CHECK_INVALID','PILOT_LIMIT_REACHED'].includes(v.error?.code)?v.error.code:'PROJECTION_UNAVAILABLE');
-     if(v.viewId!==viewId||!['CURRENT','MISSING','STALE','REBUILDING'].includes(v.state))fail('PROJECTION_UNAVAILABLE');record({view:viewId==='frequency'?'frequency':viewId==='activities'?'list':'detail',action,state:v.state,priorState:v.priorState||null,httpMs:Date.now()-callStarted,metrics:Object.fromEntries(Object.entries(v.metrics||{}).filter(([k,n])=>['reads','sdkCalls','writes','attempts','transactionMs','authCalls','authMs','appCheckMs','controlReads','controlSdkCalls','totalMs'].includes(k)&&Number.isFinite(n)))});return v;
+     if(v.viewId!==viewId||!['CURRENT','MISSING','STALE','REBUILDING'].includes(v.state))fail('PROJECTION_UNAVAILABLE');record({view:viewId==='frequency'?'frequency':viewId==='cycles_catalog'?'cycles_catalog':viewId==='activities_unclassified'?'activities_unclassified':viewId.startsWith('activities_cycle_')?'activities_cycle':viewId==='activities'?'list':'detail',action,state:v.state,priorState:v.priorState||null,httpMs:Date.now()-callStarted,metrics:Object.fromEntries(Object.entries(v.metrics||{}).filter(([k,n])=>['reads','sdkCalls','writes','attempts','transactionMs','authCalls','authMs','appCheckMs','controlReads','controlSdkCalls','totalMs'].includes(k)&&Number.isFinite(n)))});return v;
     }finally{clearTimeout(timer);controllers.delete(c);auth.pending?.delete(c);}
    }
    let v=await call(prior?'projectionStatus':'projectionRecover');

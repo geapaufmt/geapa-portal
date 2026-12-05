@@ -166,6 +166,7 @@
     document.addEventListener('click', tratarCliqueReadonly);
     document.addEventListener('submit', tratarSubmitReadonly);
     document.addEventListener('change', tratarChangeReadonly);
+    document.addEventListener('input', tratarInputReadonly);
     document.addEventListener('portal:justificativas-atualizadas', function atualizarJustificativas() {
       invalidarCacheJustificativas();
     });
@@ -201,6 +202,17 @@
     }
   }
 
+  var filtroApresentacoes = {cycleId:null,incluirOutrosCiclos:false,search:''};
+  var paginaApresentacoesAdmin = {cursor:null, anteriores:[], proxima:null};
+  var buscaApresentacoesAdminTimer = null;
+  function reiniciarPaginaApresentacoesAdmin(){paginaApresentacoesAdmin={cursor:null,anteriores:[],proxima:null};}
+  function clearApresentacoesAdminReadonly(){
+    filtroApresentacoes={cycleId:null,incluirOutrosCiclos:false,search:''};
+    reiniciarPaginaApresentacoesAdmin();
+    if(buscaApresentacoesAdminTimer){global.clearTimeout(buscaApresentacoesAdminTimer);buscaApresentacoesAdminTimer=null;}
+  }
+  document.addEventListener('portal:act-session-cleared',clearApresentacoesAdminReadonly);
+  document.addEventListener('portal:act-session-suspended',clearApresentacoesAdminReadonly);
   var filtroJustificativas = {cycleId:null,queue:"ALL"};
   var paginaJustificativas = {cursor:null, anteriores:[], proxima:null};
   var paginaApresentacoesSelf = {cursor:null, anteriores:[], proxima:null};
@@ -227,11 +239,13 @@
     estado.rotaAtual = idRota;
     definicao.idRota = idRota;
     definicao.leituraGeracao=++leituraTelaGeracao;
+    if(idRota==='admin-apresentacoes'){definicao.cursor=paginaApresentacoesAdmin.cursor;definicao.filtroApresentacoes=Object.assign({},filtroApresentacoes);}
     if(idRota==='admin-justificativas'){definicao.cursor=paginaJustificativas.cursor;definicao.filtroJustificativas=Object.assign({},filtroJustificativas);}
     if(idRota==='minhas-apresentacoes')definicao.cursor=paginaApresentacoesSelf.cursor;
     estado.itensPorId = {};
 
     var cacheKey = obterCacheKey(definicao.endpoint+(definicao.idRota==='admin-apresentacoes'&&estado.apresentacoesTodas?'?todas=1':''));
+    if(idRota==='admin-apresentacoes')cacheKey+=(cacheKey.includes('?')?'&':'?')+'scope='+JSON.stringify(definicao.filtroApresentacoes)+'&cursor='+JSON.stringify(definicao.cursor);
     if(idRota==='admin-justificativas')cacheKey+='?queue='+JSON.stringify(definicao.filtroJustificativas)+'&cursor='+JSON.stringify(definicao.cursor);
     if(idRota==='minhas-apresentacoes')cacheKey+='?cursor='+JSON.stringify(definicao.cursor);
     var cache = lerCachePortal(cacheKey);
@@ -248,7 +262,16 @@
 
   function buscarTela(definicao, container, cacheKey, emSegundoPlano, timingHooks, managementTiming) {
     var hooks = timingHooks || {};
-    var params = managementTiming ? { correlationId: managementTiming.correlationId } : {}; if(definicao.idRota==='admin-apresentacoes'&&estado.apresentacoesTodas)params.incluirSemPendencias=true;
+    var params = {};
+    if(definicao.idRota==='admin-apresentacoes'){
+      params.scope='CYCLE';
+      params.pageSize=15;
+      if(estado.apresentacoesTodas)params.incluirSemPendencias=true;
+      if(definicao.filtroApresentacoes?.incluirOutrosCiclos)params.incluirOutrosCiclos=true;
+      else if(definicao.filtroApresentacoes?.cycleId)params.cycleId=definicao.filtroApresentacoes.cycleId;
+      if(definicao.filtroApresentacoes?.search)params.search=definicao.filtroApresentacoes.search;
+      if(definicao.cursor)params.cursor=definicao.cursor;
+    }
     if(definicao.idRota==='admin-justificativas'){if(definicao.cursor)params.cursor=definicao.cursor;params.queue=definicao.filtroJustificativas.queue;if(definicao.filtroJustificativas.cycleId)params.cycleId=definicao.filtroJustificativas.cycleId;}
     if(definicao.idRota==='minhas-apresentacoes'&&definicao.cursor)params.cursor=definicao.cursor;
     return api.apiGet(definicao.endpoint, params)
@@ -445,6 +468,7 @@
     indexarItensPorId(itens);
 
     return [
+      definicao.tipo==='pendencias-apresentacoes'?montarEscopoApresentacoesAdmin(data):'',
       definicao.tipo==='pendencias-justificativas'?montarEscopoJustificativas(data):'',
       montarResumo(resumo, itens.length, ultimaAtualizacao,!!data.pagination),
       emCache ? '<p class="updated-at">Atualizando em segundo plano...</p>' : '',
@@ -452,11 +476,12 @@
         ? global.PortalDesign.collectionSearch('Buscar nesta página',montarMinhasApresentacoes(itens),'A busca considera somente esta página. Use a paginação para consultar os demais registros.')
         : '',
       itens.length && definicao.tipo === 'pendencias-apresentacoes'
-        ? global.PortalDesign.collectionSearch('Buscar apresentações exibidas',montarPendenciasApresentacoes(itens),'A busca filtra o conjunto autorizado exibido nesta consulta.')
+        ? global.PortalDesign.collectionSearch('Buscar apresentações exibidas',montarPendenciasApresentacoes(itens),'Busca nesta página e paginação no servidor.')
         : '',
       itens.length && definicao.tipo === 'pendencias-justificativas'
         ? global.PortalDesign.collectionSearch('Buscar justificativas nesta página',montarPendenciasJustificativas(itens),'Busca e filtros consideram apenas esta página da fila autorizada.',montarFiltrosJustificativas(itens))
         : '',
+      definicao.tipo==='pendencias-apresentacoes'?montarPaginacaoApresentacoesAdmin(data.pagination):'',
       definicao.tipo==='pendencias-justificativas'?montarPaginacaoJustificativas(data.pagination):'',
       definicao.tipo==='minhas-apresentacoes'?montarPaginacaoApresentacoesSelf(data.pagination):'',
       itens.length && !definicao.tipo
@@ -464,8 +489,27 @@
         : '',
       itens.length
         ? ''
-        : '<p class="empty-state readonly-empty">' + ui.escaparHtml(data.requiresCycleSelection?'Selecione o ciclo canônico para consultar as justificativas.':definicao.vazio) + '</p>'
+        : '<p class="empty-state readonly-empty">' + ui.escaparHtml(data.requiresCycleSelection?(definicao.tipo==='pendencias-apresentacoes'?'Selecione o ciclo institucional para consultar as pendências de apresentações.':'Selecione o ciclo canônico para consultar as justificativas.'):definicao.vazio) + '</p>'
     ].join('');
+  }
+
+  function montarEscopoApresentacoesAdmin(data){
+    if(!Array.isArray(data.cycles))return '';
+    var currentVal=data.incluirOutrosCiclos===true?'ALL':String(data.cycleId||filtroApresentacoes.cycleId||'');
+    if(data.cycleId&&!data.incluirOutrosCiclos&&!filtroApresentacoes.cycleId)filtroApresentacoes.cycleId=data.cycleId;
+    var otherList=Array.isArray(data.outrosCiclosPendentes)?data.outrosCiclosPendentes:[];
+    var callout=(!data.incluirOutrosCiclos&&otherList.length)?'<p class="geapa-board-notice" role="status">Há '+otherList.length+' outro(s) ciclo(s) institucional(is) disponível(is). <button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-outros-ciclos">Consultar todos os ciclos</button></p>':(data.incluirOutrosCiclos?'<p class="geapa-board-notice" role="status">Exibindo apresentações de todos os ciclos institucionais. <button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-ciclo-atual">Filtrar por ciclo específico</button></p>':'');
+    return '<div class="geapa-list-toolbar-box geapa-cycle-scope-bar"><label>Ciclo institucional<select data-pwa-ignore-dirty data-apresentacoes-scope="cycleId">'+(currentVal?'':'<option value="" selected disabled>Selecione o ciclo</option>')+data.cycles.map(function(c){var suf=c.isCurrent?' (Ciclo atual)':c.status==='CLOSED'?' (Encerrado)':'';return '<option value="'+ui.escaparHtml(c.id)+'"'+(c.id===currentVal?' selected':'')+'>'+ui.escaparHtml((c.label||c.id)+suf)+'</option>';}).join('')+'<option value="ALL"'+(currentVal==='ALL'?' selected':'')+'>Todos os ciclos</option></select></label><label>Buscar no servidor<input data-pwa-ignore-dirty type="search" data-apresentacoes-scope="search" value="'+ui.escaparHtml(filtroApresentacoes.search||'')+'" placeholder="Tema, atividade ou apresentador"></label></div>'+callout;
+  }
+
+  function montarPaginacaoApresentacoesAdmin(pagination){
+    if(!pagination)return '';
+    paginaApresentacoesAdmin.proxima=pagination.nextCursor||null;
+    return '<nav class="presentation-card-actions" aria-label="Páginas de apresentações">'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-anterior"'+(!paginaApresentacoesAdmin.anteriores.length?' disabled':'')+'>Anterior</button>'+
+      '<span>Página '+(paginaApresentacoesAdmin.anteriores.length+1)+'</span>'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-proxima"'+(!paginaApresentacoesAdmin.proxima?' disabled':'')+'>Próxima</button>'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-primeira">Atualizar lista</button></nav>';
   }
 
   function montarEscopoJustificativas(data){
@@ -1961,7 +2005,18 @@
       carregarTela('admin-justificativas');return;
     }
 
-    if (acao === 'alternar-todas-apresentacoes') {estado.apresentacoesTodas=!estado.apresentacoesTodas;carregarTela('admin-apresentacoes');return;}
+    if(/^apresentacoes-admin-(anterior|proxima|primeira)$/.test(acao)){
+      evento.preventDefault();
+      if(acao==='apresentacoes-admin-proxima'){if(!paginaApresentacoesAdmin.proxima)return;paginaApresentacoesAdmin.anteriores.push(paginaApresentacoesAdmin.cursor);paginaApresentacoesAdmin.cursor=paginaApresentacoesAdmin.proxima;}
+      else if(acao==='apresentacoes-admin-anterior'){if(!paginaApresentacoesAdmin.anteriores.length)return;paginaApresentacoesAdmin.cursor=paginaApresentacoesAdmin.anteriores.pop();}
+      else invalidarCacheApresentacoes();
+      paginaApresentacoesAdmin.proxima=null;carregarTela('admin-apresentacoes');return;
+    }
+
+    if(acao==='apresentacoes-outros-ciclos'){evento.preventDefault();filtroApresentacoes.incluirOutrosCiclos=true;filtroApresentacoes.cycleId=null;reiniciarPaginaApresentacoesAdmin();carregarTela('admin-apresentacoes');return;}
+    if(acao==='apresentacoes-ciclo-atual'){evento.preventDefault();filtroApresentacoes.incluirOutrosCiclos=false;reiniciarPaginaApresentacoesAdmin();carregarTela('admin-apresentacoes');return;}
+
+    if (acao === 'alternar-todas-apresentacoes') {estado.apresentacoesTodas=!estado.apresentacoesTodas;reiniciarPaginaApresentacoesAdmin();carregarTela('admin-apresentacoes');return;}
     if (acao === 'ir-realizacao-atividade') {
       var idAtiv = alvo.getAttribute('data-id-atividade') || '';
       if (idAtiv) {
@@ -2153,7 +2208,25 @@
     }
   }
 
+  function tratarInputReadonly(evento) {
+    var scope=evento.target?.getAttribute?.('data-apresentacoes-scope');
+    if(scope==='search'){
+      filtroApresentacoes.search=evento.target.value||'';
+      reiniciarPaginaApresentacoesAdmin();
+      if(buscaApresentacoesAdminTimer)global.clearTimeout(buscaApresentacoesAdminTimer);
+      buscaApresentacoesAdminTimer=global.setTimeout(function(){buscaApresentacoesAdminTimer=null;if(estado.rotaAtual==='admin-apresentacoes')carregarTela('admin-apresentacoes');},300);
+    }
+  }
+
   function tratarChangeReadonly(evento) {
+    var presScope=evento.target?.getAttribute?.('data-apresentacoes-scope');
+    if(presScope==='cycleId'){
+      var val=String(evento.target.value||'');
+      if(val==='ALL'){filtroApresentacoes.incluirOutrosCiclos=true;filtroApresentacoes.cycleId=null;}
+      else{filtroApresentacoes.incluirOutrosCiclos=false;filtroApresentacoes.cycleId=val||null;}
+      reiniciarPaginaApresentacoesAdmin();
+      carregarTela('admin-apresentacoes');return;
+    }
     var scope=evento.target?.getAttribute?.('data-justification-scope');if(scope==='cycleId'||scope==='queue'){filtroJustificativas[scope]=evento.target.value;reiniciarPaginaJustificativas();carregarTela('admin-justificativas');return;}
     var alvo = evento.target;
 

@@ -2510,6 +2510,27 @@ body:has([data-axis-public]) #session-retry { display: none; }
   margin-top: 12px;
 }
 
+.geapa-cycle-scope-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 12px;
+  align-items: end;
+  margin-bottom: 12px;
+}
+
+.geapa-cycle-scope-bar label {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--geapa-text-secondary);
+}
+
+.geapa-cycle-scope-bar select,
+.geapa-cycle-scope-bar input[type="search"] {
+  min-height: 44px;
+}
+
 .geapa-kpi-strip {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
