@@ -11,6 +11,10 @@ type DialogState = {
   baseline: string;
 };
 
+const DIALOG_CLOSE_SELECTOR =
+  '[data-vinculo-close],[data-profile-correction-close],[data-admin-modal-close],[data-admin-vinculo-close],[data-member-registration-close],[data-admin-correction-close],[data-admin-member-close],#fechar-atividade-modal,[data-portal-v2-action="fechar-modal"]';
+const DIALOG_SAFE_BUTTON_SELECTOR = `${DIALOG_CLOSE_SELECTOR},[data-keep-draft],[data-discard-draft]`;
+
 const dialogs = new Map<HTMLElement, DialogState>();
 const discardPrompts = new Map<HTMLElement, HTMLElement>();
 
@@ -165,9 +169,7 @@ export function openDetailDialog(modal: HTMLElement, onClose: () => void = () =>
     const target = e.target instanceof Element ? e.target : null;
     if (
       e.target === modal ||
-      target?.closest(
-        '[data-vinculo-close],[data-profile-correction-close],[data-admin-modal-close],[data-admin-vinculo-close],[data-member-registration-close],[data-admin-correction-close],[data-admin-member-close],#fechar-atividade-modal,[data-portal-v2-action="fechar-modal"]'
-      )
+      target?.closest(DIALOG_CLOSE_SELECTOR)
     ) {
       e.preventDefault();
       e.stopImmediatePropagation();
@@ -202,7 +204,7 @@ function syncSuspendedButtonMutations(modal: HTMLElement, records: MutationRecor
   for (const record of records) {
     if (record.type !== 'attributes' || record.attributeName !== 'disabled' || !(record.target instanceof HTMLButtonElement)) continue;
     const b = record.target;
-    if (b.matches('[data-admin-modal-close],[data-keep-draft],[data-discard-draft]') || !b.hasAttribute('data-session-disabled')) continue;
+    if (b.matches(DIALOG_SAFE_BUTTON_SELECTOR) || !b.hasAttribute('data-session-disabled')) continue;
     b.dataset.sessionDisabled = String(b.disabled);
     if (!b.disabled) {
       syncingSessionControls = true;
@@ -247,7 +249,7 @@ export function suspendProtectedDialogs(
     syncingSessionControls = true;
     try {
       modal.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
-        if (b.matches('[data-admin-modal-close],[data-keep-draft],[data-discard-draft]')) return;
+        if (b.matches(DIALOG_SAFE_BUTTON_SELECTOR)) return;
         if (suspended) {
           if (!b.hasAttribute('data-session-disabled')) b.dataset.sessionDisabled = String(b.disabled);
           b.disabled = true;
@@ -269,7 +271,7 @@ export function installDialogRuntime(): void {
     if (
       e.target instanceof Element &&
       e.target.closest('[data-geapa-suspended]') &&
-      (e.type === 'submit' || e.target.closest('button:not([data-admin-modal-close]):not([data-keep-draft]):not([data-discard-draft]),a'))
+      (e.type === 'submit' || e.target.closest(`button:not(${DIALOG_CLOSE_SELECTOR.split(',').join('):not(')}):not([data-keep-draft]):not([data-discard-draft]),a`))
     ) {
       e.preventDefault();
       e.stopImmediatePropagation();

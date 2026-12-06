@@ -1,7 +1,37 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.02.1",
+  "currentEditorialId": "2026.12.05.1",
   "updates": [
+    {
+      "id": "2026.12.05.1",
+      "releaseRef": "2026.12.05.1",
+      "publishedDate": "2026-12-05",
+      "title": "Correção da confirmação de admissão pelo RH e melhorias no diálogo de convites",
+      "summary": "Restabelecimento do registro da confirmação de admissão pelo RH, inclusive com data de decisão anterior ao pré-cadastro, e adequação da janela de convites de ingresso para exibição integral dos botões, mensagens claras e rolagem interna.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Reorganização do diálogo de convites de ingresso com cabeçalho fixo, área interna rolável e rodapé de ações sempre acessível.",
+            "Exibição integral do botão de confirmação de admissão em telas de computador, tablet e celular, com aproveitamento completo da largura útil.",
+            "Mensagens específicas de validação, progresso durante o processamento, retorno claro de resultado e preservação dos dados em falhas temporárias."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Aceitação de data legítima da decisão de admissão anterior à data do pré-cadastro, preservando a ativação do vínculo somente após aceite e conclusão cadastral.",
+            "Recuperação segura da mesma tentativa de confirmação em caso de oscilação de conexão ou renovação de sessão, sem duplicar registros."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Centralização do comportamento estrutural de diálogos no Design System e alinhamento dos contratos e mensagens de retorno entre o Portal e o núcleo institucional."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.02.1",
       "releaseRef": "2026.12.02.1",
