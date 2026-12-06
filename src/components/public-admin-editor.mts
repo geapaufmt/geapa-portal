@@ -1147,7 +1147,7 @@ async function loadMediaLibraryPage(page = 1): Promise<void> {
   const epoch = state.generation;
   state.library.loading = true;
   state.library.error = '';
-  render();
+  syncLibraryModal();
   try {
     const r = await (window as Host).PortalGeapaApi?.apiGet('/admin/conteudo-publico', {
       view: 'mediaLibrary',
@@ -1171,7 +1171,8 @@ async function loadMediaLibraryPage(page = 1): Promise<void> {
   } finally {
     if (epoch === state.generation) {
       state.library.loading = false;
-      render();
+      syncLibraryModal();
+      void scheduleMissingThumbs();
     }
   }
 }
@@ -1350,7 +1351,6 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
   }
   if (action === 'media-library-close') {
     closeLibraryDialog();
-    render();
     return;
   }
   if (action === 'media-library-search') {
@@ -1386,7 +1386,7 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
     const expectedRevision = Number(el.dataset.mediaRevision || 0);
     if (!mediaId || expectedRevision < 1) return;
     state.library.busyMediaId = mediaId;
-    render();
+    syncLibraryModal();
     try {
       const prep = await callEditorApi('preview', { action: 'MEDIA_ARCHIVE', mediaId, expectedRevision });
       await callEditorApi('execute', prep.request);
@@ -1399,7 +1399,8 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
       state.library.error = e instanceof Error ? e.message : 'Não foi possível arquivar esta imagem.';
     } finally {
       state.library.busyMediaId = '';
-      render();
+      syncLibraryModal();
+      void scheduleMissingThumbs();
     }
     return;
   }
