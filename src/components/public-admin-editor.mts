@@ -8,6 +8,17 @@ import {
   renderTimelineHtml,
   type EditorialSection
 } from './public-pages.mjs';
+import {
+  renderEditorialMediaField,
+  renderEditorialMediaLibrary,
+  formatMediaSize,
+  toDataImageUrl,
+  type EditorialMediaSummary,
+  type EditorialMediaConfig,
+  type EditorialUploadProgress,
+  type PendingMediaSession,
+  type EditorialMediaLibraryState
+} from './editorial-media-field.mjs';
 
 export type PageId = 'home' | 'about';
 export type EditorTab = 'home' | 'about' | 'timeline' | 'history';
@@ -34,8 +45,8 @@ export interface CanonicalTimelineRecord {
   publishedRevision: number;
   hasDraft: boolean;
   published: boolean;
-  draft: { year: number; date: string; title: string; description: string; imageUrl: string; order: number } | null;
-  publishedSnapshot: { year: number; date: string; title: string; description: string; imageUrl: string; order: number } | null;
+  draft: { year: number; date: string; title: string; description: string; imageUrl: string; imageMediaId?: string; imageAlt?: string; order: number } | null;
+  publishedSnapshot: { year: number; date: string; title: string; description: string; imageUrl: string; imageMediaId?: string; imageAlt?: string; order: number } | null;
   updatedAt: number | null;
   updatedByPersonId: string | null;
 }
@@ -67,6 +78,8 @@ export interface EditorialAdminView {
     about: EditorialHistoryEvent[];
     timeline: EditorialHistoryEvent[];
   };
+  mediaConfig?: EditorialMediaConfig;
+  mediaRefs?: Record<string, EditorialMediaSummary>;
   validUntil: number;
 }
 
@@ -83,6 +96,8 @@ type EditableTimelineDraft = {
   title: string;
   description: string;
   imageUrl: string;
+  imageMediaId: string;
+  imageAlt: string;
   order: number;
 };
 
@@ -93,8 +108,8 @@ type Host = Window & {
   };
   PortalGeapaApi?: {
     apiGet(route: string, params: {historyTarget: string; operationId: string}): Promise<{ok: boolean; data?: {snapshot: unknown}; message?: string}>;
-    apiGet(route: string, params: Record<string, unknown>): Promise<{ ok: boolean; data?: EditorialAdminView; code?: string; errorCode?: string; message?: string }>;
-    apiPost: (route: string, params: { payload: string }) => Promise<{ ok: boolean; data?: any; code?: string; errorCode?: string; message?: string }>;
+    apiGet(route: string, params: Record<string, unknown>): Promise<{ ok: boolean; data?: any; code?: string; errorCode?: string; message?: string }>;
+    apiPost: (route: string, params: Record<string, unknown>) => Promise<{ ok: boolean; data?: any; code?: string; errorCode?: string; message?: string }>;
   };
   PortalDevContext?: {
     identityScope?: string;
@@ -132,7 +147,10 @@ const ACTION_LABELS: Record<string, string> = {
   TIMELINE_SAVE_DRAFT: 'Marco salvo em rascunho',
   TIMELINE_PUBLISH: 'Marco publicado',
   TIMELINE_UNPUBLISH: 'Marco despublicado',
-  TIMELINE_REORDER: 'Linha do tempo reordenada'
+  TIMELINE_REORDER: 'Linha do tempo reordenada',
+  MEDIA_UPLOAD_PREPARE: 'Preparação de mídia',
+  MEDIA_UPLOAD_COMPLETE: 'Imagem verificada e catalogada',
+  MEDIA_ARCHIVE: 'Imagem arquivada'
 };
 
 interface EditorState {
@@ -152,6 +170,30 @@ interface EditorState {
   previewHtml: string;
   previewTitle: string;
   generation: number;
+  cropModes: Record<string, string>;
+  mediaRefs: Record<string, EditorialMediaSummary>;
+  mediaThumbs: Map<string, string>;
+  mediaMasters: Map<string, string>;
+  uploadProgress: EditorialUploadProgress | null;
+  pendingRecovery: PendingMediaSession | null;
+  library: EditorialMediaLibraryState;
+}
+
+function emptyLibraryState(): EditorialMediaLibraryState {
+  return {
+    open: false,
+    targetSlot: '',
+    loading: false,
+    busyMediaId: '',
+    query: '',
+    statusFilter: 'ALL',
+    page: 1,
+    pages: 1,
+    total: 0,
+    pageSize: 8,
+    items: [],
+    error: ''
+  };
 }
 
 const state: EditorState = {
@@ -170,8 +212,39 @@ const state: EditorState = {
   messageKind: 'status',
   previewHtml: '',
   previewTitle: '',
-  generation: 0
+  generation: 0,
+  cropModes: {},
+  mediaRefs: {},
+  mediaThumbs: new Map<string, string>(),
+  mediaMasters: new Map<string, string>(),
+  uploadProgress: null,
+  pendingRecovery: null,
+  library: emptyLibraryState()
 };
+
+let activeUploadController: AbortController | null = null;
+let pendingMasterBytes: { outboxId: string; bytes: Uint8Array; thumbBase64: string } | null = null;
+const pendingThumbLoads = new Set<string>();
+const pendingMasterLoads = new Set<string>();
+type ImageProcessorModule = {
+  processEditorialImage: (file: File, options?: Record<string, unknown>) => Promise<{
+    name: string;
+    mime: string;
+    thumbMime: string;
+    originalBytes: number;
+    compressedBytes: number;
+    thumbSize: number;
+    width: number;
+    height: number;
+    sha256: string;
+    thumbSha256: string;
+    masterBytes: Uint8Array;
+    thumbBase64: string;
+    savingsPercent: number;
+    processingMs: number;
+  }>;
+};
+let processorLoader: (() => Promise<ImageProcessorModule>) | null = null;
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const active = (): boolean => typeof window !== 'undefined' && (window as Host).PortalGeapaNavigation?.getRotaAtual() === ROUTE_ID;
@@ -217,6 +290,8 @@ export function defaultPageDraft(pageId: PageId): EditablePageDraft {
         subtitle: '',
         text: 'Conteúdo editorial em preparação.',
         imageUrl: '',
+        imageMediaId: '',
+        imageAlt: '',
         buttonText: 'Conheça os eixos temáticos',
         buttonUrl: '#/eixos-tematicos',
         order: 1,
@@ -237,6 +312,7 @@ function syncDraftFromView(tab: EditorTab): void {
     state.timelineDraft = null;
     return;
   }
+  state.mediaRefs = { ...(state.view.mediaRefs || {}), ...state.mediaRefs };
   if (tab === 'home' || tab === 'about') {
     const rec = state.view.pages[tab];
     const source = rec?.draft || rec?.publishedSnapshot;
@@ -272,9 +348,11 @@ function selectTimelineRecord(rec: CanonicalTimelineRecord): void {
         title: src.title,
         description: src.description,
         imageUrl: src.imageUrl || '',
+        imageMediaId: src.imageMediaId || '',
+        imageAlt: src.imageAlt || '',
         order: src.order
       }
-    : { id: rec.id, year: new Date().getFullYear(), date: '', title: '', description: '', imageUrl: '', order: 1 };
+    : { id: rec.id, year: new Date().getFullYear(), date: '', title: '', description: '', imageUrl: '', imageMediaId: '', imageAlt: '', order: 1 };
   state.dirty = false;
   state.previewHtml = '';
   state.previewTitle = '';
@@ -283,12 +361,15 @@ function selectTimelineRecord(rec: CanonicalTimelineRecord): void {
 function renderSectionEditor(s: EditorialSection, index: number, total: number, pageId: PageId): string {
   const prefix = `sections.${index}.`;
   const types = PAGE_TYPES[pageId];
+  const slotKey = `section:${index}`;
+  const isLocked = state.busy || !!state.uploadProgress;
+  const mediaId = s.imageMediaId || '';
   return (
     `<article class="editor-section" data-section-index="${index}">` +
     `<header><h3>Bloco ${index + 1}</h3><div class="editor-actions">` +
-    `<button type="button" data-editor-action="section-up" data-index="${index}" ${index === 0 || state.busy ? 'disabled' : ''}>Subir</button>` +
-    `<button type="button" data-editor-action="section-down" data-index="${index}" ${index >= total - 1 || state.busy ? 'disabled' : ''}>Descer</button>` +
-    `<button type="button" data-editor-action="section-remove" data-index="${index}" ${total <= 1 || state.busy ? 'disabled' : ''}>Remover</button>` +
+    `<button type="button" data-editor-action="section-up" data-index="${index}" ${index === 0 || isLocked ? 'disabled' : ''}>Subir</button>` +
+    `<button type="button" data-editor-action="section-down" data-index="${index}" ${index >= total - 1 || isLocked ? 'disabled' : ''}>Descer</button>` +
+    `<button type="button" data-editor-action="section-remove" data-index="${index}" ${total <= 1 || isLocked ? 'disabled' : ''}>Remover</button>` +
     `</div></header>` +
     `<div class="editor-grid">` +
     `<label>Formato<select data-field="${prefix}type">${types.map(t => `<option value="${esc(t)}"${s.type === t ? ' selected' : ''}>${esc(SECTION_LABELS[t] || t)}</option>`).join('')}</select></label>` +
@@ -297,7 +378,21 @@ function renderSectionEditor(s: EditorialSection, index: number, total: number, 
     `<label>Subtítulo<input type="text" maxlength="600" data-field="${prefix}subtitle" value="${esc(s.subtitle || '')}"></label>` +
     `</div>` +
     `<label>Texto<textarea rows="4" maxlength="8000" data-field="${prefix}text">${esc(s.text || '')}</textarea></label>` +
-    `<label>Link HTTPS da imagem<input type="url" maxlength="2000" placeholder="https://firebasestorage.googleapis.com/..." data-field="${prefix}imageUrl" value="${esc(s.imageUrl || '')}"></label>` +
+    renderEditorialMediaField({
+      slotKey,
+      fieldPrefix: prefix,
+      urlAttr: 'data-field',
+      imageMediaId: mediaId,
+      imageUrl: s.imageUrl || '',
+      imageAlt: s.imageAlt || '',
+      cropMode: state.cropModes[slotKey] || 'original',
+      mediaInfo: mediaId ? state.mediaRefs[mediaId] : undefined,
+      previewSrc: mediaId ? state.mediaThumbs.get(mediaId) : undefined,
+      mediaConfig: state.view?.mediaConfig,
+      uploadProgress: state.uploadProgress,
+      pendingRecovery: state.pendingRecovery,
+      busy: isLocked
+    }) +
     `<div class="editor-grid">` +
     `<label>Texto do botão<input type="text" maxlength="100" data-field="${prefix}buttonText" value="${esc(s.buttonText || '')}"></label>` +
     `<label>Destino do botão (HTTPS ou #/rota)<input type="text" maxlength="2000" placeholder="#/eixos-tematicos ou https://..." data-field="${prefix}buttonUrl" value="${esc(s.buttonUrl || '')}"></label>` +
@@ -317,6 +412,8 @@ function renderPageEditor(pageId: PageId): string {
     ? 'A identidade visual fixa do Portal (título principal, botões de entrada/ingresso e cartões de acesso rápido) permanece preservada. Os blocos editados abaixo são exibidos como destaques editoriais públicos quando publicados.'
     : 'Edite os blocos institucionais de apresentação do GEAPA. Equipe, Eixos Temáticos e Documentos/Normas mantêm fontes oficiais próprias e não são duplicados aqui.';
 
+  const isLocked = state.busy || !!state.uploadProgress;
+
   return (
     `<div class="editor-status" role="status">${esc(statusSummary)}</div>` +
     `<p class="geapa-board-notice">${esc(layoutNotice)}</p>` +
@@ -325,15 +422,15 @@ function renderPageEditor(pageId: PageId): string {
     `<label>Título editorial<input type="text" maxlength="240" required data-field="title" value="${esc(draft.title)}"></label>` +
     `<label>Subtítulo editorial<textarea rows="2" maxlength="600" data-field="subtitle">${esc(draft.subtitle)}</textarea></label>` +
     draft.sections.map((s, i) => renderSectionEditor(s, i, draft.sections.length, pageId)).join('') +
-    `<div class="editor-actions"><button type="button" data-editor-action="section-add" ${draft.sections.length >= 30 || state.busy ? 'disabled' : ''}>Adicionar bloco</button></div>` +
+    `<div class="editor-actions"><button type="button" data-editor-action="section-add" ${draft.sections.length >= 30 || isLocked ? 'disabled' : ''}>Adicionar bloco</button></div>` +
     `</fieldset>` +
     `<div class="editor-actions editor-toolbar">` +
-    `<button type="submit" data-editor-action="save" ${state.busy ? 'disabled' : ''}>Salvar rascunho</button>` +
-    `<button type="button" data-editor-action="preview" ${state.dirty || !hasSavedSource || state.busy ? 'disabled' : ''}>Pré-visualizar rascunho</button>` +
-    `<button type="button" data-editor-action="publish" ${state.dirty || !hasSavedSource || state.busy ? 'disabled' : ''}>Publicar</button>` +
-    `<button type="button" data-editor-action="unpublish" ${state.dirty || !isPublished || state.busy ? 'disabled' : ''}>Despublicar</button>` +
-    `<button type="button" data-editor-action="verify" ${state.busy ? 'disabled' : ''}>Conferir página pública</button>` +
-    `<button type="button" data-editor-action="reload" ${state.busy ? 'disabled' : ''}>Recarregar</button>` +
+    `<button type="submit" data-editor-action="save" ${isLocked ? 'disabled' : ''}>Salvar rascunho</button>` +
+    `<button type="button" data-editor-action="preview" ${state.dirty || !hasSavedSource || isLocked ? 'disabled' : ''}>Pré-visualizar rascunho</button>` +
+    `<button type="button" data-editor-action="publish" ${state.dirty || !hasSavedSource || isLocked ? 'disabled' : ''}>Publicar</button>` +
+    `<button type="button" data-editor-action="unpublish" ${state.dirty || !isPublished || isLocked ? 'disabled' : ''}>Despublicar</button>` +
+    `<button type="button" data-editor-action="verify" ${isLocked ? 'disabled' : ''}>Conferir página pública</button>` +
+    `<button type="button" data-editor-action="reload" ${isLocked ? 'disabled' : ''}>Recarregar</button>` +
     `</div>` +
     `<p class="editor-dirty" role="status">${state.dirty ? 'Há alterações locais não salvas. Salve o rascunho antes de pré-visualizar ou publicar.' : 'Rascunho privado e publicação pública são mantidos separadamente no Core.'}</p>` +
     `</form>`
@@ -370,6 +467,8 @@ function renderTimelineEditor(): string {
   const rec = d.id ? items.find(i => i.id === d.id) : null;
   const isNew = !rec;
   const isPublished = rec?.published === true;
+  const isLocked = state.busy || !!state.uploadProgress;
+  const timelineMediaId = d.imageMediaId || '';
   const formHtml =
     `<hr><div class="editor-status" role="status">${isNew ? 'Novo marco histórico (ainda não salvo)' : `${isPublished ? 'Publicado' : 'Não publicado'} · revisão ${rec.revision}${rec.hasDraft ? ' · rascunho salvo' : ''}`}</div>` +
     `<form id="public-editor-form" data-geapa-protect-draft data-geapa-dirty="${state.dirty ? 'true' : 'false'}">` +
@@ -380,15 +479,28 @@ function renderTimelineEditor(): string {
     `</div>` +
     `<label>Título do marco<input type="text" maxlength="240" required data-tfield="title" value="${esc(d.title)}"></label>` +
     `<label>Descrição<textarea rows="4" maxlength="8000" required data-tfield="description">${esc(d.description)}</textarea></label>` +
-    `<div class="editor-grid">` +
-    `<label>Link HTTPS da imagem<input type="url" maxlength="2000" placeholder="https://firebasestorage.googleapis.com/..." data-tfield="imageUrl" value="${esc(d.imageUrl)}"></label>` +
+    renderEditorialMediaField({
+      slotKey: 'timeline',
+      fieldPrefix: '',
+      urlAttr: 'data-tfield',
+      imageMediaId: timelineMediaId,
+      imageUrl: d.imageUrl,
+      imageAlt: d.imageAlt,
+      cropMode: state.cropModes['timeline'] || 'original',
+      mediaInfo: timelineMediaId ? state.mediaRefs[timelineMediaId] : undefined,
+      previewSrc: timelineMediaId ? state.mediaThumbs.get(timelineMediaId) : undefined,
+      mediaConfig: state.view?.mediaConfig,
+      uploadProgress: state.uploadProgress,
+      pendingRecovery: state.pendingRecovery,
+      busy: isLocked
+    }) +
     `<label>Ordem<input type="number" min="0" max="10000" step="1" data-tfield="order" value="${esc(d.order)}"></label>` +
-    `</div></fieldset>` +
+    `</fieldset>` +
     `<div class="editor-actions editor-toolbar">` +
-    `<button type="submit" data-editor-action="save" ${state.busy ? 'disabled' : ''}>${isNew ? 'Criar rascunho' : 'Salvar rascunho'}</button>` +
-    `<button type="button" data-editor-action="preview" ${state.dirty || isNew || state.busy ? 'disabled' : ''}>Pré-visualizar rascunho</button>` +
-    `<button type="button" data-editor-action="publish" ${state.dirty || isNew || state.busy ? 'disabled' : ''}>Publicar</button>` +
-    `<button type="button" data-editor-action="unpublish" ${state.dirty || !isPublished || state.busy ? 'disabled' : ''}>Despublicar</button>` +
+    `<button type="submit" data-editor-action="save" ${isLocked ? 'disabled' : ''}>${isNew ? 'Criar rascunho' : 'Salvar rascunho'}</button>` +
+    `<button type="button" data-editor-action="preview" ${state.dirty || isNew || isLocked ? 'disabled' : ''}>Pré-visualizar rascunho</button>` +
+    `<button type="button" data-editor-action="publish" ${state.dirty || isNew || isLocked ? 'disabled' : ''}>Publicar</button>` +
+    `<button type="button" data-editor-action="unpublish" ${state.dirty || !isPublished || isLocked ? 'disabled' : ''}>Despublicar</button>` +
     `</div>` +
     `<p class="editor-dirty" role="status">${state.dirty ? 'Há alterações locais não salvas. Salve o rascunho antes de pré-visualizar ou publicar.' : 'Alterações em marcos permanecem privadas até você clicar em Publicar.'}</p>` +
     `</form>`;
@@ -448,11 +560,12 @@ export function renderEditorialShell(): string {
   return '<div class="geapa-pattern geapa-pattern-list">' + (
     header('Gestão Editorial', 'Início, Sobre o GEAPA e Linha do Tempo. Rascunhos ficam privados até publicação autorizada.', '<button type="button" data-editor-action="recover">Verificar último envio</button>', '', 'Gestão do GEAPA') +
     `<nav class="geapa-module-tabs editor-tabs" aria-label="Seções editoriais">${visibleTabs.map(([id, label]) =>
-      `<button type="button" data-editor-tab="${esc(id)}" aria-current="${state.tab === id ? 'page' : 'false'}"${state.busy ? ' disabled' : ''}>${esc(label)}</button>`
+      `<button type="button" data-editor-tab="${esc(id)}" aria-current="${state.tab === id ? 'page' : 'false'}"${state.busy || state.uploadProgress ? ' disabled' : ''}>${esc(label)}</button>`
     ).join('')}</nav>` +
     `<p class="editor-message" role="${state.messageKind}" aria-live="polite">${esc(state.message)}</p>` +
     (state.needsRecovery ? `<div class="editor-reconciliation"><button type="button" data-editor-action="recover" ${state.busy ? 'disabled' : ''}>Recuperar operação anterior</button></div>` : '') +
     body +
+    renderEditorialMediaLibrary(state.library, state.mediaThumbs, state.busy) +
     `<section class="editor-preview" id="public-editor-preview" aria-label="Pré-visualização privada"${state.previewHtml ? '' : ' hidden'}>` +
     (state.previewHtml ? `<h2>${esc(state.previewTitle)}</h2>${state.previewHtml}` : '') +
     `</section>`
@@ -468,6 +581,7 @@ function render(): void {
     return;
   }
   target.innerHTML = renderEditorialShell();
+  void scheduleMissingThumbs();
 }
 
 function setMessage(message: string, kind: 'status' | 'alert' = 'status'): void {
@@ -652,12 +766,391 @@ async function verifyPublic(): Promise<void> {
   }
 }
 
-function previewDraft(): void {
+function mediaPreviewUrlMap(): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of state.mediaThumbs.entries()) out[k] = v;
+  for (const [k, v] of state.mediaMasters.entries()) out[k] = v;
+  return out;
+}
+
+async function callMediaApi(body: Record<string, unknown>): Promise<any> {
+  const api = (window as Host).PortalGeapaApi;
+  if (!api) throw Object.assign(Error('Sessão indisponível.'), { code: 'AUTH_REQUIRED' });
+  const r = await api.apiPost('/admin/conteudo-publico/midia', body);
+  if (!r.ok) {
+    throw Object.assign(Error(r.message || 'Não foi possível concluir a operação de mídia.'), { code: r.errorCode || r.code || 'COMMAND_RECONCILIATION_REQUIRED' });
+  }
+  return r.data;
+}
+
+async function fetchMediaAsset(mediaId: string, kind: 'thumb' | 'master'): Promise<string> {
+  if (!/^edm_[a-f0-9]{28}$/.test(mediaId)) return '';
+  const targetMap = kind === 'master' ? state.mediaMasters : state.mediaThumbs;
+  const cached = targetMap.get(mediaId);
+  if (cached) return cached;
+  const inflight = kind === 'master' ? pendingMasterLoads : pendingThumbLoads;
+  if (inflight.has(mediaId)) return '';
+  inflight.add(mediaId);
+  const epoch = state.generation;
+  try {
+    const asset = await callMediaApi({ payload: JSON.stringify({ phase: 'asset', payload: { mediaId, kind } }) });
+    if (epoch !== state.generation || getAccessStatus() !== 'ALLOWED') return '';
+    const url = toDataImageUrl(String(asset?.mime || ''), String(asset?.contentBase64 || ''));
+    if (url) targetMap.set(mediaId, url);
+    return url;
+  } catch {
+    return '';
+  } finally {
+    inflight.delete(mediaId);
+  }
+}
+
+async function scheduleMissingThumbs(): Promise<void> {
+  if (!active() || getAccessStatus() !== 'ALLOWED') return;
+  const ids = new Set<string>();
+  if (state.pageDraft) {
+    for (const s of state.pageDraft.sections) {
+      if (s.imageMediaId && !state.mediaThumbs.has(s.imageMediaId) && !pendingThumbLoads.has(s.imageMediaId)) ids.add(s.imageMediaId);
+    }
+  }
+  if (state.timelineDraft?.imageMediaId && !state.mediaThumbs.has(state.timelineDraft.imageMediaId) && !pendingThumbLoads.has(state.timelineDraft.imageMediaId)) {
+    ids.add(state.timelineDraft.imageMediaId);
+  }
+  if (state.library.open) {
+    for (const item of state.library.items) {
+      if (!state.mediaThumbs.has(item.id) && !pendingThumbLoads.has(item.id)) ids.add(item.id);
+    }
+  }
+  if (!ids.size) return;
+  const epoch = state.generation;
+  const list = [...ids];
+  for (let i = 0; i < list.length; i += 3) {
+    if (epoch !== state.generation || getAccessStatus() !== 'ALLOWED') return;
+    await Promise.all(list.slice(i, i + 3).map(async id => {
+      const url = await fetchMediaAsset(id, 'thumb');
+      if (!url || epoch !== state.generation || !active()) return;
+      root()?.querySelectorAll(`[data-media-pending-thumb="${id}"]`).forEach(placeholder => {
+        const img = document.createElement('img');
+        img.src = url;
+        img.alt = state.mediaRefs[id]?.altText || state.mediaRefs[id]?.name || 'Miniatura editorial';
+        img.loading = 'lazy';
+        img.decoding = 'async';
+        placeholder.replaceWith(img);
+      });
+    }));
+  }
+}
+
+function slotValue(slotKey: string): { imageMediaId: string; imageUrl: string; imageAlt: string } | null {
+  if (slotKey === 'timeline' && state.timelineDraft) {
+    return {
+      imageMediaId: state.timelineDraft.imageMediaId || '',
+      imageUrl: state.timelineDraft.imageUrl || '',
+      imageAlt: state.timelineDraft.imageAlt || ''
+    };
+  }
+  if (slotKey.startsWith('section:') && state.pageDraft) {
+    const sec = state.pageDraft.sections[Number(slotKey.slice(8))];
+    if (!sec) return null;
+    return { imageMediaId: sec.imageMediaId || '', imageUrl: sec.imageUrl || '', imageAlt: sec.imageAlt || '' };
+  }
+  return null;
+}
+
+function applySlotMedia(slotKey: string, patch: { imageMediaId?: string; imageUrl?: string; imageAlt?: string }): void {
+  if (slotKey === 'timeline' && state.timelineDraft) {
+    if (patch.imageMediaId !== undefined) state.timelineDraft.imageMediaId = patch.imageMediaId;
+    if (patch.imageUrl !== undefined) state.timelineDraft.imageUrl = patch.imageUrl;
+    if (patch.imageAlt !== undefined) state.timelineDraft.imageAlt = patch.imageAlt;
+    state.dirty = true;
+    state.previewHtml = '';
+    return;
+  }
+  if (slotKey.startsWith('section:') && state.pageDraft) {
+    const sec = state.pageDraft.sections[Number(slotKey.slice(8))];
+    if (sec) {
+      if (patch.imageMediaId !== undefined) sec.imageMediaId = patch.imageMediaId;
+      if (patch.imageUrl !== undefined) sec.imageUrl = patch.imageUrl;
+      if (patch.imageAlt !== undefined) sec.imageAlt = patch.imageAlt;
+      state.dirty = true;
+      state.previewHtml = '';
+    }
+  }
+}
+
+function pendingStorageKey(): string {
+  const scope = (window as Host).PortalDevContext?.identityScope || 'default';
+  return `geapa.editorial.media.v1.${scope}`;
+}
+
+function loadPendingMedia(): PendingMediaSession | null {
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return null;
+    const raw = window.sessionStorage.getItem(pendingStorageKey());
+    if (!raw) return null;
+    const v = JSON.parse(raw) as PendingMediaSession;
+    if (!v || !/^[a-f0-9]{32}$/.test(v.outboxId || '') || !/^edm_[a-f0-9]{28}$/.test(v.mediaId || '')) return null;
+    return v;
+  } catch {
+    return null;
+  }
+}
+
+function savePendingMedia(entry: PendingMediaSession | null): void {
+  state.pendingRecovery = entry;
+  try {
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    if (!entry) window.sessionStorage.removeItem(pendingStorageKey());
+    else window.sessionStorage.setItem(pendingStorageKey(), JSON.stringify(entry));
+  } catch {}
+}
+
+function randomHex32(): string {
+  const buf = new Uint8Array(16);
+  crypto.getRandomValues(buf);
+  return [...buf].map(x => x.toString(16).padStart(2, '0')).join('');
+}
+
+function updateProgressUi(slotKey: string, percent: number, summary: string): void {
+  if (!state.uploadProgress || state.uploadProgress.slotKey !== slotKey) return;
+  state.uploadProgress.percent = percent;
+  state.uploadProgress.summary = summary;
+  const box = root()?.querySelector(`[data-media-progress-slot="${slotKey}"]`);
+  if (!box) { render(); return; }
+  const textEl = box.querySelector('[data-media-progress-text]');
+  const pctEl = box.querySelector('[data-media-progress-pct]');
+  const barEl = box.querySelector<HTMLProgressElement>('[data-media-progress-bar]');
+  if (textEl) textEl.textContent = summary;
+  if (pctEl) pctEl.textContent = String(percent);
+  if (barEl) barEl.value = percent;
+}
+
+async function finishMediaFinalize(pending: PendingMediaSession, uploadStartedAt: number): Promise<void> {
+  const epoch = state.generation;
+  updateProgressUi(pending.slotKey, 94, 'Verificando integridade SHA-256 e catalogando imagem no Core…');
+  const fin = await callMediaApi({
+    payload: JSON.stringify({
+      phase: 'finalize',
+      payload: { operationId: pending.operationId, outboxId: pending.outboxId, thumbBase64: pending.thumbBase64 }
+    })
+  });
+  if (epoch !== state.generation) return;
+  const media = fin?.media as EditorialMediaSummary | undefined;
+  if (!media?.id) throw Error('Finalização da imagem sem confirmação do Core.');
+  state.mediaRefs[media.id] = media;
+  const thumbUrl = toDataImageUrl('image/webp', pending.thumbBase64);
+  if (thumbUrl) state.mediaThumbs.set(media.id, thumbUrl);
+  pendingMasterBytes = null;
+  savePendingMedia(null);
+  applySlotMedia(pending.slotKey, {
+    imageMediaId: media.id,
+    imageUrl: '',
+    imageAlt: slotValue(pending.slotKey)?.imageAlt || media.altText || ''
+  });
+  const uploadMs = Math.max(1, Math.round(Date.now() - uploadStartedAt));
+  setMessage(`Imagem "${media.name}" otimizada e enviada (${media.width}×${media.height} · ${formatMediaSize(media.size)} em ${uploadMs} ms). Salve o rascunho para vincular.`);
+}
+
+async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<void> {
+  if (state.busy || state.uploadProgress || getAccessStatus() !== 'ALLOWED') return;
+  const epoch = state.generation;
+  const controller = new AbortController();
+  activeUploadController = controller;
+  state.uploadProgress = { slotKey, phase: 'PROCESSING', percent: 8, loaded: 0, total: file.size || 1, summary: 'Validando e otimizando imagem para WebP (removendo metadados EXIF/GPS)…' };
+  setMessage('Processando imagem editorial no navegador…');
+  render();
+
+  try {
+    const procUrl = '/assets/act-command/editorial-image-processor.mjs';
+    const proc = processorLoader ? await processorLoader() : await (import(procUrl) as Promise<ImageProcessorModule>);
+    const cropMode = state.cropModes[slotKey] || 'original';
+    const processed = await proc.processEditorialImage(file, { cropMode, mediaConfig: state.view?.mediaConfig });
+    if (epoch !== state.generation || controller.signal.aborted) return;
+
+    const currentAlt = (slotValue(slotKey)?.imageAlt || '').trim();
+    updateProgressUi(slotKey, 25, `Otimizada: ${formatMediaSize(processed.originalBytes)} → ${formatMediaSize(processed.compressedBytes)} (WebP ${processed.width}×${processed.height}, ${processed.savingsPercent}% de economia). Preparando envio…`);
+
+    const prep = await callEditorApi('preview', {
+      action: 'MEDIA_UPLOAD_PREPARE',
+      content: {
+        name: processed.name,
+        mime: processed.mime,
+        size: processed.compressedBytes,
+        sha256: processed.sha256,
+        width: processed.width,
+        height: processed.height,
+        thumbMime: processed.thumbMime,
+        thumbSize: processed.thumbSize,
+        thumbSha256: processed.thumbSha256,
+        altText: currentAlt
+      }
+    });
+    if (epoch !== state.generation || controller.signal.aborted) return;
+    const exec = await callEditorApi('execute', prep.request);
+    if (epoch !== state.generation || controller.signal.aborted) return;
+
+    if (exec?.deduplicated === true && exec.media?.id) {
+      const existing = exec.media as EditorialMediaSummary;
+      state.mediaRefs[existing.id] = existing;
+      const thumbUrl = toDataImageUrl('image/webp', processed.thumbBase64);
+      if (thumbUrl) state.mediaThumbs.set(existing.id, thumbUrl);
+      applySlotMedia(slotKey, { imageMediaId: existing.id, imageUrl: '', imageAlt: currentAlt || existing.altText || '' });
+      savePendingMedia(null);
+      setMessage(`Imagem idêntica já cadastrada na biblioteca ("${existing.name}") reutilizada sem reenvio.`);
+      return;
+    }
+
+    const outboxId = String(exec?.outboxId || '');
+    const mediaId = String(exec?.mediaId || '');
+    if (!/^[a-f0-9]{32}$/.test(outboxId) || !/^edm_[a-f0-9]{28}$/.test(mediaId)) {
+      throw Error('Reserva de mídia inválida no Core.');
+    }
+
+    const pending: PendingMediaSession = {
+      slotKey,
+      outboxId,
+      operationId: randomHex32(),
+      mediaId,
+      name: processed.name,
+      size: processed.compressedBytes,
+      width: processed.width,
+      height: processed.height,
+      altText: currentAlt,
+      thumbBase64: processed.thumbBase64,
+      createdAt: Date.now()
+    };
+    pendingMasterBytes = { outboxId, bytes: processed.masterBytes, thumbBase64: processed.thumbBase64 };
+    savePendingMedia(pending);
+
+    const uploadStartedAt = Date.now();
+    updateProgressUi(slotKey, 35, `Enviando fragmentos seguros (${formatMediaSize(processed.compressedBytes)})…`);
+    await callMediaApi({
+      phase: 'transfer',
+      outboxId,
+      bytes: processed.masterBytes,
+      signal: controller.signal,
+      onProgress: (p: { loaded: number; total: number }) => {
+        const pct = Math.min(92, Math.max(35, 35 + Math.round((p.loaded / Math.max(1, p.total)) * 57)));
+        updateProgressUi(slotKey, pct, `Enviando fragmentos: ${formatMediaSize(p.loaded)} de ${formatMediaSize(p.total)}…`);
+      }
+    });
+    if (epoch !== state.generation || controller.signal.aborted) return;
+    await finishMediaFinalize(pending, uploadStartedAt);
+  } catch (e: unknown) {
+    if (epoch !== state.generation) return;
+    const code = (e as { code?: string })?.code || '';
+    if (code === 'ABORTED' || (e instanceof Error && e.name === 'AbortError')) {
+      setMessage('Envio cancelado. Se desejar, retome ou envie outra imagem.', 'alert');
+    } else if (['ACCESS_REVOKED', 'AUTHORIZATION_DENIED', 'M13_AUTHZ_DENIED', 'STALE_AUTHORIZATION'].includes(code)) {
+      discardPrivateView();
+      render();
+      return;
+    } else {
+      setMessage(e instanceof Error ? e.message : 'Falha ao processar ou enviar imagem.', 'alert');
+    }
+  } finally {
+    if (activeUploadController === controller) activeUploadController = null;
+    if (epoch === state.generation) {
+      state.uploadProgress = null;
+      render();
+    }
+  }
+}
+
+async function resumePendingMedia(slotKey: string): Promise<void> {
+  const pending = state.pendingRecovery;
+  if (!pending || pending.slotKey !== slotKey || state.busy || state.uploadProgress) return;
+  const epoch = state.generation;
+  const controller = new AbortController();
+  activeUploadController = controller;
+  state.uploadProgress = { slotKey, phase: 'UPLOADING', percent: 40, loaded: 0, total: pending.size, summary: 'Consultando progresso salvo no servidor…' };
+  render();
+  try {
+    const startedAt = Date.now();
+    const prog = await callMediaApi({ payload: JSON.stringify({ phase: 'progress', payload: { outboxId: pending.outboxId } }) });
+    if (epoch !== state.generation) return;
+    if (prog?.state === 'UPLOADED') {
+      await finishMediaFinalize(pending, startedAt);
+      return;
+    }
+    if (pendingMasterBytes && pendingMasterBytes.outboxId === pending.outboxId) {
+      await callMediaApi({
+        phase: 'transfer',
+        outboxId: pending.outboxId,
+        bytes: pendingMasterBytes.bytes,
+        signal: controller.signal,
+        onProgress: (p: { loaded: number; total: number }) => {
+          const pct = Math.min(92, Math.max(40, 40 + Math.round((p.loaded / Math.max(1, p.total)) * 52)));
+          updateProgressUi(slotKey, pct, `Retomando envio: ${formatMediaSize(p.loaded)} de ${formatMediaSize(p.total)}…`);
+        }
+      });
+      await finishMediaFinalize(pending, startedAt);
+      return;
+    }
+    setMessage('A imagem anterior estava incompleta antes de recarregar a aba. Envie o arquivo novamente para concluir.', 'alert');
+    savePendingMedia(null);
+  } catch (e: unknown) {
+    if (epoch === state.generation) {
+      setMessage(e instanceof Error ? e.message : 'Não foi possível retomar o envio anterior.', 'alert');
+    }
+  } finally {
+    if (activeUploadController === controller) activeUploadController = null;
+    if (epoch === state.generation) {
+      state.uploadProgress = null;
+      render();
+    }
+  }
+}
+
+async function loadMediaLibraryPage(page = 1): Promise<void> {
+  const epoch = state.generation;
+  state.library.loading = true;
+  state.library.error = '';
+  render();
+  try {
+    const r = await (window as Host).PortalGeapaApi?.apiGet('/admin/conteudo-publico', {
+      view: 'mediaLibrary',
+      query: state.library.query.trim(),
+      statusFilter: state.library.statusFilter,
+      page
+    });
+    if (epoch !== state.generation) return;
+    if (!r?.ok || !r.data) {
+      state.library.error = r?.message || 'Não foi possível consultar a biblioteca editorial.';
+      return;
+    }
+    state.library.items = r.data.items || [];
+    state.library.total = Number(r.data.total || 0);
+    state.library.page = Number(r.data.page || 1);
+    state.library.pages = Number(r.data.pages || 1);
+    state.library.pageSize = Number(r.data.pageSize || 8);
+    for (const item of state.library.items) state.mediaRefs[item.id] = item;
+  } catch (e: unknown) {
+    if (epoch === state.generation) state.library.error = e instanceof Error ? e.message : 'Erro ao consultar biblioteca.';
+  } finally {
+    if (epoch === state.generation) {
+      state.library.loading = false;
+      render();
+    }
+  }
+}
+
+async function previewDraft(): Promise<void> {
   if (state.dirty) return;
+  const epoch = state.generation;
+  const neededMasterIds: string[] = [];
   if (state.tab === 'home' || state.tab === 'about') {
     const rec = state.view?.pages[state.tab];
     const source = rec?.draft || rec?.publishedSnapshot;
     if (!source) return;
+    const pubSections = (source.sections || []).filter(s => s.published === true);
+    for (const s of pubSections) {
+      if (s.imageMediaId && !state.mediaMasters.has(s.imageMediaId)) neededMasterIds.push(s.imageMediaId);
+    }
+    if (neededMasterIds.length) {
+      await Promise.all(neededMasterIds.slice(0, 6).map(id => fetchMediaAsset(id, 'master')));
+      if (epoch !== state.generation) return;
+    }
     const synthetic = parsePublicPage({
       id: state.tab,
       schemaVersion: PUBLIC_SCHEMA_VERSION,
@@ -667,16 +1160,21 @@ function previewDraft(): void {
       title: source.title,
       subtitle: source.subtitle || '',
       sourceHash: source.sourceHash || 'preview',
-      sections: (source.sections || []).filter(s => s.published === true)
+      sections: pubSections
     }, state.tab);
+    const mediaUrls = mediaPreviewUrlMap();
     state.previewTitle = `Pré-visualização privada do rascunho · ${rec.published ? 'Atualmente publicado' : 'Ainda não publicado'}`;
-    state.previewHtml = state.tab === 'home' ? renderHomeEditorialHtml(synthetic) : renderPublicPageHtml(synthetic);
+    state.previewHtml = state.tab === 'home' ? renderHomeEditorialHtml(synthetic, mediaUrls) : renderPublicPageHtml(synthetic, mediaUrls);
     setMessage('Pré-visualização gerada somente nesta aba. Nenhum conteúdo público foi alterado.');
     render();
   } else if (state.tab === 'timeline' && state.timelineDraft?.id) {
     const rec = state.timelineItems.find(i => i.id === state.timelineDraft?.id);
     const src = rec?.draft || rec?.publishedSnapshot;
     if (!rec || !src) return;
+    if (src.imageMediaId && !state.mediaMasters.has(src.imageMediaId)) {
+      await fetchMediaAsset(src.imageMediaId, 'master');
+      if (epoch !== state.generation) return;
+    }
     const item = parseTimelineItem({
       id: rec.id,
       schemaVersion: PUBLIC_SCHEMA_VERSION,
@@ -687,12 +1185,14 @@ function previewDraft(): void {
       title: src.title,
       description: src.description,
       imageUrl: src.imageUrl || '',
+      imageMediaId: src.imageMediaId || '',
+      imageAlt: src.imageAlt || '',
       order: src.order,
       revision: rec.revision,
       sourceHash: 'preview'
     });
     state.previewTitle = 'Pré-visualização privada do marco histórico';
-    state.previewHtml = item ? renderTimelineHtml([item]) : '<p>Marco vazio.</p>';
+    state.previewHtml = item ? renderTimelineHtml([item], mediaPreviewUrlMap()) : '<p>Marco vazio.</p>';
     setMessage('Pré-visualização gerada somente nesta aba. Nenhum conteúdo público foi alterado.');
     render();
   }
@@ -712,6 +1212,25 @@ function updateDirtyIndicator(): void {
 
 function handleFieldChange(target: Element): void {
   if (!active() || state.busy) return;
+  if (target instanceof HTMLInputElement && target.dataset.mediaInput && target.files?.[0]) {
+    const slotKey = target.dataset.mediaInput;
+    const file = target.files[0];
+    target.value = '';
+    void uploadEditorialSlotFile(slotKey, file);
+    return;
+  }
+  if (target instanceof HTMLSelectElement && target.dataset.mediaCrop) {
+    state.cropModes[target.dataset.mediaCrop] = target.value;
+    return;
+  }
+  if ((target instanceof HTMLInputElement || target instanceof HTMLSelectElement) && target.dataset.libraryFilter) {
+    if (target.dataset.libraryFilter === 'query') state.library.query = target.value;
+    if (target.dataset.libraryFilter === 'status' && target instanceof HTMLSelectElement) {
+      state.library.statusFilter = target.value as EditorialMediaLibraryState['statusFilter'];
+      void loadMediaLibraryPage(1);
+    }
+    return;
+  }
   if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement || target instanceof HTMLSelectElement) {
     const pageField = target.dataset.field;
     if (pageField && state.pageDraft) {
@@ -724,7 +1243,10 @@ function handleFieldChange(target: Element): void {
         if (sec) {
           if (key === 'published' && target instanceof HTMLInputElement) sec.published = target.checked;
           else if (key === 'order') sec.order = Number(target.value);
-          else (sec as unknown as Record<string, unknown>)[key] = target.value;
+          else {
+            (sec as unknown as Record<string, unknown>)[key] = target.value;
+            if (key === 'imageUrl' && target.value.trim()) sec.imageMediaId = '';
+          }
         }
       }
       state.dirty = true;
@@ -737,7 +1259,10 @@ function handleFieldChange(target: Element): void {
     if (tField && state.timelineDraft) {
       const key = tField as keyof EditableTimelineDraft;
       if (key === 'year' || key === 'order') state.timelineDraft[key] = Number(target.value);
-      else if (key === 'date' || key === 'title' || key === 'description' || key === 'imageUrl') state.timelineDraft[key] = target.value;
+      else if (key === 'date' || key === 'title' || key === 'description' || key === 'imageUrl' || key === 'imageAlt') {
+        state.timelineDraft[key] = target.value;
+        if (key === 'imageUrl' && target.value.trim()) state.timelineDraft.imageMediaId = '';
+      }
       state.dirty = true;
       state.previewHtml = '';
       updateDirtyIndicator();
@@ -747,6 +1272,98 @@ function handleFieldChange(target: Element): void {
 
 async function handleAction(action: string, el: HTMLElement): Promise<void> {
   if (!active() || getAccessStatus() !== 'ALLOWED') return;
+  if (action === 'media-cancel') {
+    activeUploadController?.abort();
+    return;
+  }
+  if (action === 'media-pick-file') {
+    const slotKey = el.dataset.mediaSlot || '';
+    const input = root()?.querySelector<HTMLInputElement>(`input[data-media-input="${slotKey}"]`);
+    input?.click();
+    return;
+  }
+  if (action === 'media-clear') {
+    const slotKey = el.dataset.mediaSlot || '';
+    applySlotMedia(slotKey, { imageMediaId: '', imageUrl: '', imageAlt: '' });
+    setMessage('Referência de imagem removida do rascunho. Salve para aplicar no Core.');
+    render();
+    return;
+  }
+  if (action === 'media-resume') {
+    await resumePendingMedia(el.dataset.mediaSlot || '');
+    return;
+  }
+  if (action === 'media-discard-pending') {
+    pendingMasterBytes = null;
+    savePendingMedia(null);
+    setMessage('Envio pendente descartado desta sessão.');
+    render();
+    return;
+  }
+  if (action === 'media-open-library') {
+    state.library.open = true;
+    state.library.targetSlot = el.dataset.mediaSlot || '';
+    state.library.error = '';
+    await loadMediaLibraryPage(1);
+    return;
+  }
+  if (action === 'media-library-close') {
+    state.library.open = false;
+    state.library.targetSlot = '';
+    render();
+    return;
+  }
+  if (action === 'media-library-search') {
+    await loadMediaLibraryPage(1);
+    return;
+  }
+  if (action === 'media-library-prev' && state.library.page > 1) {
+    await loadMediaLibraryPage(state.library.page - 1);
+    return;
+  }
+  if (action === 'media-library-next' && state.library.page < state.library.pages) {
+    await loadMediaLibraryPage(state.library.page + 1);
+    return;
+  }
+  if (action === 'media-library-select') {
+    const mediaId = el.dataset.mediaId || '';
+    const item = state.library.items.find(it => it.id === mediaId) || state.mediaRefs[mediaId];
+    if (item && state.library.targetSlot) {
+      state.mediaRefs[item.id] = item;
+      applySlotMedia(state.library.targetSlot, {
+        imageMediaId: item.id,
+        imageUrl: '',
+        imageAlt: slotValue(state.library.targetSlot)?.imageAlt || item.altText || ''
+      });
+      state.library.open = false;
+      state.library.targetSlot = '';
+      setMessage(`Imagem "${item.name}" selecionada da biblioteca. Salve o rascunho para vincular.`);
+      render();
+    }
+    return;
+  }
+  if (action === 'media-library-archive') {
+    const mediaId = el.dataset.mediaId || '';
+    const expectedRevision = Number(el.dataset.mediaRevision || 0);
+    if (!mediaId || expectedRevision < 1) return;
+    state.library.busyMediaId = mediaId;
+    render();
+    try {
+      const prep = await callEditorApi('preview', { action: 'MEDIA_ARCHIVE', mediaId, expectedRevision });
+      await callEditorApi('execute', prep.request);
+      delete state.mediaRefs[mediaId];
+      state.mediaThumbs.delete(mediaId);
+      state.mediaMasters.delete(mediaId);
+      setMessage('Imagem arquivada da biblioteca ativa com preservação do histórico.');
+      await loadMediaLibraryPage(state.library.page);
+    } catch (e: unknown) {
+      state.library.error = e instanceof Error ? e.message : 'Não foi possível arquivar esta imagem.';
+    } finally {
+      state.library.busyMediaId = '';
+      render();
+    }
+    return;
+  }
   if (action === 'version') {
     const epoch = state.generation;
     try {
@@ -776,7 +1393,7 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
     return;
   }
   if (action === 'preview') {
-    previewDraft();
+    await previewDraft();
     return;
   }
   if (state.tab === 'home' || state.tab === 'about') {
@@ -786,7 +1403,7 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
       const idx = Number(el.dataset.index);
       const list = state.pageDraft.sections;
       if (action === 'section-add' && list.length < 30) {
-        list.push({ id: `sec_${Date.now().toString(36)}_${list.length + 1}`, type: 'TEXT', title: '', subtitle: '', text: '', imageUrl: '', buttonText: '', buttonUrl: '', order: list.length + 1, published: true });
+        list.push({ id: `sec_${Date.now().toString(36)}_${list.length + 1}`, type: 'TEXT', title: '', subtitle: '', text: '', imageUrl: '', imageMediaId: '', imageAlt: '', buttonText: '', buttonUrl: '', order: list.length + 1, published: true });
       } else if (action === 'section-remove' && list.length > 1) {
         list.splice(idx, 1);
       } else if (action === 'section-up' && idx > 0) {
@@ -810,7 +1427,9 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
           title: (s.title || '').trim(),
           subtitle: (s.subtitle || '').trim(),
           text: (s.text || '').trim(),
-          imageUrl: (s.imageUrl || '').trim(),
+          imageUrl: (s.imageMediaId || '').trim() ? '' : (s.imageUrl || '').trim(),
+          imageMediaId: (s.imageMediaId || '').trim(),
+          imageAlt: (s.imageAlt || '').trim(),
           buttonText: (s.buttonText || '').trim(),
           buttonUrl: (s.buttonUrl || '').trim(),
           order: i + 1,
@@ -837,6 +1456,8 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
         title: '',
         description: '',
         imageUrl: '',
+        imageMediaId: '',
+        imageAlt: '',
         order: state.timelineItems.length + 1
       };
       state.dirty = true;
@@ -884,7 +1505,9 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
           date: state.timelineDraft.date.trim(),
           title: state.timelineDraft.title.trim(),
           description: state.timelineDraft.description.trim(),
-          imageUrl: state.timelineDraft.imageUrl.trim(),
+          imageUrl: state.timelineDraft.imageMediaId.trim() ? '' : state.timelineDraft.imageUrl.trim(),
+          imageMediaId: state.timelineDraft.imageMediaId.trim(),
+          imageAlt: state.timelineDraft.imageAlt.trim(),
           order: Number(state.timelineDraft.order)
         }
       }, 'Rascunho do marco salvo.');
@@ -910,6 +1533,11 @@ let viewRenewal: number | undefined;
 
 function discardPrivateView(): void {
   state.generation++;
+  activeUploadController?.abort();
+  activeUploadController = null;
+  pendingMasterBytes = null;
+  pendingThumbLoads.clear();
+  pendingMasterLoads.clear();
   viewIdentity = undefined;
   if (viewExpiry !== undefined) window.clearTimeout(viewExpiry);
   if (viewRenewal !== undefined) window.clearTimeout(viewRenewal);
@@ -952,11 +1580,17 @@ function acceptView(view: EditorialAdminView): void {
   viewIdentity = (window as Host).PortalDevContext?.identityScope;
   if ((state.tab === 'home' || state.tab === 'about') && !view.canManagePages) state.tab = view.canManageTimeline ? 'timeline' : 'history';
   if (state.tab === 'timeline' && !view.canManageTimeline) state.tab = view.canManagePages ? 'home' : 'history';
+  state.pendingRecovery = loadPendingMedia();
   syncDraftFromView(state.tab);
   scheduleViewExpiry(view);
 }
 
 export function resetEditorialStateForTest(): void {
+  activeUploadController?.abort();
+  activeUploadController = null;
+  pendingMasterBytes = null;
+  pendingThumbLoads.clear();
+  pendingMasterLoads.clear();
   state.tab = 'home';
   state.view = null;
   state.pageDraft = null;
@@ -971,11 +1605,26 @@ export function resetEditorialStateForTest(): void {
   state.message = '';
   state.previewHtml = '';
   state.previewTitle = '';
+  state.cropModes = {};
+  state.mediaRefs = {};
+  state.mediaThumbs.clear();
+  state.mediaMasters.clear();
+  state.uploadProgress = null;
+  state.pendingRecovery = null;
+  state.library = emptyLibraryState();
 }
 
 export function setEditorialViewForTest(view: EditorialAdminView): void {
   state.view = view;
   syncDraftFromView(state.tab);
+}
+
+export function setEditorialProcessorForTest(loader: (() => Promise<ImageProcessorModule>) | null): void {
+  processorLoader = loader;
+}
+
+export async function runEditorialUploadForTest(slotKey: string, file: File): Promise<void> {
+  await uploadEditorialSlotFile(slotKey, file);
 }
 
 if (typeof window !== 'undefined' && typeof document !== 'undefined') {
@@ -1006,6 +1655,33 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
 
   document.addEventListener('change', e => {
     if (e.target instanceof Element && root()?.contains(e.target)) handleFieldChange(e.target);
+  });
+
+  document.addEventListener('dragover', e => {
+    if (!active() || !(e.target instanceof Element)) return;
+    const zone = e.target.closest<HTMLElement>('[data-media-dropzone]');
+    if (zone && root()?.contains(zone)) {
+      e.preventDefault();
+      zone.classList.add('is-dragover');
+    }
+  });
+
+  document.addEventListener('dragleave', e => {
+    if (!active() || !(e.target instanceof Element)) return;
+    const zone = e.target.closest<HTMLElement>('[data-media-dropzone]');
+    if (zone && root()?.contains(zone)) zone.classList.remove('is-dragover');
+  });
+
+  document.addEventListener('drop', e => {
+    if (!active() || !(e.target instanceof Element)) return;
+    const zone = e.target.closest<HTMLElement>('[data-media-dropzone]');
+    if (zone && root()?.contains(zone)) {
+      e.preventDefault();
+      zone.classList.remove('is-dragover');
+      const slotKey = zone.dataset.mediaDropzone || '';
+      const file = (e as DragEvent).dataTransfer?.files?.[0];
+      if (slotKey && file) void uploadEditorialSlotFile(slotKey, file);
+    }
   });
 
   document.addEventListener('submit', e => {

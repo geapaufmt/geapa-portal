@@ -330,3 +330,69 @@ test('public-pages uses official GEAPA name and aligns imageUrl validation with 
   });
   a.equal(item.imageUrl, 'https://firebasestorage.googleapis.com/v0/b/portal-geapa/o/ok.jpg');
 });
+
+test('public-pages supports optional imageMediaId/imageAlt, renders alt priority, and preserves CSP on public render', async () => {
+  const fs = require('fs');
+  const p = require('path');
+  const vm = require('vm');
+  const {parsePublicSection, parseTimelineItem, renderSectionHtml, renderTimelineHtml} = await loadUI();
+  const svcSource = fs.readFileSync(p.resolve(__dirname, '../src/services/public-pages.mjs'), 'utf8')
+    .replace(/^import .*;\r?\n/gm, '')
+    .replace(/export /g, '');
+  const svcCtx = vm.createContext({loadConfig: () => ({}), PROJECT: 'test', devAppCheck: async () => '', specializedReadersConfig: {}, initializeApp: () => ({}), getApps: () => [], initializeFirestore: () => ({}), doc: () => ({}), getDocFromServer: async () => ({}), collection: () => ({}), query: () => ({}), where: () => ({}), limit: () => ({}), getDocsFromServer: async () => ({}), URL, TextEncoder});
+  vm.runInContext(svcSource, svcCtx);
+  const {normalizePublicSection, normalizeTimelineItem} = svcCtx;
+
+  const validMedia = 'edm_' + '12ab34cd'.repeat(3) + '56ef';
+  const sec = parsePublicSection({
+    id: 'sec_media',
+    type: 'IMAGE_TEXT',
+    title: 'Foto oficial',
+    text: 'Texto',
+    imageUrl: 'data:image/webp;base64,AAAA',
+    imageMediaId: validMedia,
+    imageAlt: 'Logo <script>x()</script> GEAPA',
+    order: 1,
+    published: true
+  });
+  a.equal(sec.imageUrl, '');
+  a.equal(sec.imageMediaId, validMedia);
+  a.equal(sec.imageAlt, 'Logo  GEAPA');
+
+  const badId = parsePublicSection({
+    id: 'sec_bad',
+    type: 'TEXT',
+    title: 'Ok',
+    imageMediaId: '../evil',
+    order: 2,
+    published: true
+  });
+  a.equal(badId.imageMediaId, '');
+
+  const svcSec = normalizePublicSection(sec);
+  a.equal(svcSec.imageMediaId, validMedia);
+  a.equal(svcSec.imageAlt, 'Logo  GEAPA');
+
+  // Public rendering without preview map never renders data: URLs; private preview map accepts verified data:image/webp only.
+  a(!renderSectionHtml(sec).includes('<img'));
+  const privHtml = renderSectionHtml(sec, {[validMedia]: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4'});
+  a(privHtml.includes('alt="Logo  GEAPA"'));
+  a(privHtml.includes('data:image/webp;base64,UklGRh4AAABXRUJQVlA4'));
+
+  const item = parseTimelineItem({
+    id: 'marco_media',
+    year: 2026,
+    title: 'Marco com mídia',
+    description: 'Detalhes',
+    imageUrl: '',
+    imageMediaId: validMedia,
+    imageAlt: 'Marco histórico',
+    order: 1,
+    published: true,
+    sanitized: true,
+    schemaVersion: 'geapa-public-v2.1'
+  });
+  a.equal(item.imageMediaId, validMedia);
+  a.equal(normalizeTimelineItem(item).imageAlt, 'Marco histórico');
+  a(renderTimelineHtml([item], {[validMedia]: 'data:image/webp;base64,UklGRh4AAABXRUJQVlA4'}).includes('alt="Marco histórico"'));
+});

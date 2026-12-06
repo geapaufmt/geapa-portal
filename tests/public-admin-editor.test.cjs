@@ -236,6 +236,12 @@ test('DEV and PROD act-browser-client and act-session expose editorial endpoints
     const built = fs.readFileSync(p.join(__dirname, '../dist', env, asset.url), 'utf8');
     a(/['"]\/admin\/conteudo-publico['"]/.test(built), env);
     a(/['"]\/admin\/conteudo-publico\/editar['"]/.test(built), env);
+    a(/['"]\/admin\/conteudo-publico\/midia['"]/.test(built), env);
+  }
+  for (const rel of ['src/services/act-browser-client.mjs', 'config/variants/dev/src/services/act-browser-client.mjs']) {
+    const code = fs.readFileSync(p.resolve(__dirname, '..', rel), 'utf8');
+    a(code.includes("route==='/admin/conteudo-publico/midia'"), rel);
+    a(code.includes('editorialConfig:specializedReadersConfig'), rel);
   }
 });
 
@@ -260,6 +266,30 @@ test('public admin editor renders home/about/timeline/history shells and escapes
     mod.resetEditorialStateForTest();
     const view = createEditorFixture();
     view.pages.home.draft.title = 'Início <script>alert(1)</script>';
+    view.pages.home.draft.sections[0].imageMediaId = 'edm_' + 'a'.repeat(28);
+    view.pages.home.draft.sections[0].imageAlt = 'Foto <script>bad()</script> campo';
+    view.mediaRefs = {
+      ['edm_' + 'a'.repeat(28)]: {
+        id: 'edm_' + 'a'.repeat(28),
+        revision: 1,
+        name: 'campo-ufmt.webp',
+        mime: 'image/webp',
+        size: 120000,
+        sha256: 'b'.repeat(64),
+        width: 1280,
+        height: 720,
+        thumbMime: 'image/webp',
+        thumbSize: 9000,
+        thumbSha256: 'c'.repeat(64),
+        altText: 'Foto',
+        status: 'IN_DRAFT',
+        draftTargetsCount: 1,
+        publishedTargetsCount: 0,
+        historyRefCount: 1,
+        createdAt: 1764000000000,
+        updatedAt: 1764000000000
+      }
+    };
     mod.setEditorialViewForTest(view);
 
     const html = mod.renderEditorialShell();
@@ -269,6 +299,13 @@ test('public admin editor renders home/about/timeline/history shells and escapes
     a(html.includes('data-editor-tab="history"'));
     a(html.includes('value="Início &lt;script&gt;alert(1)&lt;/script&gt;"'));
     a(!html.includes('<script>alert(1)</script>'));
+    a(!html.includes('<script>bad()</script>'));
+    a(html.includes('data-media-dropzone="section:0"'));
+    a(html.includes('data-editor-action="media-pick-file"'));
+    a(html.includes('data-editor-action="media-open-library"'));
+    a(html.includes('data-editor-action="media-clear"'));
+    a(html.includes('campo-ufmt.webp'));
+    a(html.includes('1280×720 px'));
     a(html.includes('data-editor-action="section-add"'));
     a(html.includes('data-editor-action="section-up"'));
     a(html.includes('data-editor-action="section-down"'));

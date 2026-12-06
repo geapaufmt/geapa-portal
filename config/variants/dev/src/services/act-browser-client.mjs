@@ -67,7 +67,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
  const activityCommands=createControlledSave({auth,db,storage,fetchImpl,activityOperations:true});
  const projectionRecovery=createProjectionRecovery({auth,db,storage,fetchImpl,config:projectionRecoveryConfig,record:v=>console.info(JSON.stringify({stage:'PROJECTION_RECOVERY_DEV',...v}))});
  const specializedReaders=createSpecializedReaders({auth,db,config:specializedReadersConfig,fetchImpl,record:v=>console.info(JSON.stringify({stage:'ACT_READER_DEV',...v}))});
- const storageFiles=createStorageClient({auth,db,config:storageConfig,fetchImpl});
+ const storageFiles=createStorageClient({auth,db,config:storageConfig,editorialConfig:specializedReadersConfig,fetchImpl,editorialAttest:()=>institutionalAppCheck(db.app,specializedReadersConfig.siteKey)});
  const storageFlow=createStorageFlow({auth,db,storage,fetchImpl,files:storageFiles});
  const workspaceReaders=createSpecializedReaders({auth,db,config:workspaceReadersConfig,fetchImpl,action:'workspaceDownload'});
  const portalRead=q=>specializedReaders.scope(q.route)?specializedReaders.read(q):request('core.act.portal-read.v13',q);
@@ -214,6 +214,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
   if(route==='/admin/gestao-institucional/visibilidade'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);need(['preview','execute','status'].includes(q.phase));return {ok:true,data:await institutionalVisibility.run(q.phase,q.payload)};}
   if(route==='/admin/gestao-institucional/editar'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);need(['preview','execute','status'].includes(q.phase));return {ok:true,data:await institutionalEditor.run(q.phase,q.payload)};}
   if(route==='/admin/conteudo-publico/editar'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);need(['preview','execute','status'].includes(q.phase));const data=await editorialEditor.run(q.phase,q.payload);if(typeof document!=='undefined'&&data?.publicUpdate)document.dispatchEvent(new CustomEvent('portal:public-content-updated',{detail:data}));return {ok:true,data};}
+  if(route==='/admin/conteudo-publico/midia'){if(params?.phase==='transfer'){exact(params,['phase','outboxId','bytes',...('onProgress'in params?['onProgress']:[]),...('signal'in params?['signal']:[])]);return {ok:true,data:await storageFiles.uploadEditorial(params.outboxId,params.bytes,{onProgress:params.onProgress||null,signal:params.signal||null})};}const q=JSON.parse(params.payload);exact(q,['phase','payload']);need(['asset','progress','finalize'].includes(q.phase));if(q.phase==='asset')return {ok:true,data:await storageFiles.fetchEditorialAsset(q.payload)};if(q.phase==='progress')return {ok:true,data:await storageFiles.editorialProgress(q.payload.outboxId)};return {ok:true,data:await storageFiles.finalizeEditorial(q.payload)};}
   let payload;try{payload=memberWriteRoutes.includes(route)&&params&&Object.getPrototypeOf(params)===Object.prototype&&!Object.hasOwn(params,'payload')?params:JSON.parse(params.payload);}catch{fail('SCHEMA_UNSUPPORTED')}
   if(route==='/v2/apresentacoes/titulo-eixo/registrar'&&payload.arquivo){
    const {arquivo,requestId,...registration}=payload,id=registration.idApresentacao,t=auth.capture(),shown=presentationGenerations.get(id);
