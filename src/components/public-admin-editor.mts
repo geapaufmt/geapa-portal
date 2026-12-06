@@ -1,4 +1,4 @@
-import {esc,header,formatDateTimePtBr} from './design-system.mjs';
+import {esc,header,formatDateTimePtBr,openDetailDialog,closeDetailDialog} from './design-system.mjs';
 import {
   PUBLIC_SCHEMA_VERSION,
   parsePublicPage,
@@ -249,6 +249,44 @@ let processorLoader: (() => Promise<ImageProcessorModule>) | null = null;
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v));
 const active = (): boolean => typeof window !== 'undefined' && (window as Host).PortalGeapaNavigation?.getRotaAtual() === ROUTE_ID;
 const root = (): HTMLElement | null => (typeof document === 'undefined' ? null : document.getElementById('public-admin-content'));
+const libraryModal = (): HTMLElement | null => (typeof document === 'undefined' ? null : document.getElementById('editorial-media-library'));
+
+function closeLibraryDialog(): void {
+  const modal = libraryModal();
+  state.library.open = false;
+  state.library.targetSlot = '';
+  if (modal) {
+    closeDetailDialog(modal, true);
+    modal.remove();
+  }
+}
+
+function syncLibraryModal(): void {
+  if (typeof document === 'undefined') return;
+  const existing = libraryModal();
+  if (!state.library.open || getAccessStatus() !== 'ALLOWED' || !active()) {
+    if (existing) {
+      closeDetailDialog(existing, true);
+      existing.remove();
+    }
+    return;
+  }
+  const markup = renderEditorialMediaLibrary(state.library, state.mediaThumbs, state.busy);
+  if (!markup) return;
+  const modal = existing || document.createElement('div');
+  if (!existing) {
+    modal.id = 'editorial-media-library';
+    modal.className = 'modal-backdrop media-library-modal';
+    modal.hidden = true;
+  }
+  modal.innerHTML = markup;
+  if (!modal.isConnected) document.body.append(modal);
+  openDetailDialog(modal, () => {
+    state.library.open = false;
+    state.library.targetSlot = '';
+    modal.remove();
+  });
+}
 
 function getAccessStatus(): string {
   const ctx = (window as Host).PortalDevContext;
@@ -565,7 +603,6 @@ export function renderEditorialShell(): string {
     `<p class="editor-message" role="${state.messageKind}" aria-live="polite">${esc(state.message)}</p>` +
     (state.needsRecovery ? `<div class="editor-reconciliation"><button type="button" data-editor-action="recover" ${state.busy ? 'disabled' : ''}>Recuperar operação anterior</button></div>` : '') +
     body +
-    renderEditorialMediaLibrary(state.library, state.mediaThumbs, state.busy) +
     `<section class="editor-preview" id="public-editor-preview" aria-label="Pré-visualização privada"${state.previewHtml ? '' : ' hidden'}>` +
     (state.previewHtml ? `<h2>${esc(state.previewTitle)}</h2>${state.previewHtml}` : '') +
     `</section>`
@@ -577,10 +614,12 @@ function render(): void {
   if (!target || !active()) return;
   const status = getAccessStatus();
   if (status !== 'ALLOWED') {
+    closeLibraryDialog();
     renderAccessGate(target);
     return;
   }
   target.innerHTML = renderEditorialShell();
+  syncLibraryModal();
   void scheduleMissingThumbs();
 }
 
@@ -829,7 +868,7 @@ async function scheduleMissingThumbs(): Promise<void> {
     await Promise.all(list.slice(i, i + 3).map(async id => {
       const url = await fetchMediaAsset(id, 'thumb');
       if (!url || epoch !== state.generation || !active()) return;
-      root()?.querySelectorAll(`[data-media-pending-thumb="${id}"]`).forEach(placeholder => {
+      const applyThumb = (scope: HTMLElement | null) => scope?.querySelectorAll(`[data-media-pending-thumb="${id}"]`).forEach(placeholder => {
         const img = document.createElement('img');
         img.src = url;
         img.alt = state.mediaRefs[id]?.altText || state.mediaRefs[id]?.name || 'Miniatura editorial';
@@ -837,6 +876,8 @@ async function scheduleMissingThumbs(): Promise<void> {
         img.decoding = 'async';
         placeholder.replaceWith(img);
       });
+      applyThumb(root());
+      applyThumb(libraryModal());
     }));
   }
 }
@@ -1308,8 +1349,7 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
     return;
   }
   if (action === 'media-library-close') {
-    state.library.open = false;
-    state.library.targetSlot = '';
+    closeLibraryDialog();
     render();
     return;
   }
@@ -1335,8 +1375,7 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
         imageUrl: '',
         imageAlt: slotValue(state.library.targetSlot)?.imageAlt || item.altText || ''
       });
-      state.library.open = false;
-      state.library.targetSlot = '';
+      closeLibraryDialog();
       setMessage(`Imagem "${item.name}" selecionada da biblioteca. Salve o rascunho para vincular.`);
       render();
     }
@@ -1541,6 +1580,7 @@ function discardPrivateView(): void {
   viewIdentity = undefined;
   if (viewExpiry !== undefined) window.clearTimeout(viewExpiry);
   if (viewRenewal !== undefined) window.clearTimeout(viewRenewal);
+  closeLibraryDialog();
   resetEditorialStateForTest();
   root()?.replaceChildren();
 }
@@ -1650,11 +1690,11 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   document.addEventListener('portal:act-session-suspended', discardPrivateView);
 
   document.addEventListener('input', e => {
-    if (e.target instanceof Element && root()?.contains(e.target)) handleFieldChange(e.target);
+    if (e.target instanceof Element && (root()?.contains(e.target) || libraryModal()?.contains(e.target))) handleFieldChange(e.target);
   });
 
   document.addEventListener('change', e => {
-    if (e.target instanceof Element && root()?.contains(e.target)) handleFieldChange(e.target);
+    if (e.target instanceof Element && (root()?.contains(e.target) || libraryModal()?.contains(e.target))) handleFieldChange(e.target);
   });
 
   document.addEventListener('dragover', e => {
@@ -1703,7 +1743,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
       return;
     }
     const actionBtn = e.target.closest<HTMLElement>('[data-editor-action]');
-    if (actionBtn && root()?.contains(actionBtn) && !actionBtn.hasAttribute('disabled')) {
+    if (actionBtn && (root()?.contains(actionBtn) || libraryModal()?.contains(actionBtn)) && !actionBtn.hasAttribute('disabled')) {
       const action = actionBtn.dataset.editorAction || '';
       if (action === 'save') return; // handled by form submit or explicit button
       void handleAction(action, actionBtn);

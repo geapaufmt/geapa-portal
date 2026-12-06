@@ -51,7 +51,7 @@
 .media-rights-note { font-size: var(--geapa-text-xs); color: var(--geapa-text-secondary); margin: 0; }
 .media-advanced-url { border-top: 1px solid var(--geapa-border-subtle); padding-top: 8px; }
 .media-advanced-url summary { cursor: pointer; font-size: var(--geapa-text-sm); font-weight: 600; color: var(--geapa-text-secondary); padding: 4px 0; }
-.media-library-backdrop { margin-top: 20px; border: 2px solid var(--geapa-brand-primary); border-radius: var(--geapa-radius-lg); background: var(--geapa-surface-card); padding: 18px; box-shadow: var(--geapa-shadow-md, 0 8px 24px rgba(0,0,0,0.12)); display: grid; gap: 14px; }
+.media-library-panel { width: min(880px, 100%); max-height: 90vh; overflow-y: auto; display: grid; gap: 14px; }
 .media-library-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px; }
 .media-library-filters { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto; gap: 10px; align-items: end; }
 .media-library-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; }

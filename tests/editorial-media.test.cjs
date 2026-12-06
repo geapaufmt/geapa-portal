@@ -306,15 +306,26 @@ test('public-admin-editor JSDOM flow: upload deduplication, paginated library se
     a(dom.window.document.getElementById('public-admin-content').innerHTML.includes('colheita.webp'));
     a(dom.window.document.querySelector('#public-editor-form').dataset.geapaDirty === 'true');
 
-    // 2. Open library modal & archive available item cleanly
-    dom.window.document.querySelector('[data-editor-action="media-open-library"]').click();
+    // 2. Open library modal & archive available item cleanly (Design System V2 dialog)
+    const openBtn = dom.window.document.querySelector('[data-editor-action="media-open-library"]');
+    openBtn.focus();
+    openBtn.click();
     await new Promise(r => setTimeout(r, 20));
-    a(dom.window.document.getElementById('editorial-media-library'));
+    const libModal = dom.window.document.getElementById('editorial-media-library');
+    a(libModal);
+    a.equal(libModal.hidden, false);
+    a(libModal.classList.contains('modal-backdrop'));
+    a(libModal.querySelector('.modal-panel'));
     a(dom.window.document.querySelector('[data-editor-action="media-library-archive"]'));
 
     dom.window.document.querySelector('[data-editor-action="media-library-archive"]').click();
     await new Promise(r => setTimeout(r, 20));
     a(apiCalls.some(([, r, prm]) => r === '/admin/conteudo-publico/editar' && prm.payload.includes('MEDIA_ARCHIVE')));
+
+    // Escape closes modal cleanly via PortalDesign dialog runtime
+    dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    a.equal(dom.window.document.getElementById('editorial-media-library'), null);
+    a.equal(dom.window.document.activeElement, openBtn);
 
     // 3. Logout wipes UI & private state cleanly
     dom.window.document.dispatchEvent(new dom.window.CustomEvent('portal:act-session-cleared'));

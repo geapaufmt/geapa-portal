@@ -252,11 +252,11 @@ export function renderEditorialMediaLibrary(
     : `<p role="status">${lib.loading ? 'Consultando biblioteca de imagens no Core…' : 'Nenhuma imagem encontrada nesta consulta.'}</p>`;
 
   return (
-    `<section class="media-library-backdrop" id="editorial-media-library" role="dialog" aria-modal="true" aria-labelledby="editorial-media-library-title">` +
-    `<header class="media-library-head">` +
+    `<section class="modal-panel media-library-panel" role="dialog" aria-modal="true" aria-labelledby="editorial-media-library-title" tabindex="-1">` +
+    `<header class="modal-topbar media-library-head">` +
     `<div><h2 id="editorial-media-library-title">Biblioteca de Imagens Editoriais</h2>` +
     `<p>Mostrando ${lib.items.length} de ${lib.total} imagens · Página ${lib.page} de ${lib.pages} (${lib.pageSize} por página)</p></div>` +
-    `<button type="button" data-editor-action="media-library-close" ${busy ? 'disabled' : ''}>Fechar biblioteca</button>` +
+    `<button type="button" data-admin-modal-close data-editor-action="media-library-close" ${busy ? 'disabled' : ''}>Fechar biblioteca</button>` +
     `</header>` +
     (lib.error ? `<p class="editor-message" role="alert">${esc(lib.error)}</p>` : '') +
     `<div class="media-library-filters">` +
