@@ -21,7 +21,7 @@ export function createStorageClient({auth,db,config,fetchImpl=fetch,attest}){
   }
   if(progress.state!=='UPLOADED')fail('COMMAND_PENDING');return call('storageFinalize',{effectRef},t);
  }
- const scope=(kind,id)=>enabled()&&config[kind]?.includes(id);
+ const scope=(kind,id)=>enabled()&&(config[kind]?.includes(id)||config.resourceScope==='CANONICAL_CYCLE'&&['activityIds','presentationIds'].includes(kind)&&typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id)&&config.actorUids?.includes(auth.capture().uid));
  function scopeDownload(route,params){return enabled()&&config.actorUids?.includes(auth.capture().uid)&&['/v2/justificativas/documento/arquivo','/v2/apresentacoes/material/arquivo','/v2/apresentacoes/foto/arquivo'].includes(route);}
  async function download(route,params){
   if(!scopeDownload(route,params))fail('CONTRACT_NOT_AVAILABLE');const t=auth.capture(),first=await call('storageDownload',{route,params,offset:0,length:0},t),d=first.data;
