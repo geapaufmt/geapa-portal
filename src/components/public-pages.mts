@@ -409,7 +409,7 @@ export function renderTimelineHtml(items: TimelineItem[], mediaPreviewUrls?: Rec
     const displaySrc = previewSrc || (item.imageUrl && /^https:\/\//.test(item.imageUrl) ? item.imageUrl : '');
     const isImage = Boolean(displaySrc);
     const altText = item.imageAlt || item.title;
-    const dateFormatted = item.date ? `<small class="geapa-timeline-date">${esc(item.date)}</small>` : '';
+    const dateFormatted = item.date ? `<small class="geapa-timeline-date">${esc(formatDatePtBr(item.date, item.date))}</small>` : '';
     return `<article class="geapa-record geapa-timeline-card" data-timeline-id="${esc(item.id)}"><div class="geapa-timeline-badge">${badge(item.year, true)}${dateFormatted}</div><h3>${esc(item.title)}</h3><p class="geapa-record-text">${esc(item.description)}</p>${isImage ? `<div class="geapa-record-media"><img src="${esc(displaySrc)}" alt="${esc(altText)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></div>` : ''}</article>`;
   }).join('');
 

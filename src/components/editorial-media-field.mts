@@ -84,6 +84,9 @@ export interface EditorialMediaFieldOptions {
   mediaConfig?: EditorialMediaConfig | undefined;
   uploadProgress?: EditorialUploadProgress | null | undefined;
   pendingRecovery?: PendingMediaSession | null | undefined;
+  localPreviewSrc?: string | undefined;
+  slotError?: string | undefined;
+  slotNotice?: string | undefined;
   busy?: boolean | undefined;
 }
 
@@ -122,11 +125,17 @@ export function renderEditorialMediaField(opts: EditorialMediaFieldOptions): str
     mediaConfig,
     uploadProgress,
     pendingRecovery,
+    localPreviewSrc,
+    slotError,
+    slotNotice,
     busy
   } = opts;
 
   const isManaged = /^edm_[a-f0-9]{28}$/.test(imageMediaId || '');
-  const hasExternalUrl = !isManaged && /^https:\/\/firebasestorage\.googleapis\.com/i.test(imageUrl || '');
+  const hasExternalUrl = !isManaged && /^https:\/\/firebasestorage\.googleapis\.com(?::443)?(?:[/?#]|$)/i.test(imageUrl || '') && !/^https:\/\/[^/]*@/i.test(imageUrl || '');
+  const safeLocalPreview = !isManaged && !hasExternalUrl && typeof localPreviewSrc === 'string' && /^(?:blob:|data:image\/(?:webp|png|jpeg);base64,)/.test(localPreviewSrc)
+    ? localPreviewSrc
+    : '';
   const activeUpload = uploadProgress && uploadProgress.slotKey === slotKey ? uploadProgress : null;
   const activeRecovery = pendingRecovery && pendingRecovery.slotKey === slotKey ? pendingRecovery : null;
   const maxKb = Math.round((mediaConfig?.maxFileBytes || 1536 * 1024) / 1024);
@@ -135,19 +144,23 @@ export function renderEditorialMediaField(opts: EditorialMediaFieldOptions): str
   const urlFieldAttr = `${urlAttr}="${esc(fieldPrefix)}imageUrl"`;
 
   let previewBlock = '';
-  if (isManaged || hasExternalUrl) {
+  if (isManaged || hasExternalUrl || safeLocalPreview) {
     const thumbImg = isManaged
       ? (previewSrc
           ? `<img src="${esc(previewSrc)}" alt="${esc(imageAlt || mediaInfo?.name || 'Pré-visualização editorial')}" loading="lazy" decoding="async">`
           : `<span class="media-preview-placeholder" data-media-pending-thumb="${esc(imageMediaId)}">Carregando miniatura segura…</span>`)
-      : `<img src="${esc(imageUrl)}" alt="${esc(imageAlt || 'Imagem por link HTTPS')}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
+      : safeLocalPreview
+        ? `<img src="${esc(safeLocalPreview)}" alt="${esc(imageAlt || 'Pré-visualização local imediata')}" loading="lazy" decoding="async">`
+        : `<img src="${esc(imageUrl)}" alt="${esc(imageAlt || 'Imagem por link HTTPS')}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
 
-    const badgeStatus = isManaged ? (mediaInfo?.status || 'AVAILABLE') : 'EXTERNAL';
-    const badgeLabel = isManaged ? (STATUS_LABELS[badgeStatus] || 'Gerenciada no Portal') : 'Link HTTPS externo';
-    const headline = isManaged ? (mediaInfo?.name || imageMediaId) : 'Imagem referenciada por endereço HTTPS';
+    const badgeStatus = isManaged ? (mediaInfo?.status || 'AVAILABLE') : safeLocalPreview ? 'LOCAL_PREVIEW' : 'EXTERNAL';
+    const badgeLabel = isManaged ? (STATUS_LABELS[badgeStatus] || 'Gerenciada no Portal') : safeLocalPreview ? 'Enviando imagem…' : 'Link HTTPS externo';
+    const headline = isManaged ? (mediaInfo?.name || imageMediaId) : safeLocalPreview ? 'Pré-visualização local selecionada' : 'Imagem referenciada por endereço HTTPS';
     const details = isManaged && mediaInfo
       ? `${mediaInfo.width}×${mediaInfo.height} px · ${formatMediaSize(mediaInfo.size)} · WebP otimizado`
-      : (isManaged ? 'Identificador editorial ativo no Core' : imageUrl);
+      : safeLocalPreview
+        ? 'Validando, otimizando e enviando imagem ao Core…'
+        : (isManaged ? 'Identificador editorial ativo no Core' : imageUrl);
 
     previewBlock =
       `<div class="media-preview-card">` +
@@ -186,6 +199,8 @@ export function renderEditorialMediaField(opts: EditorialMediaFieldOptions): str
     `<span class="geapa-record-subid">Otimização automática para WebP (até ${maxRes} px · ${maxKb} KB)</span>` +
     `</div>` +
     previewBlock +
+    (slotError ? `<div class="media-slot-feedback is-error" role="alert" data-media-slot-error="${esc(slotKey)}">${esc(slotError)}</div>` : '') +
+    (!slotError && slotNotice ? `<div class="media-slot-feedback is-status" role="status" data-media-slot-notice="${esc(slotKey)}">${esc(slotNotice)}</div>` : '') +
     recoveryHtml +
     progressHtml +
     `<div class="media-dropzone" data-media-dropzone="${esc(slotKey)}">` +
@@ -209,7 +224,7 @@ export function renderEditorialMediaField(opts: EditorialMediaFieldOptions): str
     `<input type="text" maxlength="300" placeholder="Descreva objetivamente o que aparece na imagem" ${altAttr} value="${esc(imageAlt || '')}" ${busy ? 'disabled' : ''}>` +
     `</label>` +
     `<p class="media-rights-note">Envie apenas imagens institucionais autorizadas pelo GEAPA. Metadados de câmera e localização (EXIF/GPS) são removidos automaticamente no navegador antes do envio.</p>` +
-    `<details class="media-advanced-url"${hasExternalUrl ? ' open' : ''}>` +
+    `<details class="media-advanced-url"${hasExternalUrl || !!(imageUrl || '').trim() ? ' open' : ''}>` +
     `<summary>Usar link HTTPS externo (compatibilidade avançada)</summary>` +
     `<label>Link HTTPS da imagem<input type="url" maxlength="2000" placeholder="https://firebasestorage.googleapis.com/..." ${urlFieldAttr} value="${esc(imageUrl || '')}" ${busy ? 'disabled' : ''}></label>` +
     `</details>` +

@@ -250,7 +250,9 @@ export async function processEditorialImage(file, options = {}) {
   if (!SUPPORTED_IMAGE_MIMES.includes(detectedMime)) {
     fail('MEDIA_FORMAT_UNSUPPORTED', 'Formato inválido. Utilize apenas arquivos JPG, PNG ou WebP verdadeiros.');
   }
-  if (file.type && !SUPPORTED_IMAGE_MIMES.includes(String(file.type).toLowerCase())) {
+  const rawType = String(file.type || '').toLowerCase();
+  const normalizedFileMime = rawType === 'image/jpg' || rawType === 'image/pjpeg' ? 'image/jpeg' : rawType;
+  if (normalizedFileMime && !SUPPORTED_IMAGE_MIMES.includes(normalizedFileMime)) {
     fail('MEDIA_FORMAT_UNSUPPORTED', 'O tipo MIME informado pelo navegador não corresponde a JPG, PNG ou WebP.');
   }
 

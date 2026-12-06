@@ -147,7 +147,8 @@ test('public pages UI renders sections and timeline cards escaping markup', asyn
   ]);
 
   a(timelineHtml.includes('2026'));
-  a(timelineHtml.includes('2026-09-09'));
+  a(timelineHtml.includes('09/09/2026'));
+  a(!timelineHtml.includes('2026-09-09'));
   a(timelineHtml.includes('Marco Histórico'));
 });
 

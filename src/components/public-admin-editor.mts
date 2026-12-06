@@ -174,6 +174,9 @@ interface EditorState {
   mediaRefs: Record<string, EditorialMediaSummary>;
   mediaThumbs: Map<string, string>;
   mediaMasters: Map<string, string>;
+  slotPreviews: Map<string, string>;
+  slotErrors: Record<string, string>;
+  slotNotices: Record<string, string>;
   uploadProgress: EditorialUploadProgress | null;
   pendingRecovery: PendingMediaSession | null;
   library: EditorialMediaLibraryState;
@@ -217,6 +220,9 @@ const state: EditorState = {
   mediaRefs: {},
   mediaThumbs: new Map<string, string>(),
   mediaMasters: new Map<string, string>(),
+  slotPreviews: new Map<string, string>(),
+  slotErrors: {},
+  slotNotices: {},
   uploadProgress: null,
   pendingRecovery: null,
   library: emptyLibraryState()
@@ -224,8 +230,48 @@ const state: EditorState = {
 
 let activeUploadController: AbortController | null = null;
 let pendingMasterBytes: { outboxId: string; bytes: Uint8Array; thumbBase64: string } | null = null;
+let persistentPicker: HTMLInputElement | null = null;
 const pendingThumbLoads = new Set<string>();
 const pendingMasterLoads = new Set<string>();
+
+function revokeSlotPreview(slotKey: string): void {
+  const existing = state.slotPreviews.get(slotKey);
+  if (existing && existing.startsWith('blob:') && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+    try { URL.revokeObjectURL(existing); } catch {}
+  }
+  state.slotPreviews.delete(slotKey);
+}
+
+function clearAllSlotPreviews(): void {
+  for (const key of [...state.slotPreviews.keys()]) revokeSlotPreview(key);
+}
+
+function ensurePersistentPicker(): HTMLInputElement | null {
+  if (typeof document === 'undefined' || !document.body) return null;
+  if (persistentPicker && persistentPicker.isConnected) return persistentPicker;
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.hidden = true;
+  input.accept = 'image/jpeg,image/png,image/webp';
+  input.setAttribute('data-media-persistent-picker', '');
+  input.addEventListener('change', () => {
+    const slotKey = input.dataset.mediaPickerFor || '';
+    const file = input.files?.[0];
+    input.value = '';
+    if (slotKey && file && active()) void uploadEditorialSlotFile(slotKey, file);
+  });
+  document.body.appendChild(input);
+  persistentPicker = input;
+  return input;
+}
+
+function isAllowedExternalImageUrl(value: string): boolean {
+  const u = value.trim();
+  if (!u) return true;
+  return !/[\u0000-\u0020\u007f<>"'\\]/.test(u) &&
+    /^https:\/\/firebasestorage\.googleapis\.com(?::443)?(?:[/?#]|$)/i.test(u) &&
+    !/^https:\/\/[^/]*@/i.test(u);
+}
 type ImageProcessorModule = {
   processEditorialImage: (file: File, options?: Record<string, unknown>) => Promise<{
     name: string;
@@ -429,6 +475,9 @@ function renderSectionEditor(s: EditorialSection, index: number, total: number, 
       mediaConfig: state.view?.mediaConfig,
       uploadProgress: state.uploadProgress,
       pendingRecovery: state.pendingRecovery,
+      localPreviewSrc: state.slotPreviews.get(slotKey),
+      slotError: state.slotErrors[slotKey],
+      slotNotice: state.slotNotices[slotKey],
       busy: isLocked
     }) +
     `<div class="editor-grid">` +
@@ -530,6 +579,9 @@ function renderTimelineEditor(): string {
       mediaConfig: state.view?.mediaConfig,
       uploadProgress: state.uploadProgress,
       pendingRecovery: state.pendingRecovery,
+      localPreviewSrc: state.slotPreviews.get('timeline'),
+      slotError: state.slotErrors['timeline'],
+      slotNotice: state.slotNotices['timeline'],
       busy: isLocked
     }) +
     `<label>Ordem<input type="number" min="0" max="10000" step="1" data-tfield="order" value="${esc(d.order)}"></label>` +
@@ -695,6 +747,9 @@ async function runCommand(input: Record<string, unknown>, successText: string): 
       state.orderDirty = false;
       state.previewHtml = '';
       state.previewTitle = '';
+      state.slotErrors = {};
+      state.slotNotices = {};
+      clearAllSlotPreviews();
       if (exec.action === 'TIMELINE_SAVE_DRAFT' && exec.targetId && state.timelineDraft) {
         state.timelineDraft.id = exec.targetId;
       }
@@ -983,13 +1038,17 @@ async function finishMediaFinalize(pending: PendingMediaSession, uploadStartedAt
   if (thumbUrl) state.mediaThumbs.set(media.id, thumbUrl);
   pendingMasterBytes = null;
   savePendingMedia(null);
+  revokeSlotPreview(pending.slotKey);
+  delete state.slotErrors[pending.slotKey];
   applySlotMedia(pending.slotKey, {
     imageMediaId: media.id,
     imageUrl: '',
     imageAlt: slotValue(pending.slotKey)?.imageAlt || media.altText || ''
   });
   const uploadMs = Math.max(1, Math.round(Date.now() - uploadStartedAt));
-  setMessage(`Imagem "${media.name}" otimizada e enviada (${media.width}×${media.height} · ${formatMediaSize(media.size)} em ${uploadMs} ms). Salve o rascunho para vincular.`);
+  const okMsg = `Imagem "${media.name}" otimizada e enviada (${media.width}×${media.height} · ${formatMediaSize(media.size)} em ${uploadMs} ms). Salve o rascunho para vincular.`;
+  state.slotNotices[pending.slotKey] = okMsg;
+  setMessage(okMsg);
 }
 
 async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<void> {
@@ -997,6 +1056,15 @@ async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<voi
   const epoch = state.generation;
   const controller = new AbortController();
   activeUploadController = controller;
+  revokeSlotPreview(slotKey);
+  delete state.slotErrors[slotKey];
+  delete state.slotNotices[slotKey];
+  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined' && file instanceof Blob) {
+    try {
+      const localUrl = URL.createObjectURL(file);
+      if (localUrl) state.slotPreviews.set(slotKey, localUrl);
+    } catch {}
+  }
   state.uploadProgress = { slotKey, phase: 'PROCESSING', percent: 8, loaded: 0, total: file.size || 1, summary: 'Validando e otimizando imagem para WebP (removendo metadados EXIF/GPS)…' };
   setMessage('Processando imagem editorial no navegador…');
   render();
@@ -1008,6 +1076,11 @@ async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<voi
     const processed = await proc.processEditorialImage(file, { cropMode, mediaConfig: state.view?.mediaConfig });
     if (epoch !== state.generation || controller.signal.aborted) return;
 
+    const thumbLocal = toDataImageUrl('image/webp', processed.thumbBase64);
+    if (thumbLocal) {
+      revokeSlotPreview(slotKey);
+      state.slotPreviews.set(slotKey, thumbLocal);
+    }
     const currentAlt = (slotValue(slotKey)?.imageAlt || '').trim();
     updateProgressUi(slotKey, 25, `Otimizada: ${formatMediaSize(processed.originalBytes)} → ${formatMediaSize(processed.compressedBytes)} (WebP ${processed.width}×${processed.height}, ${processed.savingsPercent}% de economia). Preparando envio…`);
 
@@ -1035,9 +1108,12 @@ async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<voi
       state.mediaRefs[existing.id] = existing;
       const thumbUrl = toDataImageUrl('image/webp', processed.thumbBase64);
       if (thumbUrl) state.mediaThumbs.set(existing.id, thumbUrl);
+      revokeSlotPreview(slotKey);
       applySlotMedia(slotKey, { imageMediaId: existing.id, imageUrl: '', imageAlt: currentAlt || existing.altText || '' });
       savePendingMedia(null);
-      setMessage(`Imagem idêntica já cadastrada na biblioteca ("${existing.name}") reutilizada sem reenvio.`);
+      const dupMsg = `Imagem idêntica já cadastrada na biblioteca ("${existing.name}") reutilizada sem reenvio. Salve o rascunho para vincular.`;
+      state.slotNotices[slotKey] = dupMsg;
+      setMessage(dupMsg);
       return;
     }
 
@@ -1079,15 +1155,20 @@ async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<voi
     await finishMediaFinalize(pending, uploadStartedAt);
   } catch (e: unknown) {
     if (epoch !== state.generation) return;
+    revokeSlotPreview(slotKey);
     const code = (e as { code?: string })?.code || '';
     if (code === 'ABORTED' || (e instanceof Error && e.name === 'AbortError')) {
-      setMessage('Envio cancelado. Se desejar, retome ou envie outra imagem.', 'alert');
+      const cancelMsg = 'Envio cancelado. Se desejar, retome ou envie outra imagem.';
+      state.slotErrors[slotKey] = cancelMsg;
+      setMessage(cancelMsg, 'alert');
     } else if (['ACCESS_REVOKED', 'AUTHORIZATION_DENIED', 'M13_AUTHZ_DENIED', 'STALE_AUTHORIZATION'].includes(code)) {
       discardPrivateView();
       render();
       return;
     } else {
-      setMessage(e instanceof Error ? e.message : 'Falha ao processar ou enviar imagem.', 'alert');
+      const errMsg = e instanceof Error ? e.message : 'Falha ao processar ou enviar imagem.';
+      state.slotErrors[slotKey] = errMsg;
+      setMessage(errMsg, 'alert');
     }
   } finally {
     if (activeUploadController === controller) activeUploadController = null;
@@ -1252,6 +1333,51 @@ function updateDirtyIndicator(): void {
   if (preview && state.dirty) preview.hidden = true;
 }
 
+function syncExternalUrlSlotFeedback(slotKey: string, value: string): void {
+  const trimmed = value.trim();
+  const field = root()?.querySelector<HTMLElement>(`[data-media-field="${slotKey}"]`);
+  if (!trimmed) {
+    delete state.slotErrors[slotKey];
+    delete state.slotNotices[slotKey];
+  } else if (!isAllowedExternalImageUrl(trimmed)) {
+    state.slotErrors[slotKey] = 'Link externo não suportado: informe uma URL HTTPS do Firebase Storage (https://firebasestorage.googleapis.com/...) ou utilize "Enviar nova imagem" / "Escolher da biblioteca".';
+    delete state.slotNotices[slotKey];
+  } else {
+    delete state.slotErrors[slotKey];
+    state.slotNotices[slotKey] = 'Link HTTPS válido reconhecido. Salve o rascunho para registrar.';
+  }
+  if (!field) return;
+  field.querySelectorAll('.media-slot-feedback').forEach(el => el.remove());
+  const dropzone = field.querySelector('.media-dropzone');
+  const feedbackText = state.slotErrors[slotKey] || state.slotNotices[slotKey] || '';
+  if (feedbackText && dropzone) {
+    const div = document.createElement('div');
+    div.className = `media-slot-feedback ${state.slotErrors[slotKey] ? 'is-error' : 'is-status'}`;
+    div.setAttribute('role', state.slotErrors[slotKey] ? 'alert' : 'status');
+    div.textContent = feedbackText;
+    field.insertBefore(div, dropzone);
+  }
+  const existingCard = field.querySelector('.media-preview-card');
+  if (trimmed && isAllowedExternalImageUrl(trimmed)) {
+    const img = existingCard?.querySelector('img');
+    if (img && existingCard?.querySelector('.media-badge')?.getAttribute('data-status') === 'EXTERNAL') {
+      img.src = trimmed;
+      const span = existingCard.querySelector('.media-meta-list > span');
+      if (span) span.textContent = trimmed;
+    } else {
+      const activeTag = document.activeElement?.getAttribute('data-field') || document.activeElement?.getAttribute('data-tfield') || '';
+      render();
+      if (activeTag) {
+        const restored = root()?.querySelector<HTMLInputElement>(`[data-field="${activeTag}"],[data-tfield="${activeTag}"]`);
+        if (restored) {
+          restored.focus();
+          try { restored.setSelectionRange(restored.value.length, restored.value.length); } catch {}
+        }
+      }
+    }
+  }
+}
+
 function handleFieldChange(target: Element): void {
   if (!active() || state.busy) return;
   if (target instanceof HTMLInputElement && target.dataset.mediaInput && target.files?.[0]) {
@@ -1280,14 +1406,18 @@ function handleFieldChange(target: Element): void {
       if (parts[0] === 'title') state.pageDraft.title = target.value;
       else if (parts[0] === 'subtitle') state.pageDraft.subtitle = target.value;
       else if (parts[0] === 'sections' && parts.length === 3) {
-        const sec = state.pageDraft.sections[Number(parts[1])];
+        const secIndex = Number(parts[1]);
+        const sec = state.pageDraft.sections[secIndex];
         const key = parts[2] as keyof EditorialSection;
         if (sec) {
           if (key === 'published' && target instanceof HTMLInputElement) sec.published = target.checked;
           else if (key === 'order') sec.order = Number(target.value);
           else {
             (sec as unknown as Record<string, unknown>)[key] = target.value;
-            if (key === 'imageUrl' && target.value.trim()) sec.imageMediaId = '';
+            if (key === 'imageUrl') {
+              if (target.value.trim()) sec.imageMediaId = '';
+              syncExternalUrlSlotFeedback(`section:${secIndex}`, target.value);
+            }
           }
         }
       }
@@ -1303,7 +1433,10 @@ function handleFieldChange(target: Element): void {
       if (key === 'year' || key === 'order') state.timelineDraft[key] = Number(target.value);
       else if (key === 'date' || key === 'title' || key === 'description' || key === 'imageUrl' || key === 'imageAlt') {
         state.timelineDraft[key] = target.value;
-        if (key === 'imageUrl' && target.value.trim()) state.timelineDraft.imageMediaId = '';
+        if (key === 'imageUrl') {
+          if (target.value.trim()) state.timelineDraft.imageMediaId = '';
+          syncExternalUrlSlotFeedback('timeline', target.value);
+        }
       }
       state.dirty = true;
       state.previewHtml = '';
@@ -1320,12 +1453,23 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
   }
   if (action === 'media-pick-file') {
     const slotKey = el.dataset.mediaSlot || '';
-    const input = root()?.querySelector<HTMLInputElement>(`input[data-media-input="${slotKey}"]`);
-    input?.click();
+    if (!slotKey) return;
+    const picker = ensurePersistentPicker();
+    if (picker) {
+      picker.dataset.mediaPickerFor = slotKey;
+      picker.value = '';
+      picker.click();
+    } else {
+      const input = root()?.querySelector<HTMLInputElement>(`input[data-media-input="${slotKey}"]`);
+      input?.click();
+    }
     return;
   }
   if (action === 'media-clear') {
     const slotKey = el.dataset.mediaSlot || '';
+    revokeSlotPreview(slotKey);
+    delete state.slotErrors[slotKey];
+    delete state.slotNotices[slotKey];
     applySlotMedia(slotKey, { imageMediaId: '', imageUrl: '', imageAlt: '' });
     setMessage('Referência de imagem removida do rascunho. Salve para aplicar no Core.');
     render();
@@ -1369,14 +1513,19 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
     const mediaId = el.dataset.mediaId || '';
     const item = state.library.items.find(it => it.id === mediaId) || state.mediaRefs[mediaId];
     if (item && state.library.targetSlot) {
+      const targetSlot = state.library.targetSlot;
       state.mediaRefs[item.id] = item;
-      applySlotMedia(state.library.targetSlot, {
+      revokeSlotPreview(targetSlot);
+      delete state.slotErrors[targetSlot];
+      applySlotMedia(targetSlot, {
         imageMediaId: item.id,
         imageUrl: '',
-        imageAlt: slotValue(state.library.targetSlot)?.imageAlt || item.altText || ''
+        imageAlt: slotValue(targetSlot)?.imageAlt || item.altText || ''
       });
       closeLibraryDialog();
-      setMessage(`Imagem "${item.name}" selecionada da biblioteca. Salve o rascunho para vincular.`);
+      const libMsg = `Imagem "${item.name}" selecionada da biblioteca. Salve o rascunho para vincular.`;
+      state.slotNotices[targetSlot] = libMsg;
+      setMessage(libMsg);
       render();
     }
     return;
@@ -1581,6 +1730,8 @@ function discardPrivateView(): void {
   viewIdentity = undefined;
   if (viewExpiry !== undefined) window.clearTimeout(viewExpiry);
   if (viewRenewal !== undefined) window.clearTimeout(viewRenewal);
+  persistentPicker?.remove();
+  persistentPicker = null;
   closeLibraryDialog();
   resetEditorialStateForTest();
   root()?.replaceChildren();
@@ -1650,6 +1801,9 @@ export function resetEditorialStateForTest(): void {
   state.mediaRefs = {};
   state.mediaThumbs.clear();
   state.mediaMasters.clear();
+  clearAllSlotPreviews();
+  state.slotErrors = {};
+  state.slotNotices = {};
   state.uploadProgress = null;
   state.pendingRecovery = null;
   state.library = emptyLibraryState();
@@ -1684,7 +1838,6 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     if (viewIdentity !== (window as Host).PortalDevContext?.identityScope) discardPrivateView();
     if (getAccessStatus() !== 'ALLOWED') { discardPrivateView(); render(); return; }
     if (active() && !state.view && !state.loading) void load();
-    else if (active()) render();
   });
 
   document.addEventListener('portal:act-session-cleared', discardPrivateView);

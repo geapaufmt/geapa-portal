@@ -1,5 +1,5 @@
 /** Presentation of already-authorized DTOs. No policy or domain decision lives here. */
-import {esc,header,actionDisclosure,detailFacts,badge,statusBadge,statusToneFor} from './design-system.mjs';
+import {esc,header,actionDisclosure,detailFacts,badge,statusBadge,statusToneFor,type StatusTone} from './design-system.mjs';
 export interface Semester {id:string;label:string;civilStart:string;civilEnd:string;status:string;revision:number;cycleId?:string|null}
 export interface Cycle {id:string;label:string;civilStart:string;civilEnd:string;status:string;revision:number;configRevision?:string|null;canEdit?:boolean;canManageParameters?:boolean}
 export interface Governance {cycles:Cycle[];semesters:Semester[];policies:{id:string;label:string}[];canCreateCycle:boolean;canSaveSemester:boolean}
@@ -37,8 +37,21 @@ const memberLabel=(v:string)=>memberLabels[v]??v.toLocaleLowerCase('pt-BR').repl
 export function linkRequestCard(v:LinkRequest):string {
  return `<article class="geapa-record" data-geapa-card tabindex="0" aria-label="Solicitação ${esc(v.idSolicitacao)}"><div class="geapa-record-head"><div><button type="button" class="geapa-record-title" data-geapa-primary data-admin-vinculo-detail="${esc(v.idSolicitacao)}">${esc(memberLabel(v.tipo||''))}</button><small class="geapa-record-subid">${esc(v.idSolicitacao)}</small></div>${statusBadge(memberLabel(v.status||''),statusToneFor(v.status||'','vinculo'))}</div>${detailFacts([['Modalidade',memberLabel(v.modalidade||'')],['Semestre de referência',v.idSemestre||'Não informado']])}<p class="geapa-detail-note">Consultar pedido e ações autorizadas</p></article>`;
 }
-export interface Invitation {enrollmentId:string;name:string;emailMasked?:string;status:string;expired?:boolean;canSend?:boolean;canResend?:boolean;canCancel?:boolean;canReview?:boolean;canResolve?:boolean;canAmend?:boolean;canConfirmAdmission?:boolean;membershipType?:string|null;approvalReference?:string|null;reviewState?:string;reviewNote?:string}
-export const invitationLabels:Record<string,string>={PRE_REGISTERED:'Aguardando convite',INVITED:'Convite disponível no Portal',ACCEPTED:'Aguardando conclusão cadastral',DECLINED:'Recusado',CANCELLED:'Cancelado',COMPLETED:'Ingresso concluído'};
+export interface Invitation {enrollmentId:string;name:string;emailMasked?:string;status:string;expired?:boolean;canSend?:boolean;canResend?:boolean;canCancel?:boolean;canReview?:boolean;canResolve?:boolean;canAmend?:boolean;canConfirmAdmission?:boolean;membershipType?:string|null;approvalReference?:string|null;approvedOn?:string|null;reviewState?:string;reviewNote?:string;notificationMode?:string}
+export const invitationLabels:Record<string,string>={PRE_REGISTERED:'Aguardando confirmação / convite',INVITED:'Convite disponível no Portal',ACCEPTED:'Em conclusão cadastral',DECLINED:'Recusado pelo candidato',CANCELLED:'Cancelado',COMPLETED:'Ingresso concluído'};
+export function operationalInvitationStatus(v:Invitation):{label:string;tone:StatusTone} {
+ if(v.status==='COMPLETED')return {label:'Ingresso concluído · vínculo ativado',tone:'completed'};
+ if(v.status==='CANCELLED')return {label:'Ingresso cancelado',tone:'unavailable'};
+ if(v.status==='DECLINED')return {label:'Convite recusado pelo candidato',tone:'unavailable'};
+ if(v.status==='INVITED')return {label:v.expired?'Convite no Portal com prazo expirado':'Convite disponível no Portal · aguardando aceite',tone:'pending'};
+ if(v.status==='ACCEPTED')return {label:v.approvalReference?'Em conclusão cadastral pelo candidato':'Aceito · aguardando confirmação de admissão (RH)',tone:'pending'};
+ if(v.status==='PRE_REGISTERED'){
+  if(!v.approvalReference)return {label:'Pré-cadastro salvo · aguardando confirmação de admissão (RH)',tone:'pending'};
+  if(v.reviewState==='CORRECTION_REQUESTED')return {label:'Admissão confirmada · correção solicitada pela Presidência',tone:'pending'};
+  return {label:'Admissão confirmada · aguardando disponibilização do convite',tone:'pending'};
+ }
+ return {label:invitationLabels[v.status]||v.status,tone:statusToneFor(v.status,'vinculo')};
+}
 export function invitationCard(v:Invitation):string {
  const acknowledge=v.canReview&&['PENDING','RESOLVED'].includes(v.reviewState||'');
  const reviewActions=(acknowledge?'<button type="button" data-invitation-action="ACKNOWLEDGE">Registrar ciência</button>':'')+
@@ -46,8 +59,11 @@ export function invitationCard(v:Invitation):string {
   (v.canResolve?'<button type="button" data-invitation-action="RESOLVE_CORRECTION">Informar correção realizada</button>':'');
  const states:Record<string,string>={PENDING:'Aguardando ciência',ACKNOWLEDGED:'Ciência registrada',CORRECTION_REQUESTED:'Correção solicitada',RESOLVED:'Correção informada'};
  const actions=reviewActions+(v.canConfirmAdmission?'<button type="button" data-invitation-action="CONFIRM_ADMISSION">Confirmar admissão</button>':'')+(v.canAmend?'<button type="button" data-invitation-action="AMEND">Corrigir cadastro</button>':'')+(v.canSend?'<button type="button" data-invitation-action="SEND">Disponibilizar convite</button>':'')+(v.canResend?'<button type="button" data-invitation-action="RESEND">Renovar convite</button>':'')+(v.canCancel?'<button type="button" data-invitation-action="CANCEL">Cancelar convite</button>':'');
- const entry=['INVITED','ACCEPTED'].includes(v.status)?'<p>O candidato deve entrar no Portal com a Conta Google do e-mail cadastrado para acessar <a href="/#/ingresso" target="_blank" rel="noopener">seu ingresso</a>. Nenhum e-mail foi enviado por esta ação.</p>':'';
- return `<article class="geapa-record geapa-invitation" data-geapa-filterable data-geapa-status="${esc(v.status)}" data-enrollment-id="${esc(v.enrollmentId)}"><div class="geapa-record-head"><div><small class="geapa-record-id">${esc(v.enrollmentId)}</small><h3>${esc(v.name)}</h3></div>${actions?actionDisclosure(actions):''}</div>${acknowledge?'<label><input type="checkbox" data-batch-review> Selecionar para ciência</label>':''}<p>${esc(v.membershipType==='MEMBRO_EFETIVO'?'Membro efetivo':v.membershipType==='MEMBRO_INGRESSANTE'?'Membro ingressante':'Categoria ainda não definida')} ${esc(v.approvalReference)}</p>${v.reviewState?' <p>'+esc(states[v.reviewState])+' '+esc(v.reviewNote)+'</p>':''}<p>${esc(v.emailMasked||'Contato não disponível nesta consulta')}</p><div class="geapa-record-status">${badge(invitationLabels[v.status]||v.status)}${v.expired&&v.canResend?badge('Prazo expirado',true):''}</div>${entry}</article>`;
+ const opStatus=operationalInvitationStatus(v);
+ const approvedDate=v.approvedOn&&/^\d{4}-\d{2}-\d{2}$/.test(v.approvedOn)?v.approvedOn.split('-').reverse().join('/'):v.approvedOn||'';
+ const admissionLine=v.membershipType==='MEMBRO_EFETIVO'?'Membro efetivo':v.membershipType==='MEMBRO_INGRESSANTE'?'Membro ingressante':'Categoria ainda não definida';
+ const entry=['INVITED','ACCEPTED'].includes(v.status)?'<p>Convite disponibilizado no Portal para acesso com a Conta Google do e-mail cadastrado em <a href="/#/ingresso" target="_blank" rel="noopener">seu ingresso</a>. Nenhum e-mail foi enviado por esta ação.</p>':'';
+ return `<article class="geapa-record geapa-invitation" data-geapa-filterable data-geapa-status="${esc(v.status)}" data-enrollment-id="${esc(v.enrollmentId)}"><div class="geapa-record-head"><div><small class="geapa-record-id">${esc(v.enrollmentId)}</small><h3>${esc(v.name)}</h3></div>${actions?actionDisclosure(actions):''}</div>${acknowledge?'<label><input type="checkbox" data-batch-review> Selecionar para ciência</label>':''}<p>${esc(admissionLine)}${v.approvalReference?` · ${esc(v.approvalReference)}`:''}${approvedDate?` · Decisão em ${esc(approvedDate)}`:''}</p>${v.reviewState?' <p>'+esc(states[v.reviewState]||v.reviewState)+' '+esc(v.reviewNote)+'</p>':''}<p>${esc(v.emailMasked||'Contato não disponível nesta consulta')}</p><div class="geapa-record-status">${statusBadge(opStatus.label,opStatus.tone)}${v.expired&&v.canResend?badge('Prazo expirado',true):''}</div>${entry}</article>`;
 }
 declare global {interface Window {PortalMemberDesign:{linkRequestCard:typeof linkRequestCard;invitationCard:typeof invitationCard;invitationLabels:typeof invitationLabels}}}
 if(typeof window!=='undefined')window.PortalMemberDesign=Object.freeze({linkRequestCard,invitationCard,invitationLabels});
