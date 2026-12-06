@@ -1059,10 +1059,18 @@ async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<voi
   revokeSlotPreview(slotKey);
   delete state.slotErrors[slotKey];
   delete state.slotNotices[slotKey];
-  if (typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function' && typeof Blob !== 'undefined' && file instanceof Blob) {
+  if (typeof FileReader !== 'undefined' && typeof Blob !== 'undefined' && file instanceof Blob) {
     try {
-      const localUrl = URL.createObjectURL(file);
-      if (localUrl) state.slotPreviews.set(slotKey, localUrl);
+      const reader = new FileReader();
+      reader.onload = () => {
+        if (epoch !== state.generation || controller.signal.aborted) return;
+        if (state.uploadProgress?.slotKey !== slotKey || state.slotPreviews.has(slotKey)) return;
+        const dataUrl = typeof reader.result === 'string' ? reader.result : '';
+        if (!dataUrl.startsWith('data:image/')) return;
+        state.slotPreviews.set(slotKey, dataUrl);
+        render();
+      };
+      reader.readAsDataURL(file);
     } catch {}
   }
   state.uploadProgress = { slotKey, phase: 'PROCESSING', percent: 8, loaded: 0, total: file.size || 1, summary: 'Validando e otimizando imagem para WebP (removendo metadados EXIF/GPS)…' };
@@ -1720,7 +1728,8 @@ let viewIdentity: string | undefined;
 let viewExpiry: number | undefined;
 let viewRenewal: number | undefined;
 
-function discardPrivateView(): void {
+function discardPrivateView(preserveTab = false): void {
+  const keptTab = preserveTab ? state.tab : 'home';
   state.generation++;
   activeUploadController?.abort();
   activeUploadController = null;
@@ -1734,6 +1743,7 @@ function discardPrivateView(): void {
   persistentPicker = null;
   closeLibraryDialog();
   resetEditorialStateForTest();
+  if (preserveTab) state.tab = keptTab;
   root()?.replaceChildren();
 }
 
@@ -1742,7 +1752,7 @@ function scheduleViewExpiry(view: EditorialAdminView): void {
   if (viewExpiry !== undefined) window.clearTimeout(viewExpiry);
   if (viewRenewal !== undefined) window.clearTimeout(viewRenewal);
   const remaining = view.validUntil - Date.now();
-  viewExpiry = window.setTimeout(() => { discardPrivateView(); if (active()) void load(); }, remaining);
+  viewExpiry = window.setTimeout(() => { discardPrivateView(active()); if (active()) void load(); }, remaining);
   if (remaining <= 5000) return;
   viewRenewal = window.setTimeout(async () => {
     try {
@@ -1750,10 +1760,10 @@ function scheduleViewExpiry(view: EditorialAdminView): void {
       if (state.view !== view) return;
       const fresh = result?.data;
       if (!result?.ok || !fresh || getAccessStatus() !== 'ALLOWED' || fresh.validUntil <= Date.now()) {
-        discardPrivateView(); render(); return;
+        discardPrivateView(active()); render(); return;
       }
       if (fresh.canManagePages !== view.canManagePages || fresh.canManageTimeline !== view.canManageTimeline) {
-        discardPrivateView(); acceptView(fresh); render(); return;
+        discardPrivateView(true); acceptView(fresh); render(); return;
       }
       view.validUntil = fresh.validUntil;
       scheduleViewExpiry(view);
@@ -1830,18 +1840,33 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 
   document.addEventListener('portal:navigationchange', () => {
-    discardPrivateView();
-    if (active()) void load();
+    if (!active()) {
+      discardPrivateView(false);
+      return;
+    }
+    const currentIdentity = (window as Host).PortalDevContext?.identityScope;
+    if (viewIdentity !== undefined && viewIdentity !== currentIdentity) {
+      discardPrivateView(false);
+    }
+    if (!state.view && !state.loading) void load();
   });
 
   document.addEventListener('portal:act-context-ready', () => {
-    if (viewIdentity !== (window as Host).PortalDevContext?.identityScope) discardPrivateView();
-    if (getAccessStatus() !== 'ALLOWED') { discardPrivateView(); render(); return; }
+    const currentIdentity = (window as Host).PortalDevContext?.identityScope;
+    if (viewIdentity !== undefined && viewIdentity !== currentIdentity) discardPrivateView(false);
+    if (getAccessStatus() !== 'ALLOWED') { discardPrivateView(false); render(); return; }
     if (active() && !state.view && !state.loading) void load();
   });
 
-  document.addEventListener('portal:act-session-cleared', discardPrivateView);
-  document.addEventListener('portal:act-session-suspended', discardPrivateView);
+  document.addEventListener('portal:act-session-cleared', () => discardPrivateView(false));
+  document.addEventListener('portal:act-session-suspended', (e: Event) => {
+    const detail = (e as CustomEvent<{ transient?: boolean }>).detail;
+    const currentIdentity = (window as Host).PortalDevContext?.identityScope;
+    if (detail?.transient === true && active() && getAccessStatus() !== 'SIGNED_OUT' && (viewIdentity === undefined || viewIdentity === currentIdentity)) {
+      return;
+    }
+    discardPrivateView(active() && getAccessStatus() !== 'SIGNED_OUT');
+  });
 
   document.addEventListener('input', e => {
     if (e.target instanceof Element && (root()?.contains(e.target) || libraryModal()?.contains(e.target))) handleFieldChange(e.target);

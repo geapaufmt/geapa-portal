@@ -53,6 +53,7 @@ test('SF-002: persistent file picker survives portal:act-context-ready, renders 
   const prevElement = global.Element;
   const prevBlob = global.Blob;
   const prevURL = global.URL;
+  const prevFileReader = global.FileReader;
   t.after(() => {
     global.window = prevWindow;
     global.document = prevDoc;
@@ -64,13 +65,14 @@ test('SF-002: persistent file picker survives portal:act-context-ready, renders 
     global.Element = prevElement;
     global.Blob = prevBlob;
     global.URL = prevURL;
+    global.FileReader = prevFileReader;
   });
 
   w.HTMLElement.prototype.getClientRects = function() { return this.closest('[hidden]') ? [] : [{}]; };
   w.HTMLElement.prototype.scrollIntoView = () => {};
-  w.URL.createObjectURL = () => 'blob:https://test.invalid/local-preview-1';
-  let revoked = 0;
-  w.URL.revokeObjectURL = () => { revoked++; };
+  let createdObjectUrls = 0;
+  w.URL.createObjectURL = () => { createdObjectUrls++; return 'blob:https://test.invalid/local-preview-1'; };
+  w.URL.revokeObjectURL = () => {};
 
   const mediaId = 'edm_' + '1'.repeat(28);
   const outboxId = 'a'.repeat(32);
@@ -155,6 +157,7 @@ test('SF-002: persistent file picker survives portal:act-context-ready, renders 
   global.Element = w.Element;
   global.Blob = w.Blob;
   global.URL = w.URL;
+  global.FileReader = w.FileReader;
 
   const mod = await import(pathToFileURL(p.join(ROOT, 'dist/prod/assets/act-ui/public-admin-editor.mjs')) + '?t=' + Date.now());
   mod.setEditorialProcessorForTest(async () => ({
@@ -200,12 +203,57 @@ test('SF-002: persistent file picker survives portal:act-context-ready, renders 
   urlInput.dispatchEvent(new w.Event('input', {bubbles: true}));
   a.ok(d.querySelector('[data-media-field="timeline"] .media-preview-card img'));
 
-  // Run upload on slot -> immediate preview + upload + finalize
+  // Run upload on slot -> CSP-safe data: immediate preview (never blob:), plus transient suspend & same-route nav keep timeline tab alive
+  let releaseProc;
+  mod.setEditorialProcessorForTest(async () => ({
+    processEditorialImage: async () => {
+      await new Promise(resolve => { releaseProc = resolve; });
+      return {
+        name: 'marco.webp', mime: 'image/webp', thumbMime: 'image/webp',
+        originalBytes: 2048, compressedBytes: 1024, thumbSize: 256, width: 800, height: 600,
+        sha256: 'b'.repeat(64), thumbSha256: 'e'.repeat(64),
+        masterBytes: makeWebpHeader(1024), thumbBase64: Buffer.from(makeWebpHeader(64)).toString('base64'),
+        savingsPercent: 50, processingMs: 5
+      };
+    }
+  }));
   const blobFile = new w.Blob([makeJpegHeader(64)], {type: 'image/jpeg'});
-  await mod.runEditorialUploadForTest('timeline', blobFile);
+  const pendingUpload = mod.runEditorialUploadForTest('timeline', blobFile);
+  await new Promise(r => setTimeout(r, 40));
+  const immediateImg = d.querySelector('[data-media-field="timeline"] .media-preview-card img');
+  a.ok(immediateImg);
+  a(immediateImg.getAttribute('src').startsWith('data:image/'), 'Local preview must use CSP-safe data: URL, never blob:');
+  a.equal(createdObjectUrls, 0);
+  // Transient background suspension or same-route navigation must not reset tab or abort upload
+  d.dispatchEvent(new w.CustomEvent('portal:act-session-suspended', {detail: {reason: 'PROOF_EXPIRED', transient: true}}));
+  d.dispatchEvent(new w.Event('portal:navigationchange'));
   await tick();
-  a.ok(revoked >= 1);
+  a.equal(d.querySelector('[data-editor-tab="timeline"]')?.getAttribute('aria-current'), 'page');
+  releaseProc();
+  await pendingUpload;
+  await tick();
   a.match(d.querySelector('[data-media-field="timeline"] .media-slot-feedback.is-status').textContent, /Salve o rascunho/i);
+
+  // Explicit session clear resets cleanly
+  d.dispatchEvent(new w.Event('portal:act-session-cleared'));
+  await tick();
+  a.equal(d.getElementById('public-admin-content').textContent, '');
+  d.dispatchEvent(new w.Event('portal:navigationchange'));
+  await tick();
+  await tick();
+  d.querySelector('[data-editor-tab="timeline"]').click();
+  await tick();
+  d.querySelector('[data-editor-action="timeline-edit"]').click();
+  await tick();
+  mod.setEditorialProcessorForTest(async () => ({
+    processEditorialImage: async () => ({
+      name: 'marco.webp', mime: 'image/webp', thumbMime: 'image/webp',
+      originalBytes: 2048, compressedBytes: 1024, thumbSize: 256, width: 800, height: 600,
+      sha256: 'b'.repeat(64), thumbSha256: 'e'.repeat(64),
+      masterBytes: makeWebpHeader(1024), thumbBase64: Buffer.from(makeWebpHeader(64)).toString('base64'),
+      savingsPercent: 50, processingMs: 5
+    })
+  }));
 
   // Failed upload shows inline error inside .media-field (not only at page top)
   rejectUpload = true;

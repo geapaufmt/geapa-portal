@@ -133,7 +133,7 @@ export function renderEditorialMediaField(opts: EditorialMediaFieldOptions): str
 
   const isManaged = /^edm_[a-f0-9]{28}$/.test(imageMediaId || '');
   const hasExternalUrl = !isManaged && /^https:\/\/firebasestorage\.googleapis\.com(?::443)?(?:[/?#]|$)/i.test(imageUrl || '') && !/^https:\/\/[^/]*@/i.test(imageUrl || '');
-  const safeLocalPreview = !isManaged && !hasExternalUrl && typeof localPreviewSrc === 'string' && /^(?:blob:|data:image\/(?:webp|png|jpeg);base64,)/.test(localPreviewSrc)
+  const safeLocalPreview = typeof localPreviewSrc === 'string' && /^data:image\/(?:webp|png|jpeg);base64,/.test(localPreviewSrc)
     ? localPreviewSrc
     : '';
   const activeUpload = uploadProgress && uploadProgress.slotKey === slotKey ? uploadProgress : null;
@@ -145,21 +145,21 @@ export function renderEditorialMediaField(opts: EditorialMediaFieldOptions): str
 
   let previewBlock = '';
   if (isManaged || hasExternalUrl || safeLocalPreview) {
-    const thumbImg = isManaged
-      ? (previewSrc
-          ? `<img src="${esc(previewSrc)}" alt="${esc(imageAlt || mediaInfo?.name || 'Pré-visualização editorial')}" loading="lazy" decoding="async">`
-          : `<span class="media-preview-placeholder" data-media-pending-thumb="${esc(imageMediaId)}">Carregando miniatura segura…</span>`)
-      : safeLocalPreview
-        ? `<img src="${esc(safeLocalPreview)}" alt="${esc(imageAlt || 'Pré-visualização local imediata')}" loading="lazy" decoding="async">`
+    const thumbImg = safeLocalPreview
+      ? `<img src="${esc(safeLocalPreview)}" alt="${esc(imageAlt || 'Pré-visualização local imediata')}" loading="lazy" decoding="async">`
+      : isManaged
+        ? (previewSrc
+            ? `<img src="${esc(previewSrc)}" alt="${esc(imageAlt || mediaInfo?.name || 'Pré-visualização editorial')}" loading="lazy" decoding="async">`
+            : `<span class="media-preview-placeholder" data-media-pending-thumb="${esc(imageMediaId)}">Carregando miniatura segura…</span>`)
         : `<img src="${esc(imageUrl)}" alt="${esc(imageAlt || 'Imagem por link HTTPS')}" loading="lazy" decoding="async" referrerpolicy="no-referrer">`;
 
-    const badgeStatus = isManaged ? (mediaInfo?.status || 'AVAILABLE') : safeLocalPreview ? 'LOCAL_PREVIEW' : 'EXTERNAL';
-    const badgeLabel = isManaged ? (STATUS_LABELS[badgeStatus] || 'Gerenciada no Portal') : safeLocalPreview ? 'Enviando imagem…' : 'Link HTTPS externo';
-    const headline = isManaged ? (mediaInfo?.name || imageMediaId) : safeLocalPreview ? 'Pré-visualização local selecionada' : 'Imagem referenciada por endereço HTTPS';
-    const details = isManaged && mediaInfo
-      ? `${mediaInfo.width}×${mediaInfo.height} px · ${formatMediaSize(mediaInfo.size)} · WebP otimizado`
-      : safeLocalPreview
-        ? 'Validando, otimizando e enviando imagem ao Core…'
+    const badgeStatus = safeLocalPreview ? 'LOCAL_PREVIEW' : isManaged ? (mediaInfo?.status || 'AVAILABLE') : 'EXTERNAL';
+    const badgeLabel = safeLocalPreview ? 'Enviando imagem…' : isManaged ? (STATUS_LABELS[badgeStatus] || 'Gerenciada no Portal') : 'Link HTTPS externo';
+    const headline = safeLocalPreview ? 'Pré-visualização local selecionada' : isManaged ? (mediaInfo?.name || imageMediaId) : 'Imagem referenciada por endereço HTTPS';
+    const details = safeLocalPreview
+      ? 'Validando, otimizando e enviando imagem ao Core…'
+      : isManaged && mediaInfo
+        ? `${mediaInfo.width}×${mediaInfo.height} px · ${formatMediaSize(mediaInfo.size)} · WebP otimizado`
         : (isManaged ? 'Identificador editorial ativo no Core' : imageUrl);
 
     previewBlock =
