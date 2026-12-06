@@ -259,39 +259,15 @@
 }
 
 .member-registration-card {
-  display: flex;
-  flex-direction: column;
-  width: min(900px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
-  max-height: calc(100dvh - 32px);
-  overflow: hidden;
+  width: min(920px, calc(100vw - 32px));
 }
 
 .member-registration-card .portal-modal-header {
   flex: 0 0 auto;
 }
 
-.member-registration-card [data-member-registration-content],
-.member-registration-card [data-member-registration-form] {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-}
-
 .member-registration-scroll {
-  flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-right: 4px;
-}
-
-.member-registration-card .portal-modal-actions {
-  position: static;
-  flex: 0 0 auto;
-  margin: 14px 0 0;
-  padding: 14px 0 0;
 }
 
 .member-registration-grid {
