@@ -382,3 +382,46 @@ test('SF-001: integrated Registrar ingresso supports 3 Core-governed modalities,
   a.match(listText, /aguardando disponibilização do convite/);
   a.match(listText, /Convite disponível no Portal · aguardando aceite/);
 });
+
+test('SF-001 admin-membros does not query /admin/membros when members context is temporarily unavailable after registration', async () => {
+  const vm = require('node:vm');
+  const dom = new JSDOM('<!doctype html><html><body><main><div id="admin-membros-content"></div></main></body></html>');
+  const w = dom.window;
+  const d = w.document;
+  const apiGets = [];
+  w.PortalDevContext = {members: {available: false, canRegister: true, canConfirmAdmission: true, canReadDirectory: false, canReadPeople: false}};
+  w.PortalGeapaNavigation = {getRotaAtual: () => 'admin-membros'};
+  w.PortalGeapaUi = {
+    escaparHtml: (s) => String(s ?? ''),
+    hidratarLoadersLocais: () => {}
+  };
+  w.PortalDesign = {header: (title, _desc, action) => `<h1>${title}</h1><div>${action || ''}</div>`};
+  w.PortalGeapaMemberRegistration = {renderAction: () => '<button data-member-registration-open>Registrar ingresso</button>'};
+  w.PortalGeapaApi = {
+    apiGet: async (route) => {
+      apiGets.push(route);
+      return {ok: false, status: 403, message: 'Acesso negado'};
+    },
+    apiPost: async () => ({ok: false})
+  };
+  const ctx = vm.createContext({
+    window: w,
+    document: d,
+    CustomEvent: w.CustomEvent,
+    setTimeout: w.setTimeout.bind(w),
+    clearTimeout: w.clearTimeout.bind(w),
+    Intl
+  });
+  const code = fs.readFileSync(p.join(ROOT, 'src/modules/admin-membros.js'), 'utf8');
+  vm.runInContext(code, ctx);
+  d.dispatchEvent(new w.CustomEvent('portal:memberregistered'));
+  await new Promise((r) => setTimeout(r, 15));
+  a.deepEqual(apiGets, []);
+
+  // Once members context hydrates without directory/people permissions, render header cleanly without /admin/membros
+  w.PortalDevContext.members.available = true;
+  d.dispatchEvent(new w.CustomEvent('portal:members-session-ready'));
+  await new Promise((r) => setTimeout(r, 15));
+  a.deepEqual(apiGets, []);
+  a.match(d.getElementById('admin-membros-content').textContent, /Ingresso de membros/);
+});
