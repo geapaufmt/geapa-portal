@@ -6,28 +6,28 @@
       "id": "2026.12.06.2",
       "releaseRef": "2026.12.06.2",
       "publishedDate": "2026-12-06",
-      "title": "Simplificação do ingresso de membros e correção de imagens da Linha do Tempo",
-      "summary": "Unificação do fluxo de registro e confirmação de ingresso em uma única etapa com retomada segura de falhas e correção da seleção, pré-visualização imediata e publicação de imagens na Linha do Tempo.",
+      "title": "Simplificação do ingresso de membros e ajustes na publicação de imagens editoriais",
+      "summary": "Unificação do registro e da confirmação de admissão em uma única etapa com retomada segura de falhas e aprimoramento da publicação de imagens pela biblioteca na Gestão Editorial.",
       "categories": {
         "design": {
           "label": "Design e experiência",
           "items": [
             "Formulário único para registrar ingresso em duas seções objetivas, com confirmação explícita em um único passo e rótulos claros no acompanhamento de ingressos.",
-            "Pré-visualização local imediata da imagem selecionada na Gestão Editorial, com mensagens de validação exibidas diretamente junto ao campo de mídia."
+            "Preservação da aba ativa e exibição de mensagens claras de validação junto ao campo de mídia na Gestão Editorial."
           ]
         },
         "functional": {
           "label": "Melhorias funcionais",
           "items": [
             "Operadores com autorização de Administração e RH agora podem salvar o pré-cadastro, confirmar a admissão e disponibilizar o convite no Portal na mesma operação, mantendo as opções intermediárias e a retomada sem duplicidade em caso de falha parcial.",
-            "Seleção de arquivos, envio por arrastar e soltar, escolha na biblioteca, links externos autorizados e publicação de marcos da Linha do Tempo com imagem funcionam de forma estável mesmo durante renovações automáticas da sessão."
+            "Seleção de imagens existentes na biblioteca, links externos autorizados, pré-visualização privada e publicação de marcos da Linha do Tempo com imagem na área pública (envio direto de novos arquivos em ajuste contínuo)."
           ]
         },
         "technical": {
           "label": "Melhorias técnicas",
           "items": [
             "Exposição autorizada das capacidades de admissão e convite no contexto operacional de membros e ajuste das regras públicas da Linha do Tempo para contemplar identificadores e textos alternativos de mídia.",
-            "Formatação localizada das datas civis exibidas na Linha do Tempo pública e aceite de variações padrão do tipo MIME JPEG após validação por assinatura binária."
+            "Formatação localizada das datas civis exibidas na Linha do Tempo pública e vinculação direta da leitura pública de imagens no armazenamento à autorização vigente de publicação."
           ]
         }
       }
