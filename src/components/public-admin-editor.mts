@@ -17,6 +17,7 @@ import {
   type EditorialMediaConfig,
   type EditorialUploadProgress,
   type PendingMediaSession,
+  type PendingMediaTarget,
   type EditorialMediaLibraryState
 } from './editorial-media-field.mjs';
 
@@ -474,7 +475,7 @@ function renderSectionEditor(s: EditorialSection, index: number, total: number, 
       previewSrc: mediaId ? state.mediaThumbs.get(mediaId) : undefined,
       mediaConfig: state.view?.mediaConfig,
       uploadProgress: state.uploadProgress,
-      pendingRecovery: state.pendingRecovery,
+      pendingRecovery: pendingForSlot(slotKey),
       localPreviewSrc: state.slotPreviews.get(slotKey),
       slotError: state.slotErrors[slotKey],
       slotNotice: state.slotNotices[slotKey],
@@ -578,7 +579,7 @@ function renderTimelineEditor(): string {
       previewSrc: timelineMediaId ? state.mediaThumbs.get(timelineMediaId) : undefined,
       mediaConfig: state.view?.mediaConfig,
       uploadProgress: state.uploadProgress,
-      pendingRecovery: state.pendingRecovery,
+      pendingRecovery: pendingForSlot('timeline'),
       localPreviewSrc: state.slotPreviews.get('timeline'),
       slotError: state.slotErrors['timeline'],
       slotNotice: state.slotNotices['timeline'],
@@ -974,6 +975,77 @@ function applySlotMedia(slotKey: string, patch: { imageMediaId?: string; imageUr
   }
 }
 
+function isValidPendingTarget(target: unknown): target is PendingMediaTarget {
+  if (!target || typeof target !== 'object') return false;
+  const t = target as Partial<PendingMediaTarget>;
+  if (t.kind === 'page-section') {
+    return (t.pageId === 'home' || t.pageId === 'about') &&
+      typeof t.sectionId === 'string' && t.sectionId.length > 0 &&
+      Number.isInteger(t.contentRevision) && Number(t.contentRevision) >= 0;
+  }
+  if (t.kind === 'timeline-item') {
+    return (t.timelineItemId === null || (typeof t.timelineItemId === 'string' && t.timelineItemId.length > 0)) &&
+      Number.isInteger(t.contentRevision) && Number(t.contentRevision) >= 0;
+  }
+  return false;
+}
+
+function captureSlotTarget(slotKey: string): PendingMediaTarget | null {
+  if (slotKey === 'timeline' && state.tab === 'timeline' && state.timelineDraft) {
+    const timelineItemId = state.timelineDraft.id || null;
+    const contentRevision = timelineItemId ? state.selectedTimelineRevision : (state.view?.timeline?.revision ?? 0);
+    return { kind: 'timeline-item', timelineItemId, contentRevision };
+  }
+  if (slotKey.startsWith('section:') && (state.tab === 'home' || state.tab === 'about') && state.pageDraft) {
+    const idx = Number(slotKey.slice(8));
+    const sec = Number.isInteger(idx) ? state.pageDraft.sections[idx] : undefined;
+    if (!sec?.id) return null;
+    const contentRevision = state.view?.pages[state.tab]?.revision ?? 0;
+    return { kind: 'page-section', pageId: state.tab, sectionId: sec.id, contentRevision };
+  }
+  return null;
+}
+
+function resolveTargetSlotKey(target: PendingMediaTarget | undefined): { ok: true; slotKey: string } | { ok: false; reason: string } {
+  if (!isValidPendingTarget(target)) {
+    return { ok: false, reason: 'Identidade do destino editorial ausente ou inválida.' };
+  }
+  if (target.kind === 'timeline-item') {
+    if (state.tab !== 'timeline' || !state.timelineDraft) {
+      return { ok: false, reason: 'O destino original era um marco da Linha do Tempo.' };
+    }
+    const currentId = state.timelineDraft.id || null;
+    if (currentId !== target.timelineItemId) {
+      return { ok: false, reason: 'O marco selecionado na Linha do Tempo não corresponde ao original.' };
+    }
+    const currentRev = currentId ? state.selectedTimelineRevision : (state.view?.timeline?.revision ?? 0);
+    if (currentRev !== target.contentRevision) {
+      return { ok: false, reason: 'A revisão do marco foi alterada após o início do envio.' };
+    }
+    return { ok: true, slotKey: 'timeline' };
+  }
+  if (state.tab !== target.pageId || !state.pageDraft) {
+    return { ok: false, reason: 'A página aberta atual não corresponde ao destino original do envio.' };
+  }
+  const currentRev = state.view?.pages[target.pageId]?.revision ?? 0;
+  if (currentRev !== target.contentRevision) {
+    return { ok: false, reason: 'A revisão da página foi alterada após o início do envio.' };
+  }
+  const idx = state.pageDraft.sections.findIndex(s => s.id === target.sectionId);
+  if (idx < 0) {
+    return { ok: false, reason: 'O bloco de conteúdo original não existe mais neste rascunho.' };
+  }
+  return { ok: true, slotKey: `section:${idx}` };
+}
+
+function pendingForSlot(slotKey: string): PendingMediaSession | null {
+  const pending = state.pendingRecovery;
+  if (!pending) return null;
+  const resolved = resolveTargetSlotKey(pending.target);
+  if (!resolved.ok || resolved.slotKey !== slotKey) return null;
+  return resolved.slotKey === pending.slotKey ? pending : { ...pending, slotKey: resolved.slotKey };
+}
+
 function pendingStorageKey(): string {
   const scope = (window as Host).PortalDevContext?.identityScope || 'default';
   return `geapa.editorial.media.v1.${scope}`;
@@ -985,7 +1057,7 @@ function loadPendingMedia(): PendingMediaSession | null {
     const raw = window.sessionStorage.getItem(pendingStorageKey());
     if (!raw) return null;
     const v = JSON.parse(raw) as PendingMediaSession;
-    if (!v || !/^[a-f0-9]{32}$/.test(v.outboxId || '') || !/^edm_[a-f0-9]{28}$/.test(v.mediaId || '')) return null;
+    if (!v || !/^[a-f0-9]{32}$/.test(v.outboxId || '') || !/^edm_[a-f0-9]{28}$/.test(v.mediaId || '') || !isValidPendingTarget(v.target)) return null;
     return v;
   } catch {
     return null;
@@ -1040,19 +1112,29 @@ async function finishMediaFinalize(pending: PendingMediaSession, uploadStartedAt
   savePendingMedia(null);
   revokeSlotPreview(pending.slotKey);
   delete state.slotErrors[pending.slotKey];
-  applySlotMedia(pending.slotKey, {
+  const resolved = resolveTargetSlotKey(pending.target);
+  if (!resolved.ok) {
+    setMessage(`Imagem "${media.name}" enviada e salva na Biblioteca Editorial, mas não aplicada automaticamente: ${resolved.reason}`, 'alert');
+    return;
+  }
+  const targetSlot = resolved.slotKey;
+  revokeSlotPreview(targetSlot);
+  delete state.slotErrors[targetSlot];
+  applySlotMedia(targetSlot, {
     imageMediaId: media.id,
     imageUrl: '',
-    imageAlt: slotValue(pending.slotKey)?.imageAlt || media.altText || ''
+    imageAlt: slotValue(targetSlot)?.imageAlt || media.altText || ''
   });
   const uploadMs = Math.max(1, Math.round(Date.now() - uploadStartedAt));
   const okMsg = `Imagem "${media.name}" otimizada e enviada (${media.width}×${media.height} · ${formatMediaSize(media.size)} em ${uploadMs} ms). Salve o rascunho para vincular.`;
-  state.slotNotices[pending.slotKey] = okMsg;
+  state.slotNotices[targetSlot] = okMsg;
   setMessage(okMsg);
 }
 
 async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<void> {
   if (state.busy || state.uploadProgress || getAccessStatus() !== 'ALLOWED') return;
+  const target = captureSlotTarget(slotKey);
+  if (!target) return;
   const epoch = state.generation;
   const controller = new AbortController();
   activeUploadController = controller;
@@ -1117,10 +1199,17 @@ async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<voi
       const thumbUrl = toDataImageUrl('image/webp', processed.thumbBase64);
       if (thumbUrl) state.mediaThumbs.set(existing.id, thumbUrl);
       revokeSlotPreview(slotKey);
-      applySlotMedia(slotKey, { imageMediaId: existing.id, imageUrl: '', imageAlt: currentAlt || existing.altText || '' });
       savePendingMedia(null);
+      const resolved = resolveTargetSlotKey(target);
+      if (!resolved.ok) {
+        setMessage(`Imagem "${existing.name}" catalogada na biblioteca, mas não aplicada automaticamente: ${resolved.reason}`, 'alert');
+        return;
+      }
+      const targetSlot = resolved.slotKey;
+      revokeSlotPreview(targetSlot);
+      applySlotMedia(targetSlot, { imageMediaId: existing.id, imageUrl: '', imageAlt: slotValue(targetSlot)?.imageAlt || existing.altText || '' });
       const dupMsg = `Imagem idêntica já cadastrada na biblioteca ("${existing.name}") reutilizada sem reenvio. Salve o rascunho para vincular.`;
-      state.slotNotices[slotKey] = dupMsg;
+      state.slotNotices[targetSlot] = dupMsg;
       setMessage(dupMsg);
       return;
     }
@@ -1133,6 +1222,7 @@ async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<voi
 
     const pending: PendingMediaSession = {
       slotKey,
+      target,
       outboxId,
       operationId: randomHex32(),
       mediaId,
@@ -1188,12 +1278,21 @@ async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<voi
 }
 
 async function resumePendingMedia(slotKey: string): Promise<void> {
-  const pending = state.pendingRecovery;
-  if (!pending || pending.slotKey !== slotKey || state.busy || state.uploadProgress) return;
+  const rawPending = state.pendingRecovery;
+  if (!rawPending || state.busy || state.uploadProgress) return;
+  const resolved = resolveTargetSlotKey(rawPending.target);
+  if (!resolved.ok) {
+    setMessage(`Não foi possível aplicar o envio pendente: ${resolved.reason}`, 'alert');
+    savePendingMedia(null);
+    render();
+    return;
+  }
+  if (resolved.slotKey !== slotKey) return;
+  const pending: PendingMediaSession = { ...rawPending, slotKey: resolved.slotKey };
   const epoch = state.generation;
   const controller = new AbortController();
   activeUploadController = controller;
-  state.uploadProgress = { slotKey, phase: 'UPLOADING', percent: 40, loaded: 0, total: pending.size, summary: 'Consultando progresso salvo no servidor…' };
+  state.uploadProgress = { slotKey: resolved.slotKey, phase: 'UPLOADING', percent: 40, loaded: 0, total: pending.size, summary: 'Consultando progresso salvo no servidor…' };
   render();
   try {
     const startedAt = Date.now();
@@ -1211,7 +1310,7 @@ async function resumePendingMedia(slotKey: string): Promise<void> {
         signal: controller.signal,
         onProgress: (p: { loaded: number; total: number }) => {
           const pct = Math.min(92, Math.max(40, 40 + Math.round((p.loaded / Math.max(1, p.total)) * 52)));
-          updateProgressUi(slotKey, pct, `Retomando envio: ${formatMediaSize(p.loaded)} de ${formatMediaSize(p.total)}…`);
+          updateProgressUi(resolved.slotKey, pct, `Retomando envio: ${formatMediaSize(p.loaded)} de ${formatMediaSize(p.total)}…`);
         }
       });
       await finishMediaFinalize(pending, startedAt);
@@ -1822,6 +1921,38 @@ export function resetEditorialStateForTest(): void {
 export function setEditorialViewForTest(view: EditorialAdminView): void {
   state.view = view;
   syncDraftFromView(state.tab);
+}
+
+export function acceptEditorialViewForTest(view: EditorialAdminView): void {
+  acceptView(view);
+}
+
+export function setEditorialTabForTest(tab: EditorTab): void {
+  state.tab = tab;
+  syncDraftFromView(tab);
+}
+
+export function selectTimelineForTest(itemId: string): void {
+  const item = state.timelineItems.find(i => i.id === itemId);
+  if (item) selectTimelineRecord(item);
+}
+
+export function getEditorialDraftSnapshotForTest(): {
+  tab: EditorTab;
+  pageDraft: EditablePageDraft | null;
+  timelineDraft: EditableTimelineDraft | null;
+  pendingRecovery: PendingMediaSession | null;
+  message: string;
+  messageKind: 'status' | 'alert';
+} {
+  return {
+    tab: state.tab,
+    pageDraft: state.pageDraft ? clone(state.pageDraft) : null,
+    timelineDraft: state.timelineDraft ? clone(state.timelineDraft) : null,
+    pendingRecovery: state.pendingRecovery ? clone(state.pendingRecovery) : null,
+    message: state.message,
+    messageKind: state.messageKind
+  };
 }
 
 export function setEditorialProcessorForTest(loader: (() => Promise<ImageProcessorModule>) | null): void {

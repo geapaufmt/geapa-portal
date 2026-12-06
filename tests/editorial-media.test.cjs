@@ -335,3 +335,255 @@ test('public-admin-editor JSDOM flow: upload deduplication, paginated library se
     dom.window.close();
   }
 });
+
+test('[FIX-4.5] pending editorial media recovery binds to stable target across page switch, section reorder, timeline switch, reload, revision change and missing destination', async () => {
+  const dom = new JSDOM(
+    '<!doctype html><html><body><div id="public-admin-content"></div></body></html>',
+    {url: 'https://portal.geapa.test/#/admin/conteudo-publico'}
+  );
+  const original = {
+    window: global.window,
+    document: global.document,
+    HTMLElement: global.HTMLElement,
+    HTMLInputElement: global.HTMLInputElement,
+    HTMLTextAreaElement: global.HTMLTextAreaElement,
+    HTMLSelectElement: global.HTMLSelectElement,
+    HTMLFormElement: global.HTMLFormElement,
+    Element: global.Element
+  };
+  Object.assign(global, {
+    window: dom.window,
+    document: dom.window.document,
+    HTMLElement: dom.window.HTMLElement,
+    HTMLInputElement: dom.window.HTMLInputElement,
+    HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+    HTMLSelectElement: dom.window.HTMLSelectElement,
+    HTMLFormElement: dom.window.HTMLFormElement,
+    Element: dom.window.Element
+  });
+
+  try {
+    const mediaId = 'edm_' + '7'.repeat(28);
+    const outboxId = '7'.repeat(32);
+    const thumbB64 = Buffer.from(makeWebpHeader(64)).toString('base64');
+    const summary = {
+      id: mediaId, revision: 1, name: 'target-safe.webp', mime: 'image/webp', size: 64000, sha256: 'e'.repeat(64),
+      width: 1200, height: 800, thumbMime: 'image/webp', thumbSize: 64, thumbSha256: 'f'.repeat(64),
+      altText: 'Target safe alt', status: 'AVAILABLE', draftTargetsCount: 0, publishedTargetsCount: 0, historyRefCount: 0,
+      createdAt: 1764000000000, updatedAt: 1764000000000
+    };
+    const mkView = (homeRev = 2, tlRev = 3) => ({
+      schemaVersion: 'editorial-admin-view-v1',
+      controlRevision: 5,
+      epoch: 1,
+      canManagePages: true,
+      canManageTimeline: true,
+      pages: {
+        home: {
+          schemaVersion: 'geapa-public-v2.1', id: 'home', revision: homeRev, draftRevision: homeRev, publishedRevision: 0,
+          hasDraft: true, published: false,
+          draft: {
+            title: 'Início', subtitle: 'Sub', sourceHash: 'h',
+            sections: [
+              {id: 'sec-1', type: 'IMAGE_TEXT', title: 'Bloco 1', subtitle: '', text: 'Texto 1', imageUrl: '', imageMediaId: '', imageAlt: '', buttonText: '', buttonUrl: '', order: 1, published: true},
+              {id: 'sec-2', type: 'IMAGE_TEXT', title: 'Bloco 2', subtitle: '', text: 'Texto 2', imageUrl: '', imageMediaId: '', imageAlt: '', buttonText: '', buttonUrl: '', order: 2, published: true}
+            ]
+          },
+          publishedSnapshot: null, updatedAt: 1764000000000, updatedByPersonId: 'P1'
+        },
+        about: {
+          schemaVersion: 'geapa-public-v2.1', id: 'about', revision: 1, draftRevision: 1, publishedRevision: 0,
+          hasDraft: true, published: false,
+          draft: {
+            title: 'Sobre', subtitle: 'Sub', sourceHash: 'ha',
+            sections: [
+              {id: 'about-sec-1', type: 'IMAGE_TEXT', title: 'Sobre 1', subtitle: '', text: 'Desc', imageUrl: '', imageMediaId: '', imageAlt: '', buttonText: '', buttonUrl: '', order: 1, published: true}
+            ]
+          },
+          publishedSnapshot: null, updatedAt: 1764000000000, updatedByPersonId: 'P1'
+        }
+      },
+      timeline: {
+        revision: tlRev,
+        items: [
+          {
+            schemaVersion: 'geapa-public-v2.1', id: 'MARCO_2022', revision: 2, draftRevision: 2, publishedRevision: 0,
+            hasDraft: true, published: false,
+            draft: {year: 2022, date: '2022-05-10', title: 'Marco 2022', description: 'Desc 1', imageUrl: '', imageMediaId: '', imageAlt: '', order: 1},
+            publishedSnapshot: null, updatedAt: 1764000000000, updatedByPersonId: 'P1'
+          },
+          {
+            schemaVersion: 'geapa-public-v2.1', id: 'MARCO_2023', revision: 4, draftRevision: 4, publishedRevision: 0,
+            hasDraft: true, published: false,
+            draft: {year: 2023, date: '2023-06-11', title: 'Marco 2023', description: 'Desc 2', imageUrl: '', imageMediaId: '', imageAlt: '', order: 2},
+            publishedSnapshot: null, updatedAt: 1764000000000, updatedByPersonId: 'P1'
+          }
+        ]
+      },
+      history: {home: [], about: [], timeline: []},
+      mediaConfig: {maxFileBytes: 1536 * 1024, maxResolutionPx: 1600, webpQuality: 82, libraryPageSize: 8},
+      mediaRefs: {},
+      validUntil: Date.now() + 120000
+    });
+
+    let pauseTransfer = null;
+    let currentView = mkView(2, 3);
+    dom.window.PortalDevContext = {
+      authenticated: true,
+      accessPending: false,
+      identityScope: 'UID_A',
+      act: {available: true, navigation: {routes: {'admin-conteudo-publico': true}, validUntil: Date.now() + 120000}}
+    };
+    dom.window.PortalGeapaNavigation = {getRotaAtual: () => 'admin-conteudo-publico'};
+    dom.window.PortalGeapaApi = {
+      async apiGet(_route, _params) {
+        return {ok: true, data: JSON.parse(JSON.stringify(currentView))};
+      },
+      async apiPost(route, params) {
+        if (route === '/admin/conteudo-publico/editar') {
+          const parsed = JSON.parse(params.payload);
+          if (parsed.phase === 'preview') {
+            return {ok: true, data: {request: {operationId: 'e'.repeat(32), digest: 'f'.repeat(64), validUntil: Date.now() + 60000, input: parsed.payload}}};
+          }
+          return {ok: true, data: {state: 'RESERVED', deduplicated: false, outboxId, mediaId}};
+        }
+        if (route === '/admin/conteudo-publico/midia') {
+          const parsed = params.payload ? JSON.parse(params.payload) : params;
+          if (parsed.phase === 'transfer') {
+            if (pauseTransfer) await pauseTransfer();
+            return {ok: true, data: {state: 'UPLOADED', offset: 256}};
+          }
+          if (parsed.phase === 'progress') {
+            return {ok: true, data: {state: 'UPLOADED', outboxId: parsed.payload.outboxId}};
+          }
+          if (parsed.phase === 'finalize') {
+            return {ok: true, data: {state: 'COMPLETED', media: summary}};
+          }
+          if (parsed.phase === 'asset') {
+            return {ok: true, data: {mediaId, kind: parsed.payload.kind, name: summary.name, mime: 'image/webp', size: 64, sha256: 'f'.repeat(64), contentBase64: thumbB64}};
+          }
+        }
+        return {ok: true, data: {}};
+      }
+    };
+
+    const mod = await import(pathToFileURL(p.resolve(__dirname, '../dist/prod/assets/act-ui/public-admin-editor.mjs')) + '?t=' + Date.now());
+    const processorStub = async () => ({
+      processEditorialImage: async () => ({
+        name: 'target-safe.webp', mime: 'image/webp', thumbMime: 'image/webp',
+        originalBytes: 120000, compressedBytes: 64000, thumbSize: 64,
+        width: 1200, height: 800, sha256: 'e'.repeat(64), thumbSha256: 'f'.repeat(64),
+        masterBytes: makeWebpHeader(256), thumbBase64: thumbB64, savingsPercent: 47, processingMs: 8
+      })
+    });
+
+    // 1. Page switch during upload: upload starts in home sec-1, switches to about before transfer finishes -> about/section:0 must NOT receive the image
+    mod.resetEditorialStateForTest();
+    mod.setEditorialProcessorForTest(processorStub);
+    mod.setEditorialViewForTest(mkView(2, 3));
+    let releaseT1;
+    pauseTransfer = () => new Promise(r => { releaseT1 = r; });
+    const up1 = mod.runEditorialUploadForTest('section:0', makeFileLike('a.png', 'image/png', makePngHeader(64)));
+    await new Promise(r => setTimeout(r, 15));
+    mod.setEditorialTabForTest('about');
+    a(!mod.renderEditorialShell().includes('media-recovery-box'), 'Recovery banner from home must not show on about');
+    releaseT1();
+    await up1;
+    let snap = mod.getEditorialDraftSnapshotForTest();
+    a.equal(snap.tab, 'about');
+    a.equal(snap.pageDraft.sections[0].imageMediaId, '', 'Page switch must prevent auto-applying media to wrong page');
+    a.equal(snap.messageKind, 'alert');
+
+    // 2. Section reordering + 4. Reload persistence with valid target:
+    mod.resetEditorialStateForTest();
+    mod.setEditorialProcessorForTest(processorStub);
+    const storageKey = 'geapa.editorial.media.v1.UID_A';
+    dom.window.sessionStorage.setItem(storageKey, JSON.stringify({
+      slotKey: 'section:0',
+      target: {kind: 'page-section', pageId: 'home', sectionId: 'sec-1', contentRevision: 2},
+      outboxId,
+      operationId: '1'.repeat(32),
+      mediaId,
+      name: 'target-safe.webp',
+      size: 64000,
+      width: 1200,
+      height: 800,
+      altText: 'Target safe alt',
+      thumbBase64: thumbB64,
+      createdAt: Date.now()
+    }));
+    mod.acceptEditorialViewForTest(mkView(2, 3));
+    dom.window.document.getElementById('public-admin-content').innerHTML = mod.renderEditorialShell();
+    // Initially sec-1 is at index 0 -> resume box appears on section:0
+    a(dom.window.document.querySelector('[data-media-field="section:0"] .media-recovery-box'));
+    a(!dom.window.document.querySelector('[data-media-field="section:1"] .media-recovery-box'));
+
+    // Reorder sec-1 down to index 1 -> sec-2 is now index 0, sec-1 is index 1
+    dom.window.document.querySelector('[data-editor-action="section-down"][data-index="0"]').click();
+    await new Promise(r => setTimeout(r, 10));
+    a(!dom.window.document.querySelector('[data-media-field="section:0"] .media-recovery-box'), 'Recovery must leave old index section:0 (now sec-2)');
+    a(dom.window.document.querySelector('[data-media-field="section:1"] .media-recovery-box'), 'Recovery must follow sec-1 to new index section:1');
+    dom.window.document.querySelector('[data-media-field="section:1"] [data-editor-action="media-resume"]').click();
+    await new Promise(r => setTimeout(r, 25));
+    snap = mod.getEditorialDraftSnapshotForTest();
+    a.equal(snap.pageDraft.sections[0].id, 'sec-2');
+    a.equal(snap.pageDraft.sections[0].imageMediaId, '', 'sec-2 must stay untouched');
+    a.equal(snap.pageDraft.sections[1].id, 'sec-1');
+    a.equal(snap.pageDraft.sections[1].imageMediaId, mediaId, 'sec-1 must receive resumed media after reorder');
+
+    // 3. Timeline item switch during upload: upload starts on MARCO_2022, user switches to MARCO_2023 before finalize -> MARCO_2023 stays untouched
+    mod.resetEditorialStateForTest();
+    mod.setEditorialProcessorForTest(processorStub);
+    mod.setEditorialViewForTest(mkView(2, 3));
+    mod.setEditorialTabForTest('timeline');
+    mod.selectTimelineForTest('MARCO_2022');
+    let releaseT2;
+    pauseTransfer = () => new Promise(r => { releaseT2 = r; });
+    const up2 = mod.runEditorialUploadForTest('timeline', makeFileLike('b.png', 'image/png', makePngHeader(64)));
+    await new Promise(r => setTimeout(r, 15));
+    mod.selectTimelineForTest('MARCO_2023');
+    a(!mod.renderEditorialShell().includes('media-recovery-box'), 'Recovery banner from MARCO_2022 must not show on MARCO_2023');
+    releaseT2();
+    await up2;
+    snap = mod.getEditorialDraftSnapshotForTest();
+    a.equal(snap.timelineDraft.id, 'MARCO_2023');
+    a.equal(snap.timelineDraft.imageMediaId, '', 'Timeline switch must block auto-apply to MARCO_2023');
+
+    // 4b. Legacy sessionStorage record without target is rejected cleanly on reload
+    dom.window.sessionStorage.setItem(storageKey, JSON.stringify({
+      slotKey: 'section:0', outboxId, operationId: '2'.repeat(32), mediaId,
+      name: 'legacy.webp', size: 64000, width: 1200, height: 800, altText: '', thumbBase64: thumbB64, createdAt: Date.now()
+    }));
+    mod.resetEditorialStateForTest();
+    mod.acceptEditorialViewForTest(mkView(2, 3));
+    a.equal(mod.getEditorialDraftSnapshotForTest().pendingRecovery, null);
+
+    // 5. Revision change invalidates pending recovery (contentRevision 2 vs view revision 3)
+    pauseTransfer = null;
+    dom.window.sessionStorage.setItem(storageKey, JSON.stringify({
+      slotKey: 'section:0',
+      target: {kind: 'page-section', pageId: 'home', sectionId: 'sec-1', contentRevision: 2},
+      outboxId, operationId: '3'.repeat(32), mediaId,
+      name: 'stale-rev.webp', size: 64000, width: 1200, height: 800, altText: '', thumbBase64: thumbB64, createdAt: Date.now()
+    }));
+    mod.resetEditorialStateForTest();
+    mod.acceptEditorialViewForTest(mkView(3, 3));
+    a(!mod.renderEditorialShell().includes('media-recovery-box'), 'Changed revision must hide recovery banner');
+
+    // 6. Missing / deleted section refuses recovery
+    dom.window.sessionStorage.setItem(storageKey, JSON.stringify({
+      slotKey: 'section:0',
+      target: {kind: 'page-section', pageId: 'home', sectionId: 'sec-deleted', contentRevision: 2},
+      outboxId, operationId: '4'.repeat(32), mediaId,
+      name: 'missing-sec.webp', size: 64000, width: 1200, height: 800, altText: '', thumbBase64: thumbB64, createdAt: Date.now()
+    }));
+    mod.resetEditorialStateForTest();
+    mod.acceptEditorialViewForTest(mkView(2, 3));
+    dom.window.document.getElementById('public-admin-content').innerHTML = mod.renderEditorialShell();
+    a(!mod.renderEditorialShell().includes('media-recovery-box'), 'Missing sectionId must hide recovery banner');
+    a.equal(mod.getEditorialDraftSnapshotForTest().pageDraft.sections[0].imageMediaId, '');
+  } finally {
+    Object.assign(global, original);
+    dom.window.close();
+  }
+});

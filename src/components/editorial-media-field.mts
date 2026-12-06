@@ -42,8 +42,22 @@ export interface EditorialUploadProgress {
   summary: string;
 }
 
+export type PendingMediaTarget =
+  | {
+      kind: 'page-section';
+      pageId: 'home' | 'about';
+      sectionId: string;
+      contentRevision: number;
+    }
+  | {
+      kind: 'timeline-item';
+      timelineItemId: string | null;
+      contentRevision: number;
+    };
+
 export interface PendingMediaSession {
   slotKey: string;
+  target: PendingMediaTarget;
   outboxId: string;
   operationId: string;
   mediaId: string;

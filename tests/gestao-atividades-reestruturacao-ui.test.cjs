@@ -691,3 +691,235 @@ test('[CYCLE-PAGINATION-UI] portal-v2-readonly admin-apresentacoes sends scope:C
 
   dom.window.close();
 });
+
+test('[FIX-4.3] admin-atividades clears loading on transient session suspension, restores reload cleanly and discards stale session response', async () => {
+  const ds = await import(pathToFileURL(path.join(root, 'dist/prod/assets/act-ui/design-system.mjs')));
+  const src = fs.readFileSync(path.join(root, 'dist/prod/assets/act-ui/admin-atividades.js'), 'utf8');
+  const dom = new JSDOM('<!doctype html><html><body><div id="placeholder-content"></div><div id="atividade-modal" hidden><h2 id="atividade-modal-title"></h2><div id="atividade-modal-content"></div></div></body></html>');
+  const doc = dom.window.document;
+
+  let resolveOldCat;
+  let resolveOldList;
+  let reqPhase = 0;
+  const oldCatalog = {
+    cycles: [{ id: 'CYC_2026', label: 'Ciclo 2026', isCurrent: true, status: 'OPEN', semesters: [] }],
+    currentCycleId: 'CYC_2026',
+    filterOptions: { modelos: [], tipos: [], subtipos: [], statusOperacional: [], statusPublicacao: [], visibilidade: [] }
+  };
+  const api = {
+    async apiGet(route, params) {
+      if (route !== '/admin/atividades') return { ok: false };
+      if (params.catalogOnly) {
+        reqPhase++;
+        if (reqPhase === 1) return new Promise(r => { resolveOldCat = r; });
+        return { ok: true, data: oldCatalog };
+      }
+      if (params.listTag === undefined && !resolveOldList) {
+        return new Promise(r => { resolveOldList = r; });
+      }
+      return {
+        ok: true,
+        data: {
+          atividades: [{ idAtividade: 'NEW_RESTORED', tituloPublico: 'Nova Sessão Restaurada', dataAtividade: '2026-12-06', statusOperacional: 'PLANEJADA', statusPublicacaoPortal: 'RASCUNHO', visibilidadePortal: 'DIRETORIA', canonicalActivityRevision: 1 }],
+          opcoesFiltros: oldCatalog.filterOptions,
+          pagination: { page: 1, pageSize: 15, hasMore: false, hasPrev: false, nextCursor: null }
+        }
+      };
+    },
+    async apiPost() { return { ok: true, data: {} }; }
+  };
+
+  const sandbox = {
+    window: null,
+    document: doc,
+    HTMLElement: dom.window.HTMLElement,
+    HTMLDialogElement: dom.window.HTMLDialogElement,
+    FormData: dom.window.FormData,
+    CustomEvent: dom.window.CustomEvent,
+    PortalDesign: { ...ds, openDetailDialog(m) { m.hidden = false; }, closeDetailDialog(m) { m.hidden = true; } },
+    PortalGeapaApi: api,
+    PortalGeapaUi: { escaparHtml: ds.esc, formatarData: v => String(v || ''), formatarRotulo: v => String(v || ''), mostrarLoading() {}, ocultarLoading() {}, mostrarToast() {}, aplicarErrosCampos() {} },
+    PortalGeapaAuth: { canCreateActivity: () => true, canConfigureActivity: () => false },
+    PortalGeapaNavigation: { getRotaAtual: () => 'admin-atividades', irPara() {} },
+    PortalRecordActions: { open() {} },
+    setTimeout, clearTimeout, Date, Math, JSON, Object, Array, Promise, Map, Set, String, Number, Boolean, Error, URL
+  };
+  sandbox.window = sandbox;
+  const prevWin = globalThis.window, prevDoc = globalThis.document;
+  globalThis.window = sandbox;
+  globalThis.document = doc;
+  try {
+    vm.runInNewContext(src, sandbox, { filename: 'admin-atividades.js' });
+    doc.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+    await new Promise(r => setTimeout(r, 15));
+
+    // Pending initial request -> suspend transiently -> restore context -> new request completes first
+    doc.dispatchEvent(new dom.window.CustomEvent('portal:act-session-suspended', { detail: { transient: true } }));
+    doc.dispatchEvent(new dom.window.CustomEvent('portal:act-context-restored'));
+    await new Promise(r => setTimeout(r, 30));
+    a(doc.getElementById('placeholder-content').innerHTML.includes('NEW_RESTORED'), 'Restored session must trigger a fresh load after transient suspension');
+
+    // Old suspended response settles later and must NEVER overwrite UI
+    resolveOldCat({ ok: true, data: oldCatalog });
+    await new Promise(r => setTimeout(r, 15));
+    if (resolveOldList) {
+      resolveOldList({ ok: true, data: { atividades: [{ idAtividade: 'OLD_STALE', tituloPublico: 'Antiga', statusOperacional: 'PLANEJADA', statusPublicacaoPortal: 'RASCUNHO', visibilidadePortal: 'DIRETORIA', canonicalActivityRevision: 1 }], opcoesFiltros: {} } });
+    }
+    await new Promise(r => setTimeout(r, 20));
+    const html = doc.getElementById('placeholder-content').innerHTML;
+    a(html.includes('NEW_RESTORED'));
+    a(!html.includes('OLD_STALE'), 'Stale suspended request response must be discarded');
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    dom.window.close();
+  }
+});
+
+test('[FIX-4.4] atividades.js discards superseded cycle responses without updating cache, pagination, UI or showing errors', async () => {
+  const ds = await import(pathToFileURL(path.join(root, 'dist/prod/assets/act-ui/design-system.mjs')));
+  const src = fs.readFileSync(path.join(root, 'dist/prod/assets/act-ui/atividades.js'), 'utf8');
+  const dom = new JSDOM(
+    '<!doctype html><html><body>' +
+    '<div id="portal-app"><div id="tela-acesso" hidden></div><div id="tela-situacao" hidden></div>' +
+    '<div id="tela-atividades"><h2 id="atividades-title"></h2><p id="atividades-descricao"></p><h3 id="atividades-toolbar-title"></h3><p id="atividades-status"></p>' +
+    '<div id="atividades-feedback"></div><div id="atividades-lista"></div></div>' +
+    '<div id="atividade-modal" hidden><button id="fechar-atividade-modal"></button><div id="atividade-modal-content"></div></div>' +
+    '</div></body></html>',
+    { url: 'https://portal.geapa.test/' }
+  );
+  const doc = dom.window.document;
+  const catalog = {
+    cycles: [
+      { id: 'CYC_2026', label: 'Ciclo 2026', isCurrent: true, status: 'OPEN', semesters: [] },
+      { id: 'CYC_2025', label: 'Ciclo 2025', isCurrent: false, status: 'CLOSED', semesters: [] },
+      { id: 'CYC_2024', label: 'Ciclo 2024', isCurrent: false, status: 'CLOSED', semesters: [] }
+    ],
+    currentCycleId: 'CYC_2026'
+  };
+  let resolveSlow2025;
+  let cyc2025ProbeCalls = 0;
+  let hideLoadingCount = 0;
+
+  const api = {
+    async apiGet(route, params) {
+      if (route !== '/atividades/listar') return { ok: true, data: {} };
+      if (params.catalogOnly) return { ok: true, data: catalog };
+      if (params.cycleId === 'CYC_2026') {
+        return {
+          ok: true,
+          data: [{ idAtividade: 'ATV_2026_INIT', tituloPublico: 'Atividade Inicial 2026', dataAtividade: '2026-12-01', statusOperacional: 'REALIZADA' }],
+          pagination: { page: 1, pageSize: 15, hasMore: false, hasPrev: false, nextCursor: null, totalPages: 1 }
+        };
+      }
+      if (params.cycleId === 'CYC_2025') {
+        cyc2025ProbeCalls++;
+        if (cyc2025ProbeCalls === 1) {
+          return new Promise(r => { resolveSlow2025 = r; });
+        }
+        return {
+          ok: true,
+          data: [{ idAtividade: 'ATV_2025_FRESH', tituloPublico: 'Fresh 2025 Probe', dataAtividade: '2025-11-10', statusOperacional: 'REALIZADA' }],
+          pagination: { page: 1, pageSize: 15, hasMore: false, hasPrev: false, nextCursor: null, totalPages: 1 }
+        };
+      }
+      if (params.cycleId === 'CYC_2024') {
+        return {
+          ok: true,
+          data: [{ idAtividade: 'ATV_2024_NEW', tituloPublico: 'Reunião Ciclo 2024 Atual', dataAtividade: '2024-10-05', statusOperacional: 'REALIZADA' }],
+          pagination: { page: 1, pageSize: 15, hasMore: false, hasPrev: false, nextCursor: null, totalPages: 1 }
+        };
+      }
+      return { ok: true, data: [] };
+    },
+    async apiPost() { return { ok: true, data: {} }; }
+  };
+
+  const sandbox = {
+    window: null,
+    document: doc,
+    console,
+    performance: globalThis.performance,
+    localStorage: dom.window.localStorage,
+    sessionStorage: dom.window.sessionStorage,
+    location: dom.window.location,
+    HTMLElement: dom.window.HTMLElement,
+    Element: dom.window.Element,
+    CustomEvent: dom.window.CustomEvent,
+    PortalDesign: ds,
+    PortalDevContext: { act: { available: true } },
+    PortalGeapaConfig: { ENVIRONMENT: 'PROD', ATIVIDADES_CACHE_TTL_MS: 60000 },
+    PortalGeapaApi: api,
+    PortalGeapaAuth: { canViewActivityDetails: () => false, canRegisterAttendance: () => false, canCreateActivity: () => false, getUsuarioAtual: () => ({ uid: 'UID_TEST', role: 'MEMBRO_EFETIVO' }) },
+    PortalGeapaNavigation: { getRotaAtual: () => 'historico-atividades', irPara() {} },
+    PortalGeapaUi: {
+      escaparHtml: ds.esc,
+      formatarData: v => String(v || ''),
+      formatarRotulo: v => String(v || ''),
+      mostrarLoading() {},
+      ocultarLoading() { hideLoadingCount++; },
+      montarLoadingLocal: m => `<p>${m}</p>`,
+      hidratarLoadersLocais() {},
+      limparMensagemPersistente() {},
+      mostrarMensagemPersistente() {},
+      mostrarToast() {}
+    },
+    setTimeout, clearTimeout, Date, Math, JSON, Object, Array, Promise, Map, Set, String, Number, Boolean, Error, Intl
+  };
+  sandbox.window = sandbox;
+  const prevWin = globalThis.window, prevDoc = globalThis.document;
+  globalThis.window = sandbox;
+  globalThis.document = doc;
+  try {
+    vm.runInNewContext(src, sandbox, { filename: 'atividades.js' });
+    doc.dispatchEvent(new dom.window.Event('DOMContentLoaded'));
+    await new Promise(r => setTimeout(r, 25));
+    const sel = doc.querySelector('[data-member-cycle-select]');
+    a(sel, 'Cycle selector must exist after initial load');
+    a(doc.getElementById('atividades-lista').innerHTML.includes('ATV_2026_INIT'));
+
+    // Start reqA (CYC_2025 slow)
+    sel.value = 'CYC_2025';
+    sel.dispatchEvent(new dom.window.Event('change'));
+    await new Promise(r => setTimeout(r, 10));
+    a(resolveSlow2025, 'Slow CYC_2025 request must be pending');
+
+    // Start reqB (CYC_2024 fast) while reqA is still in flight
+    sel.value = 'CYC_2024';
+    sel.dispatchEvent(new dom.window.Event('change'));
+    await new Promise(r => setTimeout(r, 25));
+
+    const listaHtmlAfterB = doc.getElementById('atividades-lista').innerHTML;
+    a(listaHtmlAfterB.includes('ATV_2024_NEW'), 'Newest cycle response must render');
+    const statusAfterB = doc.getElementById('atividades-status').textContent;
+
+    // Resolve slow superseded reqA with distinct items AND bogus page 77 pagination
+    resolveSlow2025({
+      ok: true,
+      data: [{ idAtividade: 'ATV_2025_SUPERSEDED', tituloPublico: 'Superseded 2025 Must Not Render', dataAtividade: '2025-12-31', statusOperacional: 'REALIZADA' }],
+      pagination: { page: 77, pageSize: 15, hasMore: true, hasPrev: true, nextCursor: { offset: 77 }, totalPages: 77 }
+    });
+    await new Promise(r => setTimeout(r, 25));
+
+    const finalHtml = doc.getElementById('atividades-lista').innerHTML;
+    a(finalHtml.includes('ATV_2024_NEW'), 'Newest cycle content must stay intact');
+    a(!finalHtml.includes('ATV_2025_SUPERSEDED'), 'Superseded response must never overwrite UI');
+    a(!finalHtml.includes('Página 77'), 'Superseded pagination must never overwrite pagination state');
+    a(!doc.getElementById('atividades-lista').dataset.readError, 'Discarded response must not show error');
+    a.equal(doc.getElementById('atividades-status').textContent, statusAfterB);
+
+    // Prove superseded CYC_2025 response did NOT populate pageCache: switching to CYC_2025 must hit API again!
+    const callsBeforeProbe = cyc2025ProbeCalls;
+    const sel2 = doc.querySelector('[data-member-cycle-select]');
+    sel2.value = 'CYC_2025';
+    sel2.dispatchEvent(new dom.window.Event('change'));
+    await new Promise(r => setTimeout(r, 25));
+    a.equal(cyc2025ProbeCalls, callsBeforeProbe + 1, 'Superseded response must NOT pollute pageCache');
+    a(doc.getElementById('atividades-lista').innerHTML.includes('ATV_2025_FRESH'));
+    a(hideLoadingCount >= 1);
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    dom.window.close();
+  }
+});

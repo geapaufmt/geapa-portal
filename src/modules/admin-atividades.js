@@ -32,8 +32,9 @@
   function clearAdminAtividadesState(event){
     state.sessionGeneration++;state.listRequest++;state.detailRequest++;state.details={};state.pageCache.clear();
     if(state.searchTimer){global.clearTimeout(state.searchTimer);state.searchTimer=null;}
+    state.loading=false;
     if(event?.type==='portal:act-session-suspended'&&event.detail?.transient===true)return;
-    state.loading=false;state.activities=[];state.filterOptions={};state.catalog=null;
+    state.activities=[];state.filterOptions={};state.catalog=null;
     state.selectedCycleId=null;state.unclassified=false;state.requiresCycleSelection=false;
     resetPaginationState();
     if(state.active){var el=getContainer();if(el)el.textContent='';}

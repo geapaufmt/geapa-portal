@@ -56,6 +56,7 @@
     pagination: null,
     pageCache: {},
     requestSeq: 0,
+    listRequestSeq: 0,
     searchTimer: null
   };
   function resetPaginacaoCicloMembro_() {
@@ -107,7 +108,7 @@
 
   document.addEventListener('portal:atividade-configurada',function(){modelosCriacaoAtividadeCache=[];modelosCriacaoAtividadeExpiraEm=0;});
   document.addEventListener('portal:act-session-cleared', function() {
-    invalidarCacheAtividades(); atividadesCicloEstado.activeScope=false; atividadesCicloEstado.catalog=null; atividadesCicloEstado.cycleId=null; atividadesCicloEstado.unclassified=false; atividadesCicloEstado.requiresCycleSelection=false; atividadesCicloEstado.semesterId=''; atividadesCicloEstado.search=''; resetPaginacaoCicloMembro_(); atividadesCicloEstado.requestSeq++; if(atividadesCicloEstado.searchTimer){global.clearTimeout(atividadesCicloEstado.searchTimer);atividadesCicloEstado.searchTimer=null;}
+    invalidarCacheAtividades(); atividadesCicloEstado.activeScope=false; atividadesCicloEstado.catalog=null; atividadesCicloEstado.cycleId=null; atividadesCicloEstado.unclassified=false; atividadesCicloEstado.requiresCycleSelection=false; atividadesCicloEstado.semesterId=''; atividadesCicloEstado.search=''; resetPaginacaoCicloMembro_(); atividadesCicloEstado.requestSeq++; atividadesCicloEstado.listRequestSeq++; if(atividadesCicloEstado.searchTimer){global.clearTimeout(atividadesCicloEstado.searchTimer);atividadesCicloEstado.searchTimer=null;}
     modelosCriacaoAtividadeCache=[]; modelosCriacaoAtividadeExpiraEm=0; eixosCriacaoAtividadeCache=[]; eixosCriacaoAtividadeExpiraEm=0; membrosApresentadoresCache={}; justificativasConfig=null; justificativasConfigExpiraEm=0; chamadaAtual=null;
     if(detalhesPreloadTimer) global.clearTimeout(detalhesPreloadTimer); detalhesPreloadFila=[]; detalhesPreloadIds={};
     ['atividades-lista','atividade-modal-content'].forEach(function(id){var el=document.getElementById(id);if(el)el.textContent='';});
@@ -352,6 +353,7 @@
 
   function carregarAtividadesComLista(lista, status, modo) {
     var inicio = obterTempoAtual();
+    var listaReqSeq = ++atividadesCicloEstado.listRequestSeq;
     var usaCicloCanonico = !!(global.PortalDevContext && global.PortalDevContext.act && global.PortalDevContext.act.available);
     var bundleCache = (readerCanonicoNovoSelecionado_() || usaCicloCanonico) ? null : lerBundleAtividadesCacheValido();
     var rotulos = obterRotulosAtividades(modo);
@@ -380,9 +382,12 @@
 
     return buscarAtividadesComFirestoreFallback_(modo)
       .then(function tratarResposta(resposta) {
-        if (!resposta.ok) {
-          var falha = new Error(resposta.message || 'Não foi possível carregar atividades.');
-          falha.code = resposta.errorCode || 'READ_UNAVAILABLE';
+        if (listaReqSeq !== atividadesCicloEstado.listRequestSeq || (resposta && resposta.superseded === true)) {
+          return;
+        }
+        if (!resposta || !resposta.ok) {
+          var falha = new Error((resposta && resposta.message) || 'Não foi possível carregar atividades.');
+          falha.code = (resposta && resposta.errorCode) || 'READ_UNAVAILABLE';
           throw falha;
         }
 
@@ -420,13 +425,18 @@
         iniciarEnriquecimentoOperacionalAtividades(bundle, lista, status, modo);
       })
       .catch(function tratarErro(erro) {
+        if (listaReqSeq !== atividadesCicloEstado.listRequestSeq) {
+          return;
+        }
         lista.innerHTML = '<p class="empty-state">' + ui.escaparHtml(erro.message) + '</p>';
         lista.dataset.readOutcome = 'ERROR';
         lista.dataset.readError = /^[A-Z_]{1,64}$/.test(erro.code || '') ? erro.code : 'READ_UNAVAILABLE';
         status.textContent = rotulos.falha;
       })
       .finally(function finalizarLoadingAtividades() {
-        ui.ocultarLoading();
+        if (listaReqSeq === atividadesCicloEstado.listRequestSeq) {
+          ui.ocultarLoading();
+        }
       });
   }
 
@@ -437,7 +447,7 @@
       ? Promise.resolve({ ok: true, data: atividadesCicloEstado.catalog })
       : api.apiGet('/atividades/listar', { catalogOnly: true });
     return catPromise.then(function afterCatalog(catResp) {
-      if (reqSeq !== atividadesCicloEstado.requestSeq) return { ok: true, data: [], meta: {} };
+      if (reqSeq !== atividadesCicloEstado.requestSeq) return { ok: true, superseded: true, data: [] };
       if (!catResp || !catResp.ok || !catResp.data) {
         return { ok: false, errorCode: catResp && catResp.errorCode || 'READ_UNAVAILABLE', message: catResp && catResp.message || 'Nao foi possivel carregar o catalogo de ciclos.' };
       }
@@ -470,7 +480,7 @@
         return cached.resposta;
       }
       return api.apiGet('/atividades/listar', params).then(function onListResp(resp) {
-        if (reqSeq !== atividadesCicloEstado.requestSeq) return resp;
+        if (reqSeq !== atividadesCicloEstado.requestSeq) return { ok: true, superseded: true, data: [] };
         if (resp && !resp.ok && resp.errorCode === 'STALE_REVISION' && params.cursor && !atividadesCicloEstado._cursorResetRetrying) {
           atividadesCicloEstado._cursorResetRetrying = true;
           invalidarCacheAtividades();
