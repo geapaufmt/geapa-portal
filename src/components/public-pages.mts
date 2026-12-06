@@ -12,6 +12,8 @@ export interface EditorialSection {
   subtitle?: string;
   text?: string;
   imageUrl?: string;
+  imageMediaId?: string;
+  imageAlt?: string;
   buttonText?: string;
   buttonUrl?: string;
   order: number;
@@ -40,6 +42,8 @@ export interface TimelineItem {
   title: string;
   description: string;
   imageUrl?: string;
+  imageMediaId?: string;
+  imageAlt?: string;
   order: number;
   revision: number;
   sourceHash: string;
@@ -160,6 +164,8 @@ export function parsePublicSection(raw: unknown): EditorialSection | null {
   if (!id) throw Error('SECTION_ID_REQUIRED');
   const order = Number(record['order']);
   if (!Number.isFinite(order)) throw Error('SECTION_ORDER_INVALID');
+  const rawMedia = String(record['imageMediaId'] ?? '').trim();
+  const imageMediaId = /^edm_[a-f0-9]{28}$/.test(rawMedia) ? rawMedia : '';
 
   return Object.freeze({
     id,
@@ -168,6 +174,8 @@ export function parsePublicSection(raw: unknown): EditorialSection | null {
     subtitle: sanitizeText(record['subtitle'], 600),
     text: type === 'DOCUMENT_LIST' ? '' : sanitizeText(record['text'], 8000),
     imageUrl: sanitizeUrl(record['imageUrl'], true),
+    imageMediaId,
+    imageAlt: sanitizeText(record['imageAlt'], 300),
     buttonText: sanitizeText(record['buttonText'], 100),
     buttonUrl: sanitizeUrl(record['buttonUrl'], false),
     order,
@@ -215,6 +223,8 @@ export function parseTimelineItem(raw: unknown): TimelineItem | null {
   if (!Number.isInteger(year) || year < 1900 || year > 2200) throw Error('TIMELINE_YEAR_INVALID');
   const order = Number(record['order']);
   if (!Number.isFinite(order)) throw Error('TIMELINE_ORDER_INVALID');
+  const rawMedia = String(record['imageMediaId'] ?? '').trim();
+  const imageMediaId = /^edm_[a-f0-9]{28}$/.test(rawMedia) ? rawMedia : '';
 
   return Object.freeze({
     id,
@@ -226,6 +236,8 @@ export function parseTimelineItem(raw: unknown): TimelineItem | null {
     title: sanitizeText(record['title'], 240),
     description: sanitizeText(record['description'], 8000),
     imageUrl: sanitizeUrl(record['imageUrl'], true),
+    imageMediaId,
+    imageAlt: sanitizeText(record['imageAlt'], 300),
     order,
     revision: Number(record['revision'] || 0),
     sourceHash: sanitizeText(record['sourceHash'], 100)
@@ -345,8 +357,18 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
   });
 }
 
-export function renderSectionHtml(s: EditorialSection): string {
-  const isImage = Boolean(s.imageUrl && /^https:\/\//.test(s.imageUrl));
+function safePreviewSrc(url: string | undefined): string {
+  if (!url) return '';
+  if (/^https:\/\/firebasestorage\.googleapis\.com(?::443)?(?:[/?#]|$)/i.test(url)) return url;
+  if (/^data:image\/(?:webp|png|jpeg);base64,[A-Za-z0-9+/=]+$/.test(url)) return url;
+  return '';
+}
+
+export function renderSectionHtml(s: EditorialSection, mediaPreviewUrls?: Record<string, string>): string {
+  const previewSrc = s.imageMediaId && mediaPreviewUrls ? safePreviewSrc(mediaPreviewUrls[s.imageMediaId]) : '';
+  const displaySrc = previewSrc || (s.imageUrl && /^https:\/\//.test(s.imageUrl) ? s.imageUrl : '');
+  const isImage = Boolean(displaySrc);
+  const altText = s.imageAlt || s.title;
   const hasButton = Boolean(s.buttonText && s.buttonUrl);
   const buttonExternal = Boolean(s.buttonUrl && /^https:\/\//.test(s.buttonUrl));
 
@@ -355,7 +377,7 @@ export function renderSectionHtml(s: EditorialSection): string {
   if (s.subtitle) body += `<p class="geapa-record-subtitle">${esc(s.subtitle)}</p>`;
   if (s.text) body += `<p class="geapa-record-text">${esc(s.text)}</p>`;
   if (isImage) {
-    body += `<div class="geapa-record-media"><img src="${esc(s.imageUrl)}" alt="${esc(s.title)}" loading="lazy" referrerpolicy="no-referrer"></div>`;
+    body += `<div class="geapa-record-media"><img src="${esc(displaySrc)}" alt="${esc(altText)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></div>`;
   }
   if (hasButton) {
     body += `<div class="geapa-record-actions"><a class="secondary-button" href="${esc(s.buttonUrl)}"${buttonExternal ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(s.buttonText)}</a></div>`;
@@ -365,27 +387,30 @@ export function renderSectionHtml(s: EditorialSection): string {
   return `<article class="geapa-record geapa-editorial-card ${typeClass}" data-section-id="${esc(s.id)}">${body}</article>`;
 }
 
-export function renderPublicPageHtml(page: PublicPage): string {
-  const renderedSections = page.sections.map(renderSectionHtml).join('');
+export function renderPublicPageHtml(page: PublicPage, mediaPreviewUrls?: Record<string, string>): string {
+  const renderedSections = page.sections.map(s => renderSectionHtml(s, mediaPreviewUrls)).join('');
   return `<div class="geapa-public-page" data-public-page="${esc(page.id)}">${renderedSections || '<p>Nenhum conteúdo publicado nesta seção.</p>'}</div>`;
 }
 
-export function renderHomeEditorialHtml(page: PublicPage): string {
+export function renderHomeEditorialHtml(page: PublicPage, mediaPreviewUrls?: Record<string, string>): string {
   const headerHtml = page.title
     ? `<header class="geapa-home-editorial-head"><h2>${esc(page.title)}</h2>${page.subtitle ? `<p>${esc(page.subtitle)}</p>` : ''}</header>`
     : '';
-  return `<section class="geapa-home-editorial-section" aria-label="Destaques institucionais">${headerHtml}${renderPublicPageHtml(page)}</section>`;
+  return `<section class="geapa-home-editorial-section" aria-label="Destaques institucionais">${headerHtml}${renderPublicPageHtml(page, mediaPreviewUrls)}</section>`;
 }
 
-export function renderTimelineHtml(items: TimelineItem[]): string {
+export function renderTimelineHtml(items: TimelineItem[], mediaPreviewUrls?: Record<string, string>): string {
   if (!items.length) {
     return '<p role="status">Nenhum marco institucional publicado na linha do tempo.</p>';
   }
 
   const cards = items.map(item => {
-    const isImage = Boolean(item.imageUrl && /^https:\/\//.test(item.imageUrl));
-    const dateFormatted = item.date ? `<small class="geapa-timeline-date">${esc(item.date)}</small>` : '';
-    return `<article class="geapa-record geapa-timeline-card" data-timeline-id="${esc(item.id)}"><div class="geapa-timeline-badge">${badge(item.year, true)}${dateFormatted}</div><h3>${esc(item.title)}</h3><p class="geapa-record-text">${esc(item.description)}</p>${isImage ? `<div class="geapa-record-media"><img src="${esc(item.imageUrl)}" alt="${esc(item.title)}" loading="lazy" referrerpolicy="no-referrer"></div>` : ''}</article>`;
+    const previewSrc = item.imageMediaId && mediaPreviewUrls ? safePreviewSrc(mediaPreviewUrls[item.imageMediaId]) : '';
+    const displaySrc = previewSrc || (item.imageUrl && /^https:\/\//.test(item.imageUrl) ? item.imageUrl : '');
+    const isImage = Boolean(displaySrc);
+    const altText = item.imageAlt || item.title;
+    const dateFormatted = item.date ? `<small class="geapa-timeline-date">${esc(formatDatePtBr(item.date, item.date))}</small>` : '';
+    return `<article class="geapa-record geapa-timeline-card" data-timeline-id="${esc(item.id)}"><div class="geapa-timeline-badge">${badge(item.year, true)}${dateFormatted}</div><h3>${esc(item.title)}</h3><p class="geapa-record-text">${esc(item.description)}</p>${isImage ? `<div class="geapa-record-media"><img src="${esc(displaySrc)}" alt="${esc(altText)}" loading="lazy" decoding="async" referrerpolicy="no-referrer"></div>` : ''}</article>`;
   }).join('');
 
   return `<div class="geapa-timeline-grid">${cards}</div>`;

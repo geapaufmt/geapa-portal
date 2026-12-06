@@ -9,7 +9,8 @@ export function createDirectReaders({auth,db,sdk,clock=Date.now,record=()=>{}}){
  async function read(id,force=false,recover=null,bounded=false){
   need(/^[A-Za-z0-9_-]{1,160}$/.test(id));const ticket=auth.capture(),key=ticket.uid+'/'+ticket.generation+'/'+id,e=epoch,start=clock();auth.listeners?.add(clear);
   const cached=cache.get(key);
-  if(!force&&cached&&clock()<cached.until){auth.assert(ticket);record({view:id.startsWith('activity_')?'detail':id,ms:clock()-start,reads:0,coreCalls:0,cache:true});return cached.data;}
+  const viewKind=id==='cycles_catalog'?'cycles_catalog':id==='activities_unclassified'?'activities_unclassified':id.startsWith('activities_cycle_')?'activities_cycle':id.startsWith('activity_')?'detail':id;
+  if(!force&&cached&&clock()<cached.until){auth.assert(ticket);record({view:viewKind,ms:clock()-start,reads:0,coreCalls:0,cache:true});return cached.data;}
   if(pending.has(key))return pending.get(key);
   const task=(async()=>{try{
    let reads=0,coreCalls=0;
@@ -27,8 +28,30 @@ export function createDirectReaders({auth,db,sdk,clock=Date.now,record=()=>{}}){
     v=await fetchView();
    }
    cache.set(key,{data:v.data,until:Math.min(clock()+5000,v.basis.expiresAt.toMillis())});
-   record({view:id.startsWith('activity_')?'detail':id,ms:clock()-start,reads,coreCalls,cache:false});return v.data;
+   record({view:id==='cycles_catalog'?'cycles_catalog':id==='activities_unclassified'?'activities_unclassified':id.startsWith('activities_cycle_')?'activities_cycle':id.startsWith('activity_')?'detail':id,ms:clock()-start,reads,coreCalls,cache:false});return v.data;
   }catch(error){/* A denied projection clears memory, but must not invalidate other reads authorized independently by Rules. Session/command clear() still advances epoch and rejects every late response. */if(e===epoch)cache.clear();throw error;}finally{if(pending.get(key)===task)pending.delete(key);}})();pending.set(key,task);return task;
+ }
+ async function readCatalog(recover=null){
+  const v=await read('cycles_catalog',false,recover?()=>recover('cycles_catalog'):null,!!recover);
+  need(v&&Array.isArray(v.cycles));
+  return {ok:true,data:v};
+ }
+ async function readCyclePage(viewId,route,recover=null){
+  need(viewId==='activities_unclassified'||/^activities_cycle_[A-Za-z0-9_-]{1,128}$/.test(viewId));
+  const v=await read(viewId,false,recover?()=>recover(viewId):null,!!recover);
+  if(route==='/admin/atividades'){need(v.admin);return v.admin;}
+  need(v.bundle?.data);
+  if(route==='/atividades/listar')return {ok:true,data:v.bundle.data.calendario,pagination:v.bundle.data.pagination,cycleId:v.cycleId??v.bundle.data.cycleId??null,unclassified:v.unclassified??v.bundle.data.unclassified??false};
+  return v.bundle;
+ }
+ function isSegmentedUnfilteredPage1(params={}){
+  if(!params||typeof params!=='object')return false;
+  if(!(params.cycleId||params.unclassified===true))return false;
+  return !Object.hasOwn(params,'pageSize')&&!params.cursor&&!params.search&&!params.texto&&!params.semesterId&&!params.order&&!params.pageSize&&!params.statusOperacional&&!params.statusPublicacao&&!params.visibilidade&&!params.modelo&&!params.tipo&&!params.subtipo&&!params.pendencia&&!params.modo&&!params.filtros;
+ }
+ function hasSegmentedParams(params={}){
+  if(!params||typeof params!=='object')return false;
+  return params.catalogOnly===true||params.scope==='CYCLE'||params.unclassified===true||Boolean(params.cycleId)||['pageSize','cursor','search','texto','semesterId','order','statusOperacional','statusPublicacao','visibilidade','modelo','tipo','subtipo','pendencia','modo','filtros'].some(k=>Object.hasOwn(params,k));
  }
  async function route(route,params={},recover=null){
   if(route==='/members/operational-context')return {ok:true,data:await read('members_context',false,recover)};
@@ -36,6 +59,12 @@ export function createDirectReaders({auth,db,sdk,clock=Date.now,record=()=>{}}){
   if(route==='/meu-vinculo/opcoes')return (await read('members_self',false,recover)).options;
   if(route==='/meu-vinculo/solicitacoes')return (await read('members_self',false,recover)).requests;
   if(['/atividades/listar','/atividades/bundle','/atividades/detalhes-preload','/admin/atividades'].includes(route)){
+   if(params?.catalogOnly===true)return readCatalog(recover);
+   if(isSegmentedUnfilteredPage1(params)){
+    const viewId=(params.unclassified===true||params.cycleId==='SEM_CICLO_RECONSTRUIDO')?'activities_unclassified':'activities_cycle_'+params.cycleId;
+    return readCyclePage(viewId,route,recover);
+   }
+   if(hasSegmentedParams(params))return null;
    const v=await read('activities',false,recover?()=>recover('activities'):null,!!recover);if(route==='/admin/atividades'){need(v.admin);return v.admin;}
    return route==='/atividades/listar'?{ok:true,data:v.bundle.data.calendario}:{...v.bundle,data:{...v.bundle.data,detalhesPorId:Object.fromEntries(v.bundle.data.calendario.map(d=>[d.idAtividade,d]))}};
   }
@@ -45,5 +74,5 @@ export function createDirectReaders({auth,db,sdk,clock=Date.now,record=()=>{}}){
   if(route==='/v2/minha-frequencia')return (await read('frequency',false,recover?()=>recover('frequency'):null,!!recover)).result;
   return null;
  }
- return {read,route,clear,dispose(){clear();auth.listeners?.delete(clear);}};
+ return {read,readCatalog,readCyclePage,route,clear,dispose(){clear();auth.listeners?.delete(clear);}};
 }

@@ -18,3 +18,13 @@ test('command validator accepts canonical confirmation and draft invitation whil
  const draft={...command,decisionRef:null,payload:{operation:'PRE_REGISTER',identity:null,identifiers:[],registration:{fullName:'Pessoa sintética',email:'synthetic@example.invalid',rga:'99912345',phone:'+5566999990000'},profile:{},approvalRef:null}};
  a.doesNotThrow(()=>input(draft));a.throws(()=>input({...draft,decisionRef:'FORGED'}));
 });
+test('revisions validator accepts memberAdmissionApprovals and memberAdmissionApprovalIndexes in canonical order',async()=>{
+ const {revisions}=await import('../src/services/command-contract.mjs');
+ a.doesNotThrow(()=>revisions([
+  {resourceType:'memberAdmissionApprovalIndexes',id:'AP_SYN',revision:1},
+  {resourceType:'memberAdmissionApprovals',id:'AA_SYN',revision:1},
+  {resourceType:'memberAggregateHeads',id:'PES_SYN',revision:2},
+  {resourceType:'memberEnrollments',id:enrollmentId,revision:3}
+ ]));
+ a.throws(()=>revisions([{resourceType:'memberForbiddenCollection',id:'X',revision:1}]));
+});

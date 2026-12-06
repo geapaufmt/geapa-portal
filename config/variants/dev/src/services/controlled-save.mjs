@@ -5,7 +5,7 @@ import {fail} from './errors.mjs';
 import {devAppCheck} from './dev-app-check.mjs';
 const PROJECT='geapa-convergencia-dev',ID='CF_DEV_EDIT_ACTIVITY_V2';
 const OPERATIONS={'/atividades/modelo/criar':'CREATE','/admin/atividades/salvar':'EDIT','/admin/atividades/publicar':'PUBLISH','/admin/atividades/ocultar':'HIDE','/admin/atividades/cancelar':'CANCEL','/admin/atividades/reabrir':'REOPEN','/admin/atividades/realizacao':'REALIZE'};
-const TYPES=['ACT.ACTIVITY_SAVE','ACT.ACTIVITY_PUBLICATION_SET','ACT.ACTIVITY_REALIZE'];
+const TYPES=['ACT.ACTIVITY_SAVE','ACT.ACTIVITY_PUBLICATION_SET','ACT.ACTIVITY_REALIZE','ACT.MEMBER_PRESENTATION_ACTIVITY_CREATE'];
 const ENDPOINT='https://geapacommanddevpilot-fkat4fslbq-rj.a.run.app';
 const hash=async v=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)))].map(x=>x.toString(16).padStart(2,'0')).join('');
 // Hosting configuration is a network dependency too. Abort it on session
@@ -43,7 +43,9 @@ export function createControlledSave({auth,db,storage,fetchImpl=fetch,attest,act
   try{
    let config=await readExecutorRoute(fetchImpl,flowOperations?'/assets/act-command/act-flow-executor-routes.json':activityOperations?'/assets/act-command/activity-executor-routes.json':'/assets/act-command/executor-route.json',auth,t);
    if(flowOperations){need(config.projectId===PROJECT&&config.endpoint===ENDPOINT&&config.schemaVersion==='act-flow-executor-client-v1'&&typeof config.enabled==='boolean'&&Array.isArray(config.routes)&&typeof config.siteKey==='string');config={...config,executor:'APPS_SCRIPT_DEV'};if(!old&&config.enabled&&config.routes.includes(route)){const routing=await call('flowRoute',{route,payload},config,t);need(['CF_GEN2_DEV_EDIT_V1','APPS_SCRIPT_DEV'].includes(routing.executor));config={...config,executor:routing.executor};}}
-   if(activityOperations){need(config.projectId===PROJECT&&config.endpoint===ENDPOINT&&config.schemaVersion==='activity-executor-client-v1'&&typeof config.enabled==='boolean'&&config.routes&&typeof config.siteKey==='string');const op=route==='/atividades/modelo/validar'?'CREATE':OPERATIONS[route],rule=config.routes[op];const eligible=rule&&(rule.resolve===true||(op==='CREATE'?rule.typeIds?.includes(payload.idConfig):rule.resourceIds?.includes(resource)));config={...config,creationOperationId:undefined,executor:config.enabled&&eligible?rule.executor:'APPS_SCRIPT_DEV'};if(!old&&config.enabled&&rule?.resolve===true){const routing=await call('activityRoute',{route,payload},config,t);need(['CF_GEN2_DEV_EDIT_V1','APPS_SCRIPT_DEV'].includes(routing.executor));if(routing.creationOperationId!==undefined)need(op==='CREATE'&&/^[a-f0-9]{32}$/.test(routing.creationOperationId));config={...config,executor:routing.executor,creationOperationId:routing.creationOperationId};}}
+   let routedLane=null;
+   if(activityOperations){need(config.projectId===PROJECT&&config.endpoint===ENDPOINT&&config.schemaVersion==='activity-executor-client-v1'&&typeof config.enabled==='boolean'&&config.routes&&typeof config.siteKey==='string');const op=route==='/atividades/modelo/validar'?'CREATE':OPERATIONS[route],rule=config.routes[op];const eligible=rule&&(rule.resolve===true||(op==='CREATE'?rule.typeIds?.includes(payload.idConfig):rule.resourceIds?.includes(resource)));config={...config,creationOperationId:undefined,executor:config.enabled&&eligible?rule.executor:'APPS_SCRIPT_DEV'};if(!old&&config.enabled&&rule?.resolve===true){const routing=await call('activityRoute',{route,payload},config,t);need(['CF_GEN2_DEV_EDIT_V1','APPS_SCRIPT_DEV'].includes(routing.executor));if(routing.creationOperationId!==undefined)need(op==='CREATE'&&/^[a-f0-9]{32}$/.test(routing.creationOperationId));routedLane=routing.lane||null;config={...config,executor:routing.executor,creationOperationId:routing.creationOperationId};}}
+   if(!old&&routedLane==='FLOW')return null;
    need(config.projectId===PROJECT&&(flowOperations||activityOperations||config.activityId===ID)&&config.endpoint===ENDPOINT&&['CF_GEN2_DEV_EDIT_V1','APPS_SCRIPT_DEV'].includes(config.executor)&&typeof config.siteKey==='string');
    // Existing Functions journal always wins over a new Hosting route/rollback.
    if(!old&&config.executor==='APPS_SCRIPT_DEV')return null;
@@ -74,11 +76,9 @@ export function createControlledSave({auth,db,storage,fetchImpl=fetch,attest,act
     // readers still enforce their fences; this never labels a stale view CURRENT.
     const pendingView=decision.state==='COMPLETED'&&answer.projection?.state!=='CURRENT';
     if(pendingView){
-     if(!flowOperations||final.businessState!=='COMMIT_APPLIED')fail('COMMAND_PENDING');
+     if((!flowOperations&&!activityOperations)||final.businessState!=='COMMIT_APPLIED')fail('COMMAND_PENDING');
      final=Object.freeze({...final,projection:{state:'PENDING',retryAction:'recover'}});
-     // Keep the exact operation for replay/reload. A different explicit intent
-     // settles this terminal operation first and requires another user action.
-     if(old.intentHash!==mark)storage.removeItem(key);
+     storage.removeItem(key);
     }else storage.removeItem(key);
    }
    if(old.intentHash!==mark)fail('COMMAND_NOT_ADMITTED');return final;

@@ -35,6 +35,7 @@ export interface PwaUpdateControllerOptions {
   sessionStorageRef?: Storage | null;
   minCheckIntervalMs?: number;
   periodicIntervalMs?: number;
+  skipWaitingTimeoutMs?: number;
   onReload?: () => void;
 }
 
@@ -356,7 +357,28 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     reloading = true;
     writeSessionValue(sessionStore, RELOAD_GUARD_KEY, targetRelease);
     hideBanner();
-    if (waitingWorkerRef) {
+    const waitMs = options.skipWaitingTimeoutMs ?? 1200;
+    if (waitingWorkerRef && typeof waitingWorkerRef.postMessage === 'function') {
+      let settled = false;
+      let timer: ReturnType<typeof setTimeout> | null = null;
+      const finish = () => {
+        if (settled) return;
+        settled = true;
+        if (timer !== null) clearTimeout(timer);
+        nav?.serviceWorker?.removeEventListener?.('controllerchange', finish);
+        if (!disposed) triggerReload();
+      };
+      if (waitMs > 0 && typeof nav?.serviceWorker?.addEventListener === 'function') {
+        nav.serviceWorker.addEventListener('controllerchange', finish);
+        timer = setTimeout(finish, waitMs);
+        (timer as unknown as { unref?: () => void }).unref?.();
+        try {
+          waitingWorkerRef.postMessage({ type: 'SKIP_WAITING' });
+        } catch {
+          finish();
+        }
+        return;
+      }
       try {
         waitingWorkerRef.postMessage({ type: 'SKIP_WAITING' });
       } catch {
@@ -368,7 +390,8 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
 
   const applyUpdate = () => {
     if (disposed) return;
-    const target = pendingReleaseId || `sw-${Date.now()}`;
+    const workerTarget = (waitingWorkerRef as (ServiceWorker & { scriptURL?: string }) | null)?.scriptURL || 'waiting-sw';
+    const target = pendingReleaseId || workerTarget;
     dismissedForSession = false;
     executeReload(target);
   };
@@ -411,6 +434,7 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
   ) => {
     if (disposed) return;
     if (waitingWorker) waitingWorkerRef = waitingWorker;
+    if (releaseId && releaseId !== pendingReleaseId) dismissedForSession = false;
     if (releaseId) pendingReleaseId = releaseId;
     else if (!pendingReleaseId) pendingReleaseId = 'waiting-sw';
     if (editorialReleaseId !== undefined) {
@@ -501,7 +525,6 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
 
   const onHashChange = () => {
     if (disposed) return;
-    dismissedForSession = false;
     if (pendingReleaseId || waitingWorkerRef) {
       evaluatePendingUpdate();
       return;
@@ -519,8 +542,10 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       hadController = true;
       return;
     }
+    if (reloading) return;
     const safety = canSafelyAutoReload(doc, localStore);
-    const target = pendingReleaseId || 'sw-controller-change';
+    const workerTarget = (waitingWorkerRef as (ServiceWorker & { scriptURL?: string }) | null)?.scriptURL || 'waiting-sw';
+    const target = pendingReleaseId || workerTarget;
     if (safety.safe && readSessionValue(sessionStore, RELOAD_GUARD_KEY) !== target) {
       executeReload(target);
     } else if (!dismissedForSession) {

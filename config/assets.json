@@ -1142,6 +1142,23 @@
       "generated": "build/typescript/public-admin-editor.mjs"
     },
     {
+      "url": "/assets/act-ui/editorial-media-field.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/editorial-media-field.mjs"
+    },
+    {
+      "url": "/assets/act-command/editorial-image-processor.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "src/services/editorial-image-processor.mjs",
+      "devSource": "src/services/editorial-image-processor.mjs"
+    },
+    {
       "url": "/assets/act-command/public-pages.mjs",
       "environments": [
         "dev",

@@ -126,7 +126,7 @@ export function renderNotificationItem(item: NotificationItem): string {
   const unreadClass = item.read ? '' : ' unread';
   const dateFormatted = formatNotificationDate(item.createdAt);
   const routeBtn = item.targetRoute
-    ? `<button type="button" class="notification-item-route" data-route-target="${esc(item.targetRoute)}">Ver detalhes</button>`
+    ? `<button type="button" class="notification-item-route" data-route-target="${esc(item.targetRoute)}"${typeof item.metadata?.activityId === 'string' && item.metadata.activityId ? ` data-route-activity-id="${esc(item.metadata.activityId)}"` : ''}>Ver detalhes</button>`
     : '';
   const markBtn = !item.read
     ? `<button type="button" class="notification-item-mark" data-mark-read="${esc(item.id)}" aria-label="Marcar como lida">Marcar como lida</button>`
@@ -485,7 +485,12 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     const routeBtn = target.closest<HTMLButtonElement>('[data-route-target]');
     if (routeBtn) {
       close();
-      if (routeBtn.dataset.routeTarget) options.nav?.irPara?.(routeBtn.dataset.routeTarget);
+      const targetRoute = routeBtn.dataset.routeTarget;
+      const activityId = routeBtn.dataset.routeActivityId;
+      if (targetRoute) options.nav?.irPara?.(targetRoute);
+      if (activityId && targetRoute === 'admin-atividades') {
+        document.dispatchEvent(new CustomEvent('portal:open-admin-activity', { detail: { idAtividade: activityId } }));
+      }
     }
   });
 

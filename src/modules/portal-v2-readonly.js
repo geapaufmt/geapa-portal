@@ -139,9 +139,10 @@
     tamanhoMaximoBytes: 50 * 1024 * 1024
   };
 
-  function limparEstadoSessaoReadonly(){estado.cache={};estado.itensPorId={};estado.apresentacoesTodas=false;estado.frequenciaDataAtual=null;estado.frequenciaCicloSelecionado='';estado.frequenciaFiltroSelecionado='TODOS';estado.feedbackPersistente=null;estado.eixos=null;estado.justificativasConfig=null;geracaoModal_++;var el=document.getElementById('placeholder-content');if(el&&ROTAS[estado.rotaAtual])el.textContent='';estado.rotaAtual='';}
+  function limparEstadoSessaoReadonly(evento){estado.cache={};if(evento?.type==='portal:act-session-suspended'&&evento.detail?.transient===true)return;estado.itensPorId={};estado.apresentacoesTodas=false;estado.frequenciaDataAtual=null;estado.frequenciaCicloSelecionado='';estado.frequenciaFiltroSelecionado='TODOS';estado.feedbackPersistente=null;estado.eixos=null;estado.justificativasConfig=null;geracaoModal_++;var el=document.getElementById('placeholder-content');if(el&&ROTAS[estado.rotaAtual])el.textContent='';estado.rotaAtual='';}
   document.addEventListener('portal:act-session-cleared',limparEstadoSessaoReadonly);
   document.addEventListener('portal:act-session-suspended',limparEstadoSessaoReadonly);
+  document.addEventListener('portal:act-context-restored',function aoRestaurarContextoReadonly(){if(!estado.rotaAtual||!ROTAS[estado.rotaAtual])return;if(document.querySelector('[role="dialog"]:not([hidden]), #atividade-modal:not([hidden])'))return;carregarTela(estado.rotaAtual);});
   function iniciar() {
     if (!api || !ui || !navigation) {
       return;
@@ -165,6 +166,7 @@
     document.addEventListener('click', tratarCliqueReadonly);
     document.addEventListener('submit', tratarSubmitReadonly);
     document.addEventListener('change', tratarChangeReadonly);
+    document.addEventListener('input', tratarInputReadonly);
     document.addEventListener('portal:justificativas-atualizadas', function atualizarJustificativas() {
       invalidarCacheJustificativas();
     });
@@ -200,12 +202,30 @@
     }
   }
 
+  var filtroApresentacoes = {cycleId:null,incluirOutrosCiclos:false,search:''};
+  var paginaApresentacoesAdmin = {cursor:null, anteriores:[], proxima:null};
+  var buscaApresentacoesAdminTimer = null;
+  function reiniciarPaginaApresentacoesAdmin(){paginaApresentacoesAdmin={cursor:null,anteriores:[],proxima:null};}
+  function clearApresentacoesAdminReadonly(){
+    filtroApresentacoes={cycleId:null,incluirOutrosCiclos:false,search:''};
+    reiniciarPaginaApresentacoesAdmin();
+    if(buscaApresentacoesAdminTimer){global.clearTimeout(buscaApresentacoesAdminTimer);buscaApresentacoesAdminTimer=null;}
+  }
+  document.addEventListener('portal:act-session-cleared',clearApresentacoesAdminReadonly);
+  document.addEventListener('portal:act-session-suspended',clearApresentacoesAdminReadonly);
   var filtroJustificativas = {cycleId:null,queue:"ALL"};
   var paginaJustificativas = {cursor:null, anteriores:[], proxima:null};
   var paginaApresentacoesSelf = {cursor:null, anteriores:[], proxima:null};
   function reiniciarPaginaApresentacoesSelf(){paginaApresentacoesSelf={cursor:null,anteriores:[],proxima:null};}
   document.addEventListener('portal:act-session-cleared',reiniciarPaginaApresentacoesSelf);
   document.addEventListener('portal:act-session-suspended',reiniciarPaginaApresentacoesSelf);
+  document.addEventListener('portal:institutional-parameter-updated',function(ev){
+    var pid=ev&&ev.detail&&ev.detail.parameterId;
+    if(pid&&pid!=='APRESENTACOES_ITENS_POR_PAGINA')return;
+    reiniciarPaginaApresentacoesAdmin();
+    invalidarCacheApresentacoes();
+    if(estado.rotaAtual==='admin-apresentacoes'||estado.rotaAtual==='minhas-apresentacoes')carregarTela(estado.rotaAtual);
+  });
   var leituraTelaGeracao = 0;
   function reiniciarPaginaJustificativas() {paginaJustificativas={cursor:null,anteriores:[],proxima:null};}
   function clearJustificativasReadonly(){filtroJustificativas={cycleId:null,queue:'ALL'};reiniciarPaginaJustificativas();leituraTelaGeracao++;}
@@ -226,11 +246,13 @@
     estado.rotaAtual = idRota;
     definicao.idRota = idRota;
     definicao.leituraGeracao=++leituraTelaGeracao;
+    if(idRota==='admin-apresentacoes'){definicao.cursor=paginaApresentacoesAdmin.cursor;definicao.filtroApresentacoes=Object.assign({},filtroApresentacoes);}
     if(idRota==='admin-justificativas'){definicao.cursor=paginaJustificativas.cursor;definicao.filtroJustificativas=Object.assign({},filtroJustificativas);}
     if(idRota==='minhas-apresentacoes')definicao.cursor=paginaApresentacoesSelf.cursor;
     estado.itensPorId = {};
 
     var cacheKey = obterCacheKey(definicao.endpoint+(definicao.idRota==='admin-apresentacoes'&&estado.apresentacoesTodas?'?todas=1':''));
+    if(idRota==='admin-apresentacoes')cacheKey+=(cacheKey.includes('?')?'&':'?')+'scope='+JSON.stringify(definicao.filtroApresentacoes)+'&cursor='+JSON.stringify(definicao.cursor);
     if(idRota==='admin-justificativas')cacheKey+='?queue='+JSON.stringify(definicao.filtroJustificativas)+'&cursor='+JSON.stringify(definicao.cursor);
     if(idRota==='minhas-apresentacoes')cacheKey+='?cursor='+JSON.stringify(definicao.cursor);
     var cache = lerCachePortal(cacheKey);
@@ -247,7 +269,15 @@
 
   function buscarTela(definicao, container, cacheKey, emSegundoPlano, timingHooks, managementTiming) {
     var hooks = timingHooks || {};
-    var params = managementTiming ? { correlationId: managementTiming.correlationId } : {}; if(definicao.idRota==='admin-apresentacoes'&&estado.apresentacoesTodas)params.incluirSemPendencias=true;
+    var params = {};
+    if(definicao.idRota==='admin-apresentacoes'){
+      params.scope='CYCLE';
+      if(estado.apresentacoesTodas)params.incluirSemPendencias=true;
+      if(definicao.filtroApresentacoes?.incluirOutrosCiclos)params.incluirOutrosCiclos=true;
+      else if(definicao.filtroApresentacoes?.cycleId)params.cycleId=definicao.filtroApresentacoes.cycleId;
+      if(definicao.filtroApresentacoes?.search)params.search=definicao.filtroApresentacoes.search;
+      if(definicao.cursor)params.cursor=definicao.cursor;
+    }
     if(definicao.idRota==='admin-justificativas'){if(definicao.cursor)params.cursor=definicao.cursor;params.queue=definicao.filtroJustificativas.queue;if(definicao.filtroJustificativas.cycleId)params.cycleId=definicao.filtroJustificativas.cycleId;}
     if(definicao.idRota==='minhas-apresentacoes'&&definicao.cursor)params.cursor=definicao.cursor;
     return api.apiGet(definicao.endpoint, params)
@@ -256,8 +286,11 @@
         importarTimingLeituraGestaoApresentacoesDev_(managementTiming, resposta);
         if (typeof hooks.onResponse === 'function') hooks.onResponse();
         if (!resposta.ok) {
-          throw new Error(resposta.message || 'Não foi possível carregar os dados.');
+          var err = new Error(resposta.message || 'Não foi possível carregar os dados.');
+          err.code = resposta.errorCode || resposta.code || '';
+          throw err;
         }
+        estado._apresentacoesCursorResetRetried = false;
 
         salvarCachePortal(cacheKey, resposta.data || {}, TTL_CACHE_PRIVADO_MS);
         if (definicao.idRota && estado.rotaAtual !== definicao.idRota) {
@@ -271,6 +304,12 @@
       })
       .catch(function tratarErro(erro) {
         if(definicao.leituraGeracao!==leituraTelaGeracao)return;
+        if(erro&&erro.code==='STALE_REVISION'&&definicao.cursor&&(definicao.idRota==='admin-apresentacoes'||definicao.idRota==='minhas-apresentacoes')&&!estado._apresentacoesCursorResetRetried){
+          estado._apresentacoesCursorResetRetried=true;
+          if(definicao.idRota==='admin-apresentacoes')reiniciarPaginaApresentacoesAdmin();
+          invalidarCacheApresentacoes();
+          return buscarTela(Object.assign({},definicao,{cursor:null,leituraGeracao:leituraTelaGeracao}),container,String(cacheKey).replace(/cursor=[^&]*/,'cursor=null'),emSegundoPlano,timingHooks,managementTiming);
+        }
         publicarTimingLeituraGestaoApresentacoesDev_(managementTiming);
         if (emSegundoPlano&&!['admin-justificativas','minhas-apresentacoes'].includes(definicao.idRota)) {
           return;
@@ -444,6 +483,7 @@
     indexarItensPorId(itens);
 
     return [
+      definicao.tipo==='pendencias-apresentacoes'?montarEscopoApresentacoesAdmin(data):'',
       definicao.tipo==='pendencias-justificativas'?montarEscopoJustificativas(data):'',
       montarResumo(resumo, itens.length, ultimaAtualizacao,!!data.pagination),
       emCache ? '<p class="updated-at">Atualizando em segundo plano...</p>' : '',
@@ -451,11 +491,12 @@
         ? global.PortalDesign.collectionSearch('Buscar nesta página',montarMinhasApresentacoes(itens),'A busca considera somente esta página. Use a paginação para consultar os demais registros.')
         : '',
       itens.length && definicao.tipo === 'pendencias-apresentacoes'
-        ? global.PortalDesign.collectionSearch('Buscar apresentações exibidas',montarPendenciasApresentacoes(itens),'A busca filtra o conjunto autorizado exibido nesta consulta.')
+        ? global.PortalDesign.collectionSearch('Buscar apresentações exibidas',montarPendenciasApresentacoes(itens),'Busca nesta página e paginação no servidor.')
         : '',
       itens.length && definicao.tipo === 'pendencias-justificativas'
         ? global.PortalDesign.collectionSearch('Buscar justificativas nesta página',montarPendenciasJustificativas(itens),'Busca e filtros consideram apenas esta página da fila autorizada.',montarFiltrosJustificativas(itens))
         : '',
+      definicao.tipo==='pendencias-apresentacoes'?montarPaginacaoApresentacoesAdmin(data.pagination):'',
       definicao.tipo==='pendencias-justificativas'?montarPaginacaoJustificativas(data.pagination):'',
       definicao.tipo==='minhas-apresentacoes'?montarPaginacaoApresentacoesSelf(data.pagination):'',
       itens.length && !definicao.tipo
@@ -463,8 +504,43 @@
         : '',
       itens.length
         ? ''
-        : '<p class="empty-state readonly-empty">' + ui.escaparHtml(data.requiresCycleSelection?'Selecione o ciclo canônico para consultar as justificativas.':definicao.vazio) + '</p>'
+        : '<p class="empty-state readonly-empty">' + ui.escaparHtml(data.requiresCycleSelection?(definicao.tipo==='pendencias-apresentacoes'?'Selecione o ciclo institucional para consultar as pendências de apresentações.':'Selecione o ciclo canônico para consultar as justificativas.'):definicao.vazio) + '</p>'
     ].join('');
+  }
+
+  function montarEscopoApresentacoesAdmin(data){
+    if(!Array.isArray(data.cycles))return '';
+    var currentVal=data.incluirOutrosCiclos===true?'ALL':String(data.cycleId||filtroApresentacoes.cycleId||'');
+    if(data.cycleId&&!data.incluirOutrosCiclos&&!filtroApresentacoes.cycleId)filtroApresentacoes.cycleId=data.cycleId;
+    var otherList=Array.isArray(data.outrosCiclosPendentes)?data.outrosCiclosPendentes:[];
+    var callout=(!data.incluirOutrosCiclos&&otherList.length)?'<p class="geapa-board-notice" role="status">Há '+otherList.length+' outro(s) ciclo(s) institucional(is) disponível(is). <button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-outros-ciclos">Consultar todos os ciclos</button></p>':(data.incluirOutrosCiclos?'<p class="geapa-board-notice" role="status">Exibindo apresentações de todos os ciclos institucionais. <button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-ciclo-atual">Filtrar por ciclo específico</button></p>':'');
+    return '<div class="geapa-list-toolbar-box geapa-cycle-scope-bar"><label>Ciclo institucional<select data-pwa-ignore-dirty data-apresentacoes-scope="cycleId">'+(currentVal?'':'<option value="" selected disabled>Selecione o ciclo</option>')+data.cycles.map(function(c){var suf=c.isCurrent?' (Ciclo atual)':c.status==='CLOSED'?' (Encerrado)':'';return '<option value="'+ui.escaparHtml(c.id)+'"'+(c.id===currentVal?' selected':'')+'>'+ui.escaparHtml((c.label||c.id)+suf)+'</option>';}).join('')+'<option value="ALL"'+(currentVal==='ALL'?' selected':'')+'>Todos os ciclos</option></select></label><label>Buscar no servidor<input data-pwa-ignore-dirty type="search" data-apresentacoes-scope="search" value="'+ui.escaparHtml(filtroApresentacoes.search||'')+'" placeholder="Tema, atividade ou apresentador"></label></div>'+callout;
+  }
+
+  function montarPaginacaoApresentacoesAdmin(pagination){
+    if(!pagination)return '';
+    paginaApresentacoesAdmin.proxima=pagination.nextCursor||null;
+    var pg=paginaApresentacoesAdmin.anteriores.length+1;
+    var hasPrev=!!paginaApresentacoesAdmin.anteriores.length;
+    var hasMore=!!paginaApresentacoesAdmin.proxima;
+    if(global.PortalDesign&&typeof global.PortalDesign.cursorPagination==='function'){
+      return global.PortalDesign.cursorPagination({
+        page:pg,
+        hasPrev:hasPrev,
+        hasMore:hasMore,
+        ariaLabel:'Páginas de apresentações',
+        attr:'data-portal-v2-action',
+        prevValue:'apresentacoes-admin-anterior',
+        nextValue:'apresentacoes-admin-proxima',
+        resetValue:'apresentacoes-admin-primeira',
+        resetLabel:'Atualizar lista'
+      });
+    }
+    return '<nav class="presentation-card-actions" aria-label="Páginas de apresentações">'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-anterior"'+(!hasPrev?' disabled':'')+'>Anterior</button>'+
+      '<span>Página '+pg+'</span>'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-proxima"'+(!hasMore?' disabled':'')+'>Próxima</button>'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-admin-primeira">Atualizar lista</button></nav>';
   }
 
   function montarEscopoJustificativas(data){
@@ -483,10 +559,26 @@
   function montarPaginacaoApresentacoesSelf(pagination){
     if(!pagination)return '';
     paginaApresentacoesSelf.proxima=pagination.nextCursor||null;
+    var pg=paginaApresentacoesSelf.anteriores.length+1;
+    var hasPrev=!!paginaApresentacoesSelf.anteriores.length;
+    var hasMore=!!paginaApresentacoesSelf.proxima;
+    if(global.PortalDesign&&typeof global.PortalDesign.cursorPagination==='function'){
+      return global.PortalDesign.cursorPagination({
+        page:pg,
+        hasPrev:hasPrev,
+        hasMore:hasMore,
+        ariaLabel:'Páginas de minhas apresentações',
+        attr:'data-portal-v2-action',
+        prevValue:'apresentacoes-self-anterior',
+        nextValue:'apresentacoes-self-proxima',
+        resetValue:'apresentacoes-self-primeira',
+        resetLabel:'Atualizar lista'
+      });
+    }
     return '<nav class="presentation-card-actions" aria-label="Páginas de minhas apresentações">'+
-      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-anterior"'+(!paginaApresentacoesSelf.anteriores.length?' disabled':'')+'>Anterior</button>'+
-      '<span>Página '+(paginaApresentacoesSelf.anteriores.length+1)+'</span>'+
-      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-proxima"'+(!paginaApresentacoesSelf.proxima?' disabled':'')+'>Próxima</button>'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-anterior"'+(!hasPrev?' disabled':'')+'>Anterior</button>'+
+      '<span>Página '+pg+'</span>'+
+      '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-proxima"'+(!hasMore?' disabled':'')+'>Próxima</button>'+
       '<button type="button" class="secondary-button" data-portal-v2-action="apresentacoes-self-primeira">Atualizar lista</button></nav>';
   }
   function formatarDataPtBr(valor) {
@@ -1086,7 +1178,7 @@
         var podeRevisarMaterial = statusPermiteRevisaoMaterial(statusMaterial);
         var acoesLista = [
           acoesGestao.podeRevogarRegularizacaoTema === true ? botaoAcao('revogar-tema',id,'Revogar autorização','secondary') : '',
-          acoesGestao.podeRegistrarRegularizacaoTema === true ? botaoAcao('registrar-tema',id,'Registro administrativo extraordinário','secondary') : '',
+          acoesGestao.podeRegistrarRegularizacaoTema === true ? botaoAcao('registrar-tema',id,'Regularizar apresentação','secondary') : '',
           acoesGestao.podeAprovarTituloEixo === true && podeRevisarTitulo ? botaoAcao('revisar-titulo-aprovar', id, 'Aprovar titulo/eixos', 'primary') : '',
           acaoGestaoAtiva(acoesGestao, ['podeEditarAprovarTituloEixo', 'podeEditarEAprovarTituloEixo']) && podeRevisarTitulo ? botaoAcao('revisar-titulo-editar-aprovar', id, 'Editar e aprovar', 'secondary') : '',
           acoesGestao.podeSolicitarAjusteTituloEixo === true && podeRevisarTitulo ? botaoAcao('revisar-titulo-ajuste', id, 'Solicitar ajuste', 'warning') : '',
@@ -1960,7 +2052,18 @@
       carregarTela('admin-justificativas');return;
     }
 
-    if (acao === 'alternar-todas-apresentacoes') {estado.apresentacoesTodas=!estado.apresentacoesTodas;carregarTela('admin-apresentacoes');return;}
+    if(/^apresentacoes-admin-(anterior|proxima|primeira)$/.test(acao)){
+      evento.preventDefault();
+      if(acao==='apresentacoes-admin-proxima'){if(!paginaApresentacoesAdmin.proxima)return;paginaApresentacoesAdmin.anteriores.push(paginaApresentacoesAdmin.cursor);paginaApresentacoesAdmin.cursor=paginaApresentacoesAdmin.proxima;}
+      else if(acao==='apresentacoes-admin-anterior'){if(!paginaApresentacoesAdmin.anteriores.length)return;paginaApresentacoesAdmin.cursor=paginaApresentacoesAdmin.anteriores.pop();}
+      else invalidarCacheApresentacoes();
+      paginaApresentacoesAdmin.proxima=null;carregarTela('admin-apresentacoes');return;
+    }
+
+    if(acao==='apresentacoes-outros-ciclos'){evento.preventDefault();filtroApresentacoes.incluirOutrosCiclos=true;filtroApresentacoes.cycleId=null;reiniciarPaginaApresentacoesAdmin();carregarTela('admin-apresentacoes');return;}
+    if(acao==='apresentacoes-ciclo-atual'){evento.preventDefault();filtroApresentacoes.incluirOutrosCiclos=false;reiniciarPaginaApresentacoesAdmin();carregarTela('admin-apresentacoes');return;}
+
+    if (acao === 'alternar-todas-apresentacoes') {estado.apresentacoesTodas=!estado.apresentacoesTodas;reiniciarPaginaApresentacoesAdmin();carregarTela('admin-apresentacoes');return;}
     if (acao === 'ir-realizacao-atividade') {
       var idAtiv = alvo.getAttribute('data-id-atividade') || '';
       if (idAtiv) {
@@ -2152,7 +2255,25 @@
     }
   }
 
+  function tratarInputReadonly(evento) {
+    var scope=evento.target?.getAttribute?.('data-apresentacoes-scope');
+    if(scope==='search'){
+      filtroApresentacoes.search=evento.target.value||'';
+      reiniciarPaginaApresentacoesAdmin();
+      if(buscaApresentacoesAdminTimer)global.clearTimeout(buscaApresentacoesAdminTimer);
+      buscaApresentacoesAdminTimer=global.setTimeout(function(){buscaApresentacoesAdminTimer=null;if(estado.rotaAtual==='admin-apresentacoes')carregarTela('admin-apresentacoes');},300);
+    }
+  }
+
   function tratarChangeReadonly(evento) {
+    var presScope=evento.target?.getAttribute?.('data-apresentacoes-scope');
+    if(presScope==='cycleId'){
+      var val=String(evento.target.value||'');
+      if(val==='ALL'){filtroApresentacoes.incluirOutrosCiclos=true;filtroApresentacoes.cycleId=null;}
+      else{filtroApresentacoes.incluirOutrosCiclos=false;filtroApresentacoes.cycleId=val||null;}
+      reiniciarPaginaApresentacoesAdmin();
+      carregarTela('admin-apresentacoes');return;
+    }
     var scope=evento.target?.getAttribute?.('data-justification-scope');if(scope==='cycleId'||scope==='queue'){filtroJustificativas[scope]=evento.target.value;reiniciarPaginaJustificativas();carregarTela('admin-justificativas');return;}
     var alvo = evento.target;
 
@@ -2203,9 +2324,9 @@
     executarPostApresentacao('/v2/apresentacoes/titulo-eixo/revogar',{idApresentacao:new FormData(form).get('idApresentacao'),confirmed:true},{form:form,acao:'REVOGAR_REGULARIZACAO'});
   });
   async function abrirRegistroAdministrativoPorAtividade(idAtividade, idApresentacaoAlvo) {
-    var ticket = abrirModalBase('Registro administrativo extraordinário', '<p>Consultando apresentações elegíveis da atividade…</p>');
+    var ticket = abrirModalBase('Regularizar apresentação', '<p>Consultando apresentações elegíveis da atividade…</p>');
     try {
-      var resposta = await api.apiGet('/v2/atividades/relacoes', { idAtividade: idAtividade });
+      var resposta = await api.apiGet('/admin/atividades/detalhe', { idAtividade: idAtividade });
       if (ticket !== geracaoModal_) return;
       if (!resposta || !resposta.ok || !resposta.data) {
         throw Error((resposta && resposta.message) || 'Não foi possível consultar as apresentações desta atividade.');
@@ -2226,7 +2347,7 @@
           var blocoDiag = renderizarDiagnosticoRegularizacao(item, false);
           return '<article class="admin-related-file">' +
             '<strong>' + escBloq((item.nomeApresentador || item.idPessoaPrincipal || item.idApresentacao) + ' — ' + tituloCard) + '</strong>' +
-            (blocoDiag || '<p role="status">Registro administrativo extraordinário indisponível para esta apresentação.</p>') +
+            (blocoDiag || '<p role="status">Regularização indisponível para esta apresentação.</p>') +
             '</article>';
         }).join('');
         atualizarModalConteudo(
@@ -2254,7 +2375,7 @@
           (pend.length ? ' (' + esc(pend.join(', ')) + ')' : '') +
           '</button>';
       }).join('');
-      atualizarModalConteudo('<div class="presentation-card-actions"><p>Selecione a apresentação para registro administrativo extraordinário:</p>' + botoes + '</div>', { geracaoModal: ticket });
+      atualizarModalConteudo('<div class="presentation-card-actions"><p>Selecione a apresentação para regularizar:</p>' + botoes + '</div>', { geracaoModal: ticket });
     } catch (error) {
       atualizarModalConteudo('<p role="alert">' + ui.escaparHtml((error && error.message) || 'Falha ao consultar apresentações.') + '</p>', { geracaoModal: ticket });
     }
@@ -2262,7 +2383,7 @@
   async function abrirRegistroAdministrativo(id){
     const item=estado.itensPorId[id],sections=item?.regularizacaoDocumental;
     if(!sections||!item.acoesGestao?.podeRegistrarRegularizacaoTema)return;
-    const ticket=abrirModalBase('Registro administrativo extraordinário','<p>Carregando apresentação…</p>');
+    const ticket=abrirModalBase('Regularizar apresentação','<p>Carregando apresentação…</p>');
     try{
       const module=await import('/assets/act-ui/theme-extraordinary.mjs');
       const esc=ui.escaparHtml,available=Object.assign({},sections);
@@ -2290,7 +2411,12 @@
           const payload={idApresentacao:id,motivo:String(data.get('motivo')||'').trim(),confirmed:true};
           if(!payload.motivo)throw Error('Informe a justificativa administrativa.');
           if(section==='tema'){
-            for(const key of ['tituloApresentacao','observacoes','eixoTematicoPrincipal','eixoTematicoSecundario'])payload[key]=String(data.get(key)||'');
+            for(const key of ['tituloApresentacao','observacoes','eixoTematicoPrincipal','eixoTematicoSecundario']){
+              const el=form.elements?.[key];
+              if(el&&el.disabled)continue;
+              const val=String(data.get(key)||'').trim();
+              if(val)payload[key]=val;
+            }
           }else{
             const file=data.get(section);
             if(!file?.size||file.size>50*1024*1024)throw Error('Selecione um arquivo de até 50 MB.');
@@ -2298,7 +2424,9 @@
             payload.section=section==='foto'?'PHOTO':'MATERIAL';
             payload.fileRevision=section==='foto'?(item.canonicalPhotoRevision??0):(item.canonicalMaterialBasis?.requirementRevision??0);
             const mime={pdf:'application/pdf',ppt:'application/vnd.ms-powerpoint',pptx:'application/vnd.openxmlformats-officedocument.presentationml.presentation',odp:'application/vnd.oasis.opendocument.presentation',jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',webp:'image/webp'}[file.name.split('.').pop().toLowerCase()];
-            if(!mime||(file.type&&file.type!==mime))throw Error('O formato do arquivo é incompatível.');
+            const genericBrowserMime=!file.type||['application/octet-stream','binary/octet-stream'].includes(String(file.type).toLowerCase());
+            const acceptedSectionMime=section==='foto'?['image/jpeg','image/png','image/webp'].includes(mime):['application/pdf','application/vnd.ms-powerpoint','application/vnd.openxmlformats-officedocument.presentationml.presentation','application/vnd.oasis.opendocument.presentation'].includes(mime);
+            if(!mime||!acceptedSectionMime||(!genericBrowserMime&&file.type!==mime))throw Error('O formato do arquivo é incompatível.');
             payload.arquivo={name:file.name,mime,conteudoBase64:await lerArquivoBase64(file)};
           }
           if(ticket!==geracaoModal_||!form.isConnected)return;

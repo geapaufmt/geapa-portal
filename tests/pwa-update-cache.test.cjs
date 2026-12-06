@@ -298,7 +298,7 @@ test('PWA updater auto-reloads when idle, defers with DS V2 banner on dirty form
       onReload: () => { reloads++; }
     });
     try {
-      await new Promise((r) => setTimeout(r, 25));
+      await new Promise((r) => setTimeout(r, 1250));
       assert.equal(reloads, 1);
       assert.equal(skipWaitMsgs, 1);
       assert.equal(session.getItem(updater.RELOAD_GUARD_KEY), 'rel000000002');
@@ -366,13 +366,15 @@ test('PWA updater auto-reloads when idle, defers with DS V2 banner on dirty form
       doc.querySelector('[data-pwa-dismiss-update]').click();
       assert.equal(ctrl.isBannerVisible(), false);
 
-      // Force show banner via manual evaluation on hashchange, then click "Atualizar agora"
+      // With dismissedForSession kept across navigation, hashchange must not re-open banner;
+      // clicking "Atualizar agora" waits asynchronously for controllerchange/timeout before reloading.
       campo.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
       dom.window.dispatchEvent(new dom.window.Event('hashchange'));
       await new Promise((r) => setTimeout(r, 25));
-      assert.equal(ctrl.isBannerVisible(), true);
+      assert.equal(ctrl.isBannerVisible(), false);
       doc.querySelector('[data-pwa-apply-update]').click();
       assert.equal(skipWaitMsgs, 1);
+      await new Promise((r) => setTimeout(r, 1250));
       assert.equal(reloads, 1);
     } finally {
       ctrl.dispose();

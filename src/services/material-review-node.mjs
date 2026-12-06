@@ -15,6 +15,7 @@ export function createMaterialReviewNode({auth,db,storage,fetchImpl,clientFactor
   let saved;
   try{
    try{saved=JSON.parse(storage.getItem(key)||'null')}catch{fail('COMMAND_RECONCILIATION_REQUIRED')}
+   if(saved&&saved.version===1&&saved.uid===ticket.uid&&saved.journals&&Object.keys(saved.journals).length===0&&(saved.intent!==intent||(saved.basis==null?null:canonical(saved.basis))!==(shown.basis==null?null:canonical(shown.basis))||(saved.termsRevision||null)!==(shown.termsRevision||null)))saved=null;
    if(saved)need(saved.version===1&&saved.intent===intent&&saved.uid===ticket.uid&&Array.isArray(saved.stages)&&saved.journals&&saved.inputs);
    else saved={version:1,uid:ticket.uid,intent,stages:payload.decisao==='DISPENSAR'?['REVIEW']:payload.decisao==='SOLICITAR_AJUSTE'?(shown.termsRevision?['TERMS']:['REVIEW','REQUEST','OPPORTUNITY']):['REVIEW','RECEIVE','EVALUATE'],basis:shown.basis,termsRevision:shown.termsRevision||null,inputs:{},journals:{}};
    const persist=()=>{auth.assert(ticket);try{storage.setItem(key,JSON.stringify(saved))}catch{fail('COMMAND_NOT_ADMITTED')}};

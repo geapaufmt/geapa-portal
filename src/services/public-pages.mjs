@@ -53,6 +53,8 @@ export function normalizePublicSection(raw) {
   if (!id) throw Error('SECTION_ID_REQUIRED');
   const order = Number(raw.order);
   if (!Number.isFinite(order)) throw Error('SECTION_ORDER_INVALID');
+  const rawMedia = String(raw.imageMediaId ?? '').trim();
+  const imageMediaId = /^edm_[a-f0-9]{28}$/.test(rawMedia) ? rawMedia : '';
 
   return Object.freeze({
     id,
@@ -61,6 +63,8 @@ export function normalizePublicSection(raw) {
     subtitle: sanitizeText(raw.subtitle, 600),
     text: type === 'DOCUMENT_LIST' ? '' : sanitizeText(raw.text, 8000),
     imageUrl: sanitizeUrl(raw.imageUrl, true),
+    imageMediaId,
+    imageAlt: sanitizeText(raw.imageAlt, 300),
     buttonText: sanitizeText(raw.buttonText, 100),
     buttonUrl: sanitizeUrl(raw.buttonUrl, false),
     order,
@@ -109,6 +113,8 @@ export function normalizeTimelineItem(raw) {
   if (!Number.isInteger(year) || year < 1900 || year > 2200) throw Error('TIMELINE_YEAR_INVALID');
   const order = Number(raw.order);
   if (!Number.isFinite(order)) throw Error('TIMELINE_ORDER_INVALID');
+  const rawMedia = String(raw.imageMediaId ?? '').trim();
+  const imageMediaId = /^edm_[a-f0-9]{28}$/.test(rawMedia) ? rawMedia : '';
 
   return Object.freeze({
     id,
@@ -120,6 +126,8 @@ export function normalizeTimelineItem(raw) {
     title: sanitizeText(raw.title, 240),
     description: sanitizeText(raw.description, 8000),
     imageUrl: sanitizeUrl(raw.imageUrl, true),
+    imageMediaId,
+    imageAlt: sanitizeText(raw.imageAlt, 300),
     order,
     revision: Number(raw.revision || 0),
     sourceHash: sanitizeText(raw.sourceHash, 100)

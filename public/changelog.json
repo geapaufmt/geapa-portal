@@ -1,7 +1,131 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.02.1",
+  "currentEditorialId": "2026.12.06.2",
   "updates": [
+    {
+      "id": "2026.12.06.2",
+      "releaseRef": "2026.12.06.2",
+      "publishedDate": "2026-12-06",
+      "title": "Simplificação do ingresso de membros e ajustes na publicação de imagens editoriais",
+      "summary": "Unificação do registro e da confirmação de admissão em uma única etapa com retomada segura de falhas e aprimoramento da publicação de imagens pela biblioteca na Gestão Editorial.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Formulário único para registrar ingresso em duas seções objetivas, com confirmação explícita em um único passo e rótulos claros no acompanhamento de ingressos.",
+            "Preservação da aba ativa e exibição de mensagens claras de validação junto ao campo de mídia na Gestão Editorial."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Operadores com autorização de Administração e RH agora podem salvar o pré-cadastro, confirmar a admissão e disponibilizar o convite no Portal na mesma operação, mantendo as opções intermediárias e a retomada sem duplicidade em caso de falha parcial.",
+            "Seleção de imagens existentes na biblioteca, links externos autorizados, pré-visualização privada e publicação de marcos da Linha do Tempo com imagem na área pública (envio direto de novos arquivos em ajuste contínuo)."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Exposição autorizada das capacidades de admissão e convite no contexto operacional de membros e ajuste das regras públicas da Linha do Tempo para contemplar identificadores e textos alternativos de mídia.",
+            "Formatação localizada das datas civis exibidas na Linha do Tempo pública e vinculação direta da leitura pública de imagens no armazenamento à autorização vigente de publicação."
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026.12.06.1",
+      "releaseRef": "2026.12.06.1",
+      "publishedDate": "2026-12-06",
+      "title": "Gerenciamento integrado de imagens da área pública",
+      "summary": "Incorporação do envio direto, otimização local, biblioteca compartilhada de mídia e remoção automática de imagens não utilizadas no editor institucional da área pública.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Seletor integrado de imagem nos campos editoriais de artigos e eixos, com biblioteca acessível no padrão visual do Portal.",
+            "Validação antecipada de formato, tamanho e resolução com redimensionamento automático antes do envio."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Envio controlado de imagens PNG, JPEG e WebP diretamente pelo editor de conteúdo público.",
+            "Reaproveitamento de imagens já cadastradas em novos conteúdos e preservação dos limites configuráveis por parâmetro institucional."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Armazenamento privado na etapa de preparação, promoção atômica para leitura pública após validação e limpeza automática ao desvincular ou remover conteúdo.",
+            "Integração cumulativa com as melhorias da gestão de atividades, apresentações e confirmação de admissão pelo RH."
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026.12.05.1",
+      "releaseRef": "2026.12.05.1",
+      "publishedDate": "2026-12-05",
+      "title": "Correção da confirmação de admissão pelo RH e melhorias no diálogo de convites",
+      "summary": "Restabelecimento do registro da confirmação de admissão pelo RH, inclusive com data de decisão anterior ao pré-cadastro, e adequação da janela de convites de ingresso para exibição integral dos botões, mensagens claras e rolagem interna.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Reorganização do diálogo de convites de ingresso com cabeçalho fixo, área interna rolável e rodapé de ações sempre acessível.",
+            "Exibição integral do botão de confirmação de admissão em telas de computador, tablet e celular, com aproveitamento completo da largura útil.",
+            "Mensagens específicas de validação, progresso durante o processamento, retorno claro de resultado e preservação dos dados em falhas temporárias."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Aceitação de data legítima da decisão de admissão anterior à data do pré-cadastro, preservando a ativação do vínculo somente após aceite e conclusão cadastral.",
+            "Recuperação segura da mesma tentativa de confirmação em caso de oscilação de conexão ou renovação de sessão, sem duplicar registros."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Centralização do comportamento estrutural de diálogos no Design System e alinhamento dos contratos e mensagens de retorno entre o Portal e o núcleo institucional."
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026.12.04.1",
+      "releaseRef": "2026.12.04.1",
+      "publishedDate": "2026-12-04",
+      "title": "Gestão de atividades mais simples e flexível",
+      "summary": "Nova organização da Gestão de Atividades com dimensões operacionais independentes, tela unificada de edição contextual por níveis, confirmação simplificada de realização e fluxo formal de retificações pós-realização com autorização da Presidência.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Exibição clara de cinco dimensões operacionais independentes: planejamento, publicação, realização, frequência e documentação.",
+            "Unificação das ações de edição em um único fluxo contextual (Editar atividade) com indicação dos níveis de proteção de cada campo.",
+            "Confirmação de realização simplificada (Marcar como realizada), sem exigência de motivo na data prevista."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Remoção da etapa ordinária de conferência administrativa, preservando eventuais conferências históricas existentes em modo somente leitura.",
+            "Permissão de alteração de modelo, carga horária e data antes da realização quando ainda não houver fatos registrados na chamada.",
+            "Edição direta justificada pós-realização para horário, semestre letivo, convidados e conteúdo complementar, sem alterar a frequência consolidada.",
+            "Fluxo formal de proposta, decisão presidencial ou em exercício e revogação para retificações estruturais pós-realização, com notificações no Portal."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Normalização do roteamento, leitura e escrita segura de atividades, apresentações e notificações no núcleo institucional.",
+            "Prevenção de loops de recarregamento na atualização do aplicativo e estabilidade na troca entre perfis e sessões.",
+            "Finalização atômica opcional da chamada durante a confirmação de realização para usuários com as duas permissões."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.02.1",
       "releaseRef": "2026.12.02.1",

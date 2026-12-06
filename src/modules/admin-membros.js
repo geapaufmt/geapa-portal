@@ -35,6 +35,9 @@
     document.addEventListener('input', handleInput);
     document.addEventListener('click', handleClick);
     document.addEventListener('portal:memberregistered', function reloadAfterRegistration() { state.page = 1; loadMembers(); });
+    document.addEventListener('portal:members-session-ready', function reloadOnMembersReady() {
+      if (state.active && !state.loading) loadMembers();
+    });
     if (navigation.getRotaAtual && navigation.getRotaAtual() === 'admin-membros') {
       state.active = true;
       loadMembers();
@@ -45,6 +48,11 @@
   function loadMembers() {
     if (!state.active) return;
     var permissions=global.PortalDevContext?.members;
+    if(permissions===null||(permissions&&permissions.available===false)){
+      state.generation++;state.loading=false;
+      if(!getContainer()?.querySelector('[data-admin-members-filters]')&&!getContainer()?.querySelector('[data-member-registration-open]'))renderLoading();
+      return;
+    }
     if(permissions?.available&&!permissions.canReadDirectory&&!permissions.canReadPeople&&(permissions.canSuperviseEnrollment||permissions.canRegister)){
       state.generation++;state.loading=false;state.items=[];
       getContainer().innerHTML=global.PortalDesign.header('Ingresso de membros','',global.PortalGeapaMemberRegistration.renderAction(),'admin-membros-title');return;

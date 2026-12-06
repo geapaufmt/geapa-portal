@@ -190,3 +190,16 @@ test('AUD-M03, AUD-M05, AUD-M11, AUD-L04: REVISION_CONFLICT cleanup, DATA_ENVIRO
     globalThis.window = prevWin; globalThis.document = prevDoc; nDom.window.close();
   }
 });
+
+test('PILOT_RESOURCE_DENIED preserves its explicit code in sanitized() across PROD/DEV and has clear act-session message', async () => {
+  const { sanitized: prodSanitized } = await import(pathToFileURL(path.resolve('dist/prod/assets/act-command/admission-transport.mjs')).href);
+  const { sanitized: devSanitized } = await import(pathToFileURL(path.resolve('dist/dev/assets/act-command/admission-transport.mjs')).href);
+  for (const fn of [prodSanitized, devSanitized]) {
+    a.equal(fn({ code: 'PILOT_RESOURCE_DENIED' }).code, 'PILOT_RESOURCE_DENIED');
+    a.equal(fn({ code: 'PILOT_LIMIT_REACHED' }).code, 'PILOT_LIMIT_REACHED');
+    a.equal(fn({ code: 'FORBIDDEN' }).code, 'FORBIDDEN');
+    a.equal(fn({ code: 'UNKNOWN_X' }).code, 'COMMAND_RECONCILIATION_REQUIRED');
+  }
+  const actSessionSrc = fs.readFileSync(path.resolve('src/session/act-session.mjs'), 'utf8');
+  a(actSessionSrc.includes("PILOT_RESOURCE_DENIED:'"));
+});

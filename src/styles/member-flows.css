@@ -259,39 +259,15 @@
 }
 
 .member-registration-card {
-  display: flex;
-  flex-direction: column;
-  width: min(900px, calc(100vw - 32px));
-  max-height: calc(100vh - 32px);
-  max-height: calc(100dvh - 32px);
-  overflow: hidden;
+  width: min(920px, calc(100vw - 32px));
 }
 
 .member-registration-card .portal-modal-header {
   flex: 0 0 auto;
 }
 
-.member-registration-card [data-member-registration-content],
-.member-registration-card [data-member-registration-form] {
-  display: flex;
-  flex: 1 1 auto;
-  flex-direction: column;
-  min-height: 0;
-}
-
 .member-registration-scroll {
-  flex: 1 1 auto;
   min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding-right: 4px;
-}
-
-.member-registration-card .portal-modal-actions {
-  position: static;
-  flex: 0 0 auto;
-  margin: 14px 0 0;
-  padding: 14px 0 0;
 }
 
 .member-registration-grid {
@@ -356,6 +332,94 @@
   margin: 0;
   overflow-wrap: anywhere;
   font-weight: 700;
+}
+
+.member-registration-success-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 10px;
+  margin-top: 16px;
+}
+
+.member-registration-section {
+  border: 1px solid var(--geapa-border-subtle);
+  border-radius: var(--geapa-radius-md);
+  padding: 16px;
+  margin-bottom: 16px;
+  background: var(--geapa-surface-subtle);
+  display: grid;
+  gap: 12px;
+}
+
+.member-registration-section h3 {
+  margin: 0;
+  font-size: var(--geapa-text-base);
+  color: var(--geapa-text-primary);
+}
+
+.member-registration-modalities {
+  display: grid;
+  gap: 8px;
+}
+
+.member-registration-modality {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 10px;
+  align-items: start;
+  padding: 10px 12px;
+  border: 1px solid var(--geapa-border-subtle);
+  border-radius: var(--geapa-radius-sm);
+  background: var(--geapa-surface-card);
+  cursor: pointer;
+}
+
+.member-registration-modality input[type="radio"] {
+  width: 18px;
+  height: 18px;
+  min-height: 18px;
+  margin-top: 2px;
+  accent-color: var(--geapa-brand-primary);
+}
+
+.member-registration-modality-title {
+  font-weight: 600;
+  color: var(--geapa-text-primary);
+}
+
+.member-registration-modality-desc {
+  grid-column: 2;
+  font-size: var(--geapa-text-xs);
+  color: var(--geapa-text-secondary);
+}
+
+.member-registration-check {
+  display: flex;
+  flex-direction: row;
+  align-items: flex-start;
+  gap: 10px;
+  font-weight: 600;
+  color: var(--geapa-text-primary);
+}
+
+.member-registration-check input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  accent-color: var(--geapa-brand-primary);
+}
+
+.member-registration-progress {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--geapa-radius-sm);
+  border-left: 4px solid var(--geapa-status-success-border);
+  background: var(--geapa-status-success-bg);
+  color: var(--geapa-status-success-fg);
+  font-size: var(--geapa-text-sm);
 }
 
 @media(max-width:640px) {

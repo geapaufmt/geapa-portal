@@ -77,7 +77,7 @@ test('portal-v2-readonly renders DS V2 diagnostic, optional photo neutrality and
         codigo: 'REALIZACAO_ATIVIDADE_PENDENTE',
         titulo: 'Realização da atividade ainda não reconhecida',
         motivo: 'A atividade está planejada para 2026-11-19 (com chamada finalizada), mas ainda não possui reconhecimento de realização.',
-        procedimento: 'Execute "Registrar realização" na atividade para liberar o registro administrativo extraordinário.',
+        procedimento: 'Execute "Marcar como realizada" na atividade para liberar a regularização da apresentação.',
         competencia: 'Presidente, Vice-Presidente ou Diretor Administrativo',
         acaoDireta: 'realize'
       }]
@@ -86,7 +86,7 @@ test('portal-v2-readonly renders DS V2 diagnostic, optional photo neutrality and
 
   const api = {
     async apiGet(route) {
-      if (route === '/v2/atividades/relacoes') return { ok: true, data: { apresentacoes: [blockedItem] } };
+      if (route === '/admin/atividades/detalhe') return { ok: true, data: { apresentacoes: [blockedItem] } };
       if (route === '/v2/apresentacoes/pendencias') return { ok: true, data: { pendencias: [blockedItem] } };
       return { ok: false, message: 'unexpected ' + route };
     },
@@ -290,4 +290,111 @@ test('admin-atividades preserves DS V2 badges, translates CONTINUIDADE BLOCKED a
     delete globalThis.window;
     delete globalThis.document;
   }
+});
+
+test('[CLOSURE] createMaterialReviewNode replaces unadmitted stale-basis state while preserving admitted journals (DEV & PROD)', async () => {
+  for (const env of ['dev', 'prod']) {
+    const { createMaterialReviewNode } = await import(pathToFileURL(path.join(root, 'dist', env, 'assets/act-command/material-review-node.mjs')));
+    const map = new Map();
+    const storage = {
+      getItem: k => map.get(k) ?? null,
+      setItem: (k, v) => map.set(k, v),
+      removeItem: k => map.delete(k)
+    };
+    const auth = { capture: () => ({ uid: 'SYN_ACTOR_1', generation: 1 }), assert() {} };
+    const seenRevisions = [];
+    let shouldFailPreAdmit = true;
+    const node = createMaterialReviewNode({
+      auth,
+      db: {},
+      storage,
+      fetchImpl: async () => ({}),
+      clientFactory: ({ storage: stageStorage }) => ({
+        async execute(_route, input) {
+          seenRevisions.push({ stage: input.stage, reqRev: input.basis?.requirementRevision });
+          if (shouldFailPreAdmit) throw Object.assign(new Error('STALE_REVISION'), { code: 'STALE_REVISION' });
+          const opId = '1234567890abcdef1234567890abcdef';
+          stageStorage.setItem('journal', JSON.stringify({ key: { operationId: opId } }));
+          return { businessState: 'COMMIT_APPLIED', operationId: opId };
+        }
+      })
+    });
+    const payload = { idApresentacao: 'SYN_PR_1', decisao: 'APROVAR', observacaoPublica: '', observacaoInterna: '' };
+    await a.rejects(
+      node.execute(payload, { basis: { requirementRevision: 2 } }),
+      e => e.code === 'STALE_REVISION'
+    );
+    shouldFailPreAdmit = false;
+    const ans = await node.execute(payload, { basis: { requirementRevision: 3 } });
+    a.equal(ans.businessState, 'COMMIT_APPLIED', env + ': retry after revision bump must succeed');
+    a.deepEqual(seenRevisions, [
+      { stage: 'REVIEW', reqRev: 2 },
+      { stage: 'REVIEW', reqRev: 3 },
+      { stage: 'RECEIVE', reqRev: 3 },
+      { stage: 'EVALUATE', reqRev: 3 }
+    ]);
+    a.equal(map.size, 0, env + ': completed workflow must clear storage key');
+
+    // Admitted state (journals.REVIEW non-empty) must NOT be discarded or allow silent intent swap
+    let failReceive = true;
+    const nodeAdmitted = createMaterialReviewNode({
+      auth,
+      db: {},
+      storage,
+      fetchImpl: async () => ({}),
+      clientFactory: ({ storage: stageStorage }) => ({
+        async execute(_route, input) {
+          if (input.stage === 'REVIEW' && !stageStorage.getItem('journal')) {
+            const opId = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+            stageStorage.setItem('journal', JSON.stringify({ key: { operationId: opId } }));
+            return { businessState: 'COMMIT_APPLIED', operationId: opId };
+          }
+          if (input.stage === 'RECEIVE' && failReceive) {
+            throw Object.assign(new Error('TRANSIENT'), { code: 'COMMAND_PENDING' });
+          }
+          const opId = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+          stageStorage.setItem('journal', JSON.stringify({ key: { operationId: opId } }));
+          return { businessState: 'COMMIT_APPLIED', operationId: opId };
+        }
+      })
+    });
+    await a.rejects(
+      nodeAdmitted.execute(payload, { basis: { requirementRevision: 3 } }),
+      e => e.code === 'COMMAND_PENDING'
+    );
+    await a.rejects(
+      nodeAdmitted.execute({ ...payload, decisao: 'DISPENSAR' }, { basis: { requirementRevision: 4 } }),
+      e => e.code === 'SCHEMA_UNSUPPORTED'
+    );
+  }
+});
+
+test('[CLOSURE] DEV storage-client supports CANONICAL_CYCLE scope parity with PROD and rejects unlisted actors or malformed IDs', async () => {
+  const { createStorageClient } = await import(pathToFileURL(path.join(root, 'dist/dev/assets/act-command/storage-client.mjs')));
+  const cfgTpl = fs.readFileSync(path.join(root, 'config/variants/dev/src/services/storage-config.mjs.template'), 'utf8');
+  a(cfgTpl.includes('"resourceScope":"CANONICAL_CYCLE"'), 'DEV storage-config template must include CANONICAL_CYCLE');
+
+  let currentUid = 'SYN_UID_ALLOWED';
+  const client = createStorageClient({
+    auth: { capture: () => ({ uid: currentUid }), assert() {}, token: async () => 't', pending: new Set(), listeners: new Set() },
+    db: { app: { options: { projectId: 'geapa-convergencia-dev' } } },
+    config: {
+      enabled: true,
+      projectId: 'geapa-convergencia-dev',
+      endpoint: 'https://geapacommanddevpilot-fkat4fslbq-rj.a.run.app',
+      resourceScope: 'CANONICAL_CYCLE',
+      actorUids: ['SYN_UID_ALLOWED'],
+      presentationIds: [],
+      activityIds: [],
+      justificationIds: []
+    },
+    attest: async () => 'att'
+  });
+  a.equal(client.scope('presentationIds', 'SYN_THEX_B1_1_PR'), true);
+  a.equal(client.scope('activityIds', 'SYN_ATV_1'), true);
+  a.equal(client.scope('justificationIds', 'JUST_1'), false);
+  a.equal(client.scope('presentationIds', '../bad/id'), false);
+
+  currentUid = 'SYN_UID_UNLISTED';
+  a.equal(client.scope('presentationIds', 'SYN_THEX_B1_1_PR'), false);
 });
