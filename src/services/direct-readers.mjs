@@ -42,7 +42,7 @@ export function createDirectReaders({auth,db,sdk,clock=Date.now,record=()=>{}}){
   if(route==='/admin/atividades'){need(v.admin);return v.admin;}
   need(v.bundle?.data);
   if(route==='/atividades/listar')return {ok:true,data:v.bundle.data.calendario,pagination:v.bundle.data.pagination,cycleId:v.cycleId??v.bundle.data.cycleId??null,unclassified:v.unclassified??v.bundle.data.unclassified??false};
-  return v.bundle;
+  return {...v.bundle,data:{...v.bundle.data,detalhesPorId:v.bundle.data.detalhesPorId||Object.fromEntries((v.bundle.data.calendario||[]).map(d=>[d.idAtividade,d]))}};
  }
  function isSegmentedUnfilteredPage1(params={}){
   if(!params||typeof params!=='object')return false;
