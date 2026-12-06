@@ -55,7 +55,7 @@ export function createControlledSave({auth,db,storage,fetchImpl=fetch,attest,act
    else{
     const operationId=config.creationOperationId||crypto.randomUUID().replaceAll('-','');
     need(/^[a-f0-9]{32}$/.test(operationId)&&(!config.creationOperationId||activityOperations&&OPERATIONS[route]==='CREATE'));
-    const prepared=await call(flowOperations?'flowPortalPrepare':'prepare',{operationId,route,payload,...context},config,t),raw=input(prepared.request);
+    let prepared;try{prepared=await call(flowOperations?'flowPortalPrepare':'prepare',{operationId,route,payload,...context},config,t);}catch(e){const s=sanitized(e);if(s.code==='COMMAND_RECONCILIATION_REQUIRED')fail('COMMAND_NOT_ADMITTED');throw s;}const raw=input(prepared.request);
     need(raw.operationId===operationId&&(flowOperations?flowOperations.types.includes(raw.commandType):activityOperations?TYPES.includes(raw.commandType):raw.commandType==='ACT.ACTIVITY_SAVE')&&(flowOperations||raw.payload.activityRef.id===(activityOperations?(resource==='new'?'act_'+operationId:resource):ID)));
     const digest=await hash(canonical({projectId:PROJECT,...raw,ownerUid:t.uid,expectedRevisions:[]}));auth.assert(t);
     old={resource,executor:'CF_GEN2_DEV_EDIT_V1',intentHash:mark,config,key:{operationId,commandType:raw.commandType,digest},raw};
