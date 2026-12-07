@@ -19,8 +19,8 @@
         "functional": {
           "label": "Melhorias funcionais",
           "items": [
-            "O formulário de análise de desligamento voluntário exibe e valida a justificativa administrativa reforçada com pelo menos 10 caracteres ao homologar o pedido, em alinhamento com a regra oficial.",
-            "Os controles de consulta indisponíveis em Planejamento ficam sinalizados na interface, evitando tentativas sem recurso habilitado."
+            "O formulário de análise de desligamento voluntário exibe e valida a justificativa administrativa reforçada conforme a ação escolhida e bloqueia a homologação final quando há divergência normativa pendente de reconciliação.",
+            "Os controles de consulta ou escrita indisponíveis em Planejamento, Frequência e Semestres ficam sinalizados e desabilitados na interface antes do envio, mantendo ativos os reconhecimentos e leituras habilitados."
           ]
         },
         "technical": {

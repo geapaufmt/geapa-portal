@@ -115,7 +115,11 @@
     var statusHtml = ds && ds.statusBadge ? ds.statusBadge(label(request.STATUS_SOLICITACAO), ds.statusToneFor(request.STATUS_SOLICITACAO, 'vinculo')) : esc(label(request.STATUS_SOLICITACAO));
     var snapshotFmt = request.DATA_FIM_SEMESTRE_SNAPSHOT ? (ds && ds.formatDatePtBr ? ds.formatDatePtBr(request.DATA_FIM_SEMESTRE_SNAPSHOT, '—') : request.DATA_FIM_SEMESTRE_SNAPSHOT) : '—';
     var differences = (norm.divergencias || []).length ? '<div class="portal-feedback is-warning"><strong>Parâmetros alterados após o pedido.</strong><pre>' + esc(JSON.stringify(norm.divergencias, null, 2)) + '</pre></div>' : '<p class="section-note">Parâmetros vigentes coincidem com o snapshot do pedido.</p>';
-    var minutesRule = request.TIPO_SOLICITACAO === 'DESLIGAMENTO_VOLUNTARIO' ? '<p class="section-note" data-admin-vinculo-ata-rule>' + esc(requirements.exigeTratamentoTransicao ? 'A regra de ata mudou desde o pedido. Selecione o tratamento de transição antes da decisão final.' : (requirements.exigeAta ? 'A decisão final exige referência oficial de ata. Base legal: ' + (requirements.baseLegal || 'não informada') : 'A regra normativa vigente dispensa ata nesta decisão final. A referência documental permanece opcional.')) + '</p>' : '';
+    var hasNormDivergence = request.TIPO_SOLICITACAO === 'DESLIGAMENTO_VOLUNTARIO' && hasCanonicalMinutesDivergence(requirements);
+    var activeFunctionBlocked = request.TIPO_SOLICITACAO === 'DESLIGAMENTO_VOLUNTARIO' && statusToken(request.VALIDACAO_FUNCAO_ATIVA) === 'ATIVA';
+    var minutesRule = request.TIPO_SOLICITACAO === 'DESLIGAMENTO_VOLUNTARIO' ? '<p class="section-note" data-admin-vinculo-ata-rule>' + esc(hasNormDivergence ? 'A regra de ata divergiu da abertura do pedido (ATA_RULE_CHANGED). O contrato atual do Core bloqueia decisões finais até regularização institucional.' : (requirements.exigeAta ? 'A decisão final exige referência oficial de ata. Base legal: ' + (requirements.baseLegal || 'não informada') : 'A regra normativa vigente dispensa ata nesta decisão final. A referência documental permanece opcional.')) + '</p>' : '';
+    var divergenceAlert = hasNormDivergence ? '<div class="portal-feedback is-warning" role="alert" data-admin-vinculo-divergence-block><strong>Decisão final bloqueada por divergência normativa de ata.</strong> O snapshot normativo do pedido diverge da regra vigente no Core. Este formulário não oferece seleção de transição por falta de suporte no contrato canônico do Core (<code>RECONCILIATION_REQUIRED</code>). Ações não finais permanecem disponíveis; para decidir em definitivo, encaminhe a regularização institucional na frente normativa (PIA / Diretoria).</div>' : '';
+    var activeFunctionAlert = activeFunctionBlocked ? '<div class="portal-feedback is-warning" role="alert" data-admin-vinculo-active-function-note><strong>Pessoa com função ativa:</strong> a existência de função vigente impede a efetivação do desligamento no Core até seu encerramento, transferência ou substituição formal. A confirmação local de conferência não substitui esse desligamento prévio.</div>' : '';
     document.getElementById('admin-vinculo-modal-content').innerHTML = [
       '<div class="vinculo-admin-person"><strong>' + esc(person.nome || 'Pessoa') + '</strong><span>' + esc(person.rgaMascarado || '') + '</span><span>' + esc(person.emailMascarado || '') + '</span></div>',
       '<dl class="vinculo-summary"><div><dt>Status</dt><dd>' + statusHtml + '</dd></div><div><dt>Tipo</dt><dd>' + esc(label(request.TIPO_SOLICITACAO)) + '</dd></div><div><dt>Modalidade</dt><dd>' + esc(label(request.MODALIDADE_SOLICITADA)) + '</dd></div><div><dt>Semestre</dt><dd>' + esc(request.ID_SEMESTRE_REFERENCIA || 'Sem referência') + '</dd></div></dl>',
@@ -123,8 +127,10 @@
       '<section><h3>Validações</h3>' + renderValidations(request) + (request.MENSAGEM_VALIDACAO ? '<p class="section-note">' + esc(request.MENSAGEM_VALIDACAO) + '</p>' : '') + '</section>',
       ds && ds.techDetails ? ds.techDetails('Protocolo e parâmetros normativos', [['Protocolo', request.ID_SOLICITACAO], ['Snapshot do semestre', snapshotFmt]], differences) : '<section><h3>Parâmetros normativos</h3>' + differences + '</section>',
       minutesRule,
+      divergenceAlert,
+      activeFunctionAlert,
       '<p class="section-note">' + esc(actionGuidance(request)) + '</p>',
-      '<form data-admin-vinculo-action><input type="hidden" name="idSolicitacao" value="' + esc(request.ID_SOLICITACAO) + '"><label>Ação<select name="acao" required>' + actionOptions(request) + '</select></label><label>Observação / justificativa<textarea name="observacao" rows="4"></textarea></label><label data-admin-vinculo-ata-label>Referência oficial da ata (opcional) <input name="ataReferencia"></label><label>Tratamento de transição<select name="tratamentoTransicao"><option value="">Não aplicável</option><option>APLICAR_VIGENTE</option><option>APLICAR_SNAPSHOT</option></select></label><label>Justificativa administrativa reforçada<textarea name="justificativaAdministrativaReforcada" rows="3" minlength="10"></textarea></label>' + renderFunctionConfirmation(request) + (request.TIPO_SOLICITACAO === 'SUSPENSAO_VOLUNTARIA' ? '<label class="profile-confirmation"><input type="checkbox" name="excecaoGravidade"> Decisão excepcional da Diretoria por extrema gravidade, fundamentada na observação.</label>' : '') + '<label class="profile-confirmation"><input type="checkbox" name="confirmacaoReforcada"> Confirmo a decisão final e seus efeitos institucionais.</label><button class="primary-button" type="submit">Registrar ação</button></form>'
+      '<form data-admin-vinculo-action><input type="hidden" name="idSolicitacao" value="' + esc(request.ID_SOLICITACAO) + '"><label>Ação<select name="acao" required>' + actionOptions(request) + '</select></label><label>Observação / justificativa<textarea name="observacao" rows="4"></textarea></label><label data-admin-vinculo-ata-label>Referência oficial da ata (opcional) <input name="ataReferencia"></label><label>Tratamento de transição<select name="tratamentoTransicao"><option value="">Não aplicável</option><option>APLICAR_VIGENTE</option><option>APLICAR_SNAPSHOT</option></select></label><label>Justificativa administrativa reforçada<textarea name="justificativaAdministrativaReforcada" rows="3" minlength="20" maxlength="4000"></textarea></label>' + renderFunctionConfirmation(request) + (request.TIPO_SOLICITACAO === 'SUSPENSAO_VOLUNTARIA' ? '<label class="profile-confirmation"><input type="checkbox" name="excecaoGravidade"> Decisão excepcional da Diretoria por extrema gravidade, fundamentada na observação.</label>' : '') + '<label class="profile-confirmation"><input type="checkbox" name="confirmacaoReforcada"> Confirmo a decisão final e seus efeitos institucionais.</label><button class="primary-button" type="submit">Registrar ação</button></form>'
     ].join('');
     syncFinalDecisionRequirements(document.querySelector('[data-admin-vinculo-action]'));
   }
@@ -153,8 +159,17 @@
     return 'As ações disponíveis dependem do status, do tipo do pedido e das permissões confirmadas pelo backend.';
   }
 
+  function hasCanonicalMinutesDivergence(rule) {
+    return !!(rule && (rule.possuiDivergencia || rule.exigeTratamentoTransicao) && !(rule.snapshot && rule.vigente));
+  }
+
+  function minReinforcedLength(action) {
+    return String(action || '') === 'homologar-efetivar-desligamento' ? 10 : 20;
+  }
+
   function effectiveMinutesRequirement(form) {
     var rule = state.detail && state.detail.requisitosDecisaoFinal || {};
+    if (hasCanonicalMinutesDivergence(rule)) return 'BLOCKED_DIVERGENCE';
     if (!rule.possuiDivergencia) return rule.exigeAta === true;
     var treatment = form && form.elements.tratamentoTransicao ? form.elements.tratamentoTransicao.value : '';
     if (treatment === 'APLICAR_SNAPSHOT') return asBoolean(rule.snapshot && rule.snapshot.valor);
@@ -176,26 +191,53 @@
     labelElement.childNodes[0].nodeValue = requirement === true ? 'Referência oficial da ata (obrigatória) ' : (requirement === null ? 'Referência oficial da ata (defina primeiro o tratamento de transição) ' : 'Referência oficial da ata (opcional) ');
     var finalDecision = isFinalAction(action);
     var request = state.detail && state.detail.solicitacao || {};
+    var blockedByDivergence = finalDecision && request.TIPO_SOLICITACAO === 'DESLIGAMENTO_VOLUNTARIO' && hasCanonicalMinutesDivergence(rule);
+    var transitionControl = form.elements.tratamentoTransicao;
+    var supportsTransitionChoice = !!(rule && rule.snapshot && rule.vigente && (rule.possuiDivergencia || rule.exigeTratamentoTransicao));
+    if (transitionControl) {
+      transitionControl.disabled = !finalDecision || !supportsTransitionChoice;
+      if (!supportsTransitionChoice) transitionControl.value = '';
+    }
     var functionConfirmation = form.elements.confirmacaoFuncaoRegularizada;
-    if (functionConfirmation) functionConfirmation.required = finalDecision && functionNeedsConfirmation(request);
+    if (functionConfirmation) functionConfirmation.required = finalDecision && !blockedByDivergence && functionNeedsConfirmation(request);
     var isVoluntaryExitApproval = String(action || '') === 'homologar-efetivar-desligamento';
-    var needsReinforced = isVoluntaryExitApproval || (finalDecision && requestNeedsManualReview(request));
+    var minLen = minReinforcedLength(action);
+    var needsReinforced = !blockedByDivergence && (isVoluntaryExitApproval || (finalDecision && requestNeedsManualReview(request)));
     var reinforcedJustification = form.elements.justificativaAdministrativaReforcada;
-    if (reinforcedJustification) reinforcedJustification.required = needsReinforced;
+    if (reinforcedJustification) {
+      reinforcedJustification.required = needsReinforced;
+      reinforcedJustification.minLength = minLen;
+      reinforcedJustification.setAttribute('minlength', String(minLen));
+      reinforcedJustification.maxLength = 4000;
+      reinforcedJustification.setAttribute('maxlength', '4000');
+    }
     var reinforcedConfirmation = form.elements.confirmacaoReforcada;
-    if (reinforcedConfirmation) reinforcedConfirmation.required = finalDecision;
-    // Visibility follows the existing canonical conditions and aligns voluntary exit review requirements with Core.
+    if (reinforcedConfirmation) reinforcedConfirmation.required = finalDecision && !blockedByDivergence;
+    var submitButton = form.querySelector('[type="submit"]');
+    if (submitButton) submitButton.disabled = blockedByDivergence;
+    // Visibility follows canonical conditions and blocks unsupported divergence transitions.
     var show = function(input, visible) { var label = input && input.closest('label'); if (label) label.hidden = !visible; };
-    show(form.elements.tratamentoTransicao, finalDecision && (rule.possuiDivergencia || rule.exigeTratamentoTransicao));
-    show(functionConfirmation, finalDecision && functionNeedsConfirmation(request));
+    show(transitionControl, finalDecision && supportsTransitionChoice);
+    show(functionConfirmation, finalDecision && !blockedByDivergence && functionNeedsConfirmation(request));
     show(reinforcedJustification, needsReinforced);
-    show(reinforcedConfirmation, finalDecision);
+    show(reinforcedConfirmation, finalDecision && !blockedByDivergence);
   }
 
   function validateManualReview(form, values, request) {
     if (!isFinalAction(values.acao)) return;
-    if ((String(values.acao || '') === 'homologar-efetivar-desligamento' || requestNeedsManualReview(request)) && String(values.justificativaAdministrativaReforcada || '').trim().length < 10) {
-      throw new Error('Registre uma justificativa administrativa reforçada com pelo menos 10 caracteres para a revisão e as validações do pedido.');
+    var rule = state.detail && state.detail.requisitosDecisaoFinal || {};
+    if (request && request.TIPO_SOLICITACAO === 'DESLIGAMENTO_VOLUNTARIO' && hasCanonicalMinutesDivergence(rule)) {
+      throw new Error('Decisão final bloqueada: há divergência normativa de ata (ATA_RULE_CHANGED) sem suporte de transição no contrato atual do Core.');
+    }
+    var raw = String(values.justificativaAdministrativaReforcada || '');
+    var trimmedLength = raw.trim().length;
+    var minLen = minReinforcedLength(values.acao);
+    var isVoluntaryExitApproval = String(values.acao || '') === 'homologar-efetivar-desligamento';
+    if ((isVoluntaryExitApproval || requestNeedsManualReview(request)) && trimmedLength < minLen) {
+      throw new Error('Registre uma justificativa administrativa reforçada com pelo menos ' + minLen + ' caracteres para a revisão e as validações do pedido.');
+    }
+    if ((isVoluntaryExitApproval || requestNeedsManualReview(request)) && raw.length > 4000) {
+      throw new Error('A justificativa administrativa reforçada não pode ultrapassar 4.000 caracteres.');
     }
     if (functionNeedsConfirmation(request) && !(form.elements.confirmacaoFuncaoRegularizada && form.elements.confirmacaoFuncaoRegularizada.checked)) {
       throw new Error('Confirme a conferência da função antes da decisão final. A confirmação não substitui o encerramento, a transferência ou a substituição de uma função efetivamente ativa.');
@@ -229,6 +271,7 @@
     }
     var values = Object.fromEntries(new FormData(form).entries());
     var minutesRequirement = isFinalAction(values.acao) ? effectiveMinutesRequirement(form) : false;
+    if (minutesRequirement === 'BLOCKED_DIVERGENCE') throw new Error('Decisão final bloqueada por divergência normativa de ata (ATA_RULE_CHANGED) sem suporte de transição no contrato atual do Core.');
     if (minutesRequirement === null) throw new Error('Selecione o tratamento de transição normativa antes da decisão final.');
     if (minutesRequirement === true && !String(values.ataReferencia || '').trim()) throw new Error('Informe a referência oficial da ata exigida para esta decisão final.');
     var request = state.detail && state.detail.solicitacao || {};
