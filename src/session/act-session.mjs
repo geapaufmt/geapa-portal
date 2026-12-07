@@ -2,6 +2,7 @@ import {journalStorage} from './journal-storage.mjs';
 import {createContextRefresh} from './context-refresh.mjs';
 import {createMemberTracking} from './member-tracking.mjs';
 import {createActBrowserClient} from '../act-command/act-browser-client.mjs';
+import {actFlowContracts} from '../act-command/act-flow-contracts.mjs';
 import {memberReadRoutes,memberWriteRoutes} from '../act-command/member-operations.mjs';
 import {ACT_ENABLED,actUid} from './act-environment.mjs';
 import {installActFacade} from './guard.mjs';
@@ -73,7 +74,21 @@ export async function attachActivities(portal,db,sdk){
   auth.assert(ticket);
   return answer;
  }
- installActFacade({readAttendanceCase,apiGet:(route,params)=>call('apiGet',route,params),apiPost:(route,params)=>call('apiPost',route,params)});
+ const contractOnlyWriteRoutes=new Set(['/admin/apresentacoes/regras/salvar','/admin/apresentacoes/configuracao/salvar','/admin/apresentacoes/entrega-publicacao/salvar','/v2/apresentacoes/dinamica']);
+ const prodExcludedFlowRoutes=new Set(['/admin/ciclos-semestres/semestre','/admin/ciclos-semestres/frequencia/salvar','/admin/ciclos-semestres/frequencia/aprovar']);
+ const alternateWriteTransportRoutes=new Set(['/v2/apresentacoes/foto/iniciar','/v2/apresentacoes/foto/registrar','/v2/apresentacoes/foto/revisar','/v2/justificativas/documento/iniciar']);
+ let enabledFlowRoutes=null;
+ void (typeof fetch==='function'?fetch('/assets/act-command/act-flow-executor-routes.json',{cache:'no-store',credentials:'omit',redirect:'error'}).then(r=>r.ok?r.json():null).then(cfg=>{if(Array.isArray(cfg?.routes))enabledFlowRoutes=new Set(cfg.routes);}).catch(()=>{}):Promise.resolve());
+ const isReadRouteBlocked=route=>client.isBlockedReadRoute(route);
+ const isWriteRouteAvailable=route=>{
+  if(!routes.has(route)||contractOnlyWriteRoutes.has(route))return false;
+  if(actFlowContracts.routes.includes(route)&&!alternateWriteTransportRoutes.has(route)){
+   if(enabledFlowRoutes)return enabledFlowRoutes.has(route);
+   if(window.PortalGeapaConfig?.DATA_ENVIRONMENT==='PROD'&&prodExcludedFlowRoutes.has(route))return false;
+  }
+  return true;
+ };
+ installActFacade({readAttendanceCase,apiGet:(route,params)=>call('apiGet',route,params),apiPost:(route,params)=>call('apiPost',route,params),isReadRouteBlocked,isWriteRouteAvailable});
  window.PortalGeapaConfig=Object.freeze({DATA_ENVIRONMENT:db?.app?.options?.projectId==='portal-geapa'?'PROD':db?.app?.options?.projectId==='geapa-convergencia-dev'?'DEV':'INVALID',READ_ONLY_MODE:false,MOCK_MODE:false,ENABLE_ACTIVITY_MANAGEMENT:true,ENABLE_JUSTIFICATIVAS:true,ENABLE_PROFILE_UPDATES:true,ENABLE_MEMBER_REGISTRATION:true,ENABLE_VINCULO_REQUESTS:true,ATIVIDADES_CACHE_TTL_MS:60000});
  window.PortalGeapaAuth=Object.freeze({hasPermissao:cap=>current()&&membersReady&&(cap==='membros:cadastrar_novos_membros'?members?.canRegister:cap==='membros:confirmar_admissao'?!!members?.canConfirmAdmission:cap==='membros:disponibilizar_convite'?!!members?.canRegister&&members?.canSendInvitation!==false:cap==='membros:supervisionar_ingressos'?members?.canSuperviseEnrollment:cap==='membros:analisar_solicitacoes_vinculo'?members?.canReview:cap==='membros:analisar_correcoes'?members?.canReviewCorrections:false),getUsuarioAtual:()=>current()?{idPessoa:context.idPessoa,nome:context.nome,autenticado:true,portalAtivo:true,perfilPortalEfetivo:context.board?'DIRETORIA':'MEMBRO',perfisPortal:[context.board?'DIRETORIA':'MEMBRO']}:null,canCreateActivity:()=>current()&&context.canCreateActivity,canRegisterAttendance:()=>current()&&context.canRegisterAttendance,canConfigureActivity:()=>current()&&context.canConfigureActivity,canViewActivityDetails:()=>current()});
  await import('../act-ui/ui.js');await import('../act-ui/atividades.js');await import('../act-ui/record-actions.mjs');await import('../act-ui/design-system.mjs');await import('../act-ui/admin-navigation.mjs');await import('../act-ui/admin-atividades.js');await import('../act-ui/portal-v2-readonly.js');await import('../act-ui/functional-governance.mjs');await import('../act-ui/admin-cadastro-membros.js');await import('../act-ui/admin-membros.js');await import('../act-ui/admin-correcoes-cadastrais.js');await import('../act-ui/vinculo-solicitacoes.js');await import('../act-ui/admin-solicitacoes-vinculo.js');

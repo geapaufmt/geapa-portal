@@ -1,7 +1,36 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.06.4",
+  "currentEditorialId": "2026.12.07.1",
   "updates": [
+    {
+      "id": "2026.12.07.1",
+      "releaseRef": "2026.12.07.1",
+      "publishedDate": "2026-12-07",
+      "title": "Alinhamento do desligamento voluntário, parâmetros operacionais e estabilidade",
+      "summary": "Ajuste do formulário de análise de desligamento voluntário para exibir a justificativa administrativa exigida pelo servidor, correção da aba inicial e do link de permissões em Parâmetros operacionais e atualização das mensagens de indisponibilidade e ambiente.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "A aba inicial de Parâmetros operacionais passa a abrir diretamente nas preferências do Portal e o link para Perfis e permissões foi corrigido.",
+            "Mensagens de status e indisponibilidade em atividades, chamada e configurações foram padronizadas com linguagem clara adequada ao ambiente publicado."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "O formulário de análise de desligamento voluntário exibe e valida a justificativa administrativa reforçada conforme a ação escolhida e bloqueia a homologação final quando há divergência normativa pendente de reconciliação.",
+            "Os controles de consulta ou escrita indisponíveis em Planejamento, Frequência e Semestres ficam sinalizados e desabilitados na interface antes do envio, mantendo ativos os reconhecimentos e leituras habilitados."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Telemetria estruturada por operação e ampliação das capacidades operacionais de armazenamento, políticas de leitura e paginação própria no Core, mantendo as travas e auditoria existentes."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.06.4",
       "releaseRef": "2026.12.06.4",
