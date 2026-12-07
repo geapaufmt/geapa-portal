@@ -201,13 +201,29 @@ function findAmbiguousDirtyMarkers(entries, baselineEntries) {
 function stripCommentsPreservingStringsAndUrls(file, content) {
   if (/\.(js|mjs|mts|ts)$/i.test(file)) {
     const kind = file.endsWith('.ts') || file.endsWith('.mts') ? ts.ScriptKind.TS : ts.ScriptKind.JS;
+    const sf = ts.createSourceFile(file, content, ts.ScriptTarget.Latest, false, kind);
+    const regexStarts = new Set();
+    const templateContinuations = new Set();
+    const walkAst = (node) => {
+      if (ts.isRegularExpressionLiteral(node)) {
+        regexStarts.add(node.getStart(sf));
+      } else if (ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) {
+        templateContinuations.add(node.getStart(sf));
+      }
+      ts.forEachChild(node, walkAst);
+    };
+    walkAst(sf);
+
     const scanner = ts.createScanner(ts.ScriptTarget.Latest, false, ts.LanguageVariant.Standard, content);
-    // Avoid regex/comment confusion inside TS/JS tokens by scanning sequentially
-    void kind;
     let out = '';
     let last = 0;
     while (true) {
-      const tok = scanner.scan();
+      let tok = scanner.scan();
+      if ((tok === ts.SyntaxKind.SlashToken || tok === ts.SyntaxKind.SlashEqualsToken) && regexStarts.has(scanner.getTokenStart())) {
+        tok = scanner.reScanSlashToken();
+      } else if (tok === ts.SyntaxKind.CloseBraceToken && templateContinuations.has(scanner.getTokenStart())) {
+        tok = scanner.reScanTemplateToken(false);
+      }
       if (tok === ts.SyntaxKind.EndOfFileToken) {
         out += content.slice(last);
         break;
@@ -370,12 +386,21 @@ test('Onda 2R Portal Guardrails negative & false-positive controls', () => {
   }], []);
   assert.equal(dirtyBad.length, 1);
 
-  // Negative 4: comment stripping preserves https:// URLs while removing comments and detecting PROD leakage
+  // Negative 4: comment stripping preserves https:// URLs, regex literals & templates while removing comments and detecting PROD leakage
   const sampleJs = `// https://example.com base DEV\nconst url = "https://portal-geapa.web.app/#/login";\nconst leak = "base DEV";`;
   const stripped = stripCommentsPreservingStringsAndUrls('assets/app.mjs', sampleJs);
   assert.equal(stripped.includes('https://portal-geapa.web.app/#/login'), true);
   const prodLeaks = checkProdBundleHygiene([{ file: 'assets/app.mjs', content: sampleJs }], BASELINE.allowedProdRuntimeEnvBranchGuards);
   assert.equal(prodLeaks.length, 1);
+
+  // Negative 4b: regex literal containing // and template tail with // must not be misread as single-line comment
+  const regexLeakJs = `const re = /https?:\\/\\//; const leak = "base DEV";\nconst tpl = \`prefix \${1 + 1} // ok\`; const second = "/admin/apresentacoes/cotas";`;
+  const regexStripped = stripCommentsPreservingStringsAndUrls('assets/re.mjs', regexLeakJs);
+  assert.equal(regexStripped.includes('const leak = "base DEV";'), true);
+  assert.equal(regexStripped.includes('const second = "/admin/apresentacoes/cotas";'), true);
+  const regexProdLeaks = checkProdBundleHygiene([{ file: 'assets/re.mjs', content: regexLeakJs }], BASELINE.allowedProdRuntimeEnvBranchGuards);
+  assert.equal(regexProdLeaks.length, 1);
+  assert.equal(regexProdLeaks[0].token, 'base DEV');
 
   // Negative 6: empty href="#" without baseline rejected
   const badHref = findEmptyOrJsHashLinks([{ file: 'src/fake.mts', content: `<a href="#">bad</a>` }], BASELINE.legacyEmptyHashActionLinks);
