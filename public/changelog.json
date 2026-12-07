@@ -1,7 +1,38 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.06.2",
+  "currentEditorialId": "2026.12.06.4",
   "updates": [
+    {
+      "id": "2026.12.06.4",
+      "releaseRef": "2026.12.06.4",
+      "publishedDate": "2026-12-06",
+      "title": "Regularização de arquivos e fotos, conferência documental e realização de atividades",
+      "summary": "Correção do envio administrativo de slides e fotografias em produção, simplificação do registro de procedência e data de recebimento, habilitação da conferência documental de entregas recebidas e estabilização do reconhecimento de realização de atividades.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Formulário simplificado de recebimento institucional com canais objetivos (WhatsApp, E-mail, Entrega presencial, Google Drive institucional, Acervo histórico do GEAPA, Outro e procedência não identificada) e escolha explícita de precisão de data/hora.",
+            "Rótulos claros e distintos para o estado de slides e fotografias (Arquivo recebido, Documento conferido, Foto recebida, Foto conferida e Opcional neste ciclo), com identificação do conferente e data/hora."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Restabelecimento do envio e vinculação administrativa de apresentações em PDF/slides e fotografias de reunião sem falha de destino ou erro de projeção na retomada.",
+            "Conferência documental dedicada para apresentações históricas com slides ou fotografias já recebidos, permitindo inspeção do arquivo sem exigência de justificativa obrigatória e mantendo a separação entre conferência histórica e aprovação operacional.",
+            "Restabelecimento do registro de realização de atividades mesmo em ciclos com múltiplos eixos e referências históricas vinculadas."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Alinhamento da verificação de destino operacional ao perfil publicado em produção e recuperação controlada do fluxo local de upload em caso de variação de intenção.",
+            "Delimitamento determinístico de dependências nos comandos de envio, regularização e ciclo de vida de atividades mantendo as travas de autorização e revisão concorrente."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.06.2",
       "releaseRef": "2026.12.06.2",

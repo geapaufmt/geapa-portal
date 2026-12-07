@@ -1030,6 +1030,7 @@
     if (s === 'OPCIONAL') return 'Opcional neste ciclo (sem obrigatoriedade)';
     if (s === 'NAO_SE_APLICA') return 'Sem obrigatoriedade configurada';
     if (s === 'NAO_RECONSTRUIDO') return 'Informação não reconstruída no histórico';
+    if (s === 'CONFERIDO') return kind === 'foto' ? 'Foto conferida documentalmente' : 'Documento conferido documentalmente';
     if (['APROVADO', 'DISPENSADO', 'RECEBIDO', 'REENVIADO', 'REGISTRO_DOCUMENTAL', 'REFERENCIA_HISTORICA'].indexOf(s) >= 0) {
       return 'Regularizada / registrada (' + formatLabel(s) + ')';
     }

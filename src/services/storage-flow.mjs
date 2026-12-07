@@ -13,11 +13,19 @@ export function createStorageFlow({auth,db,storage,fetchImpl,files,clientFactory
   if(busy)fail('COMMAND_PENDING');busy=true;
   try{
    let saved;try{saved=JSON.parse(storage.getItem(key)||'null')}catch{fail('COMMAND_RECONCILIATION_REQUIRED');}
+   if(saved&&(saved.version!==1||saved.uid!==t.uid)){storage.removeItem(key);saved=null;}
    // Preparation cannot admit a command: controlled-save persists its journal
    // before execute. Only a flow with no journal, notice or effect is replaceable.
-   if(saved&&saved.version===1&&saved.uid===t.uid&&saved.intent!==intent&&!saved.effectRef&&!saved.notice&&!saved.noticeDone&&!saved.submitted&&saved.journals&&Object.keys(saved.journals).length===0)saved=null;
-   if(saved)need(saved.uid===t.uid&&saved.intent===intent&&saved.version===1);
-   else saved={version:1,uid:t.uid,intent,begin,submit,context,notice:notice||null,journals:{},effectRef:null,submitted:false};
+   if(saved&&saved.intent!==intent){
+    if(!saved.effectRef&&!saved.notice&&!saved.noticeDone&&!saved.submitted&&saved.journals&&Object.keys(saved.journals).length===0){
+     storage.removeItem(key);saved=null;
+    }else if(saved.journals?.submit){
+     fail('COMMAND_RECONCILIATION_REQUIRED');
+    }else{
+     fail('COMMAND_PENDING');
+    }
+   }
+   if(!saved)saved={version:1,uid:t.uid,intent,begin,submit,context,notice:notice||null,journals:{},effectRef:null,submitted:false};
    const persist=()=>{auth.assert(t);storage.setItem(key,JSON.stringify(saved));};persist();
    if(saved.notice&&!saved.noticeDone){const value=await files.notice(saved.notice);need(value.ok);saved.begin.payload.basis=value.basis;saved.noticeDone=true;persist();}
    const step=async(name,input)=>{
