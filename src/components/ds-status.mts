@@ -35,6 +35,7 @@ const DOMAIN_LABELS: Record<string, Record<string, string>> = {
     INACTIVE: 'Inativo',
     PENDING: 'Pendente',
     APPROVED: 'Aprovado',
+    CONFERIDO: 'Conferido',
     REJECTED: 'Indeferido',
     CANCELLED: 'Cancelado',
     EXPIRED: 'Expirado',
@@ -103,6 +104,7 @@ export function statusBadge(label: unknown, tone: StatusTone = 'neutral', showIc
 
 const COMPLETED_TOKENS = new Set([
   'VIGENTE', 'ACTIVE', 'ATIVO', 'ATIVA', 'APPROVED', 'APROVADO', 'APROVADA',
+  'CONFERIDO', 'DOCUMENTO_CONFERIDO', 'FOTO_CONFERIDA',
   'COMPLETED', 'CONCLUIDO', 'CONCLUIDA', 'PUBLISHED', 'PUBLICADA', 'PUBLICADO',
   'REALIZADA', 'REALIZADO', 'OCCURRED', 'ENACTED', 'EFETIVADA', 'EFETIVADO',
   'CADASTRO_COMPLETO', 'EM_EXERCICIO', 'MEMBRO_EFETIVO', 'INTEGRATED', 'INTEGRADO',

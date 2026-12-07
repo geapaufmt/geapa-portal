@@ -14,8 +14,8 @@ test('one confirmation registers only the selected group and requires provenance
  const f=d.window.document.querySelector('form'),section=f.querySelector('select');
  a.equal(f.querySelectorAll('[type=submit]').length,1);a.equal(f.querySelectorAll('[name=motivo]').length,1);a(section.options[3].disabled);a(!f.innerHTML.includes('<Pessoa>'));
  section.value='material';m.selectSection(f);let data=new d.window.FormData(f);a(data.has('material'));a(!data.has('tituloApresentacao'));a(!data.has('foto'));a.throws(()=>m.receiptEvidence(data));
- f.elements.reference.value='Protocolo sintético';f.elements.receivedAt.value='2020-01-01T10:00';a.equal(m.receiptEvidence(new d.window.FormData(f)).reference,'Protocolo sintético');
- section.value='tema';m.selectSection(f);data=new d.window.FormData(f);a(data.has('tituloApresentacao'));a(!data.has('reference'));a(!data.has('material'));
+ f.elements.receiptChannel.value='WhatsApp';f.elements.receivedAt.value='2020-01-01T10:00';a.equal(m.receiptEvidence(new d.window.FormData(f)).reference,'WhatsApp');
+ section.value='tema';m.selectSection(f);data=new d.window.FormData(f);a(data.has('tituloApresentacao'));a(!data.has('receiptChannel'));a(!data.has('material'));
  a(m.revocationForm('APU_SYN',escape).includes('Confirmar revogação'));
 });
 for(const env of ['dev','prod'])test(env+': only Core supplied actions show regularization and documentary records escape content',async()=>{

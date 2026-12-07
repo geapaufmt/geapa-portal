@@ -1023,6 +1023,7 @@
       ENVIADO: 'Aguardando análise',
       RECEBIDO: 'Recebido',
       REENVIADO: 'Reenviado',
+      CONFERIDO: 'Conferido',
       APROVADO: 'Aprovado',
       REPROVADO: 'Reprovado',
       DISPENSADO: 'Dispensado',
@@ -1179,6 +1180,8 @@
         var acoesLista = [
           acoesGestao.podeRevogarRegularizacaoTema === true ? botaoAcao('revogar-tema',id,'Revogar autorização','secondary') : '',
           acoesGestao.podeRegistrarRegularizacaoTema === true ? botaoAcao('registrar-tema',id,'Regularizar apresentação','secondary') : '',
+          acoesGestao.podeConferirMaterialDocumental === true ? botaoAcao('conferir-material-documental',id,'Confirmar conferência documental','primary') : '',
+          acoesGestao.podeConferirFotoDocumental === true ? botaoAcao('conferir-foto-documental',id,'Confirmar conferência da foto','secondary') : '',
           acoesGestao.podeAprovarTituloEixo === true && podeRevisarTitulo ? botaoAcao('revisar-titulo-aprovar', id, 'Aprovar titulo/eixos', 'primary') : '',
           acaoGestaoAtiva(acoesGestao, ['podeEditarAprovarTituloEixo', 'podeEditarEAprovarTituloEixo']) && podeRevisarTitulo ? botaoAcao('revisar-titulo-editar-aprovar', id, 'Editar e aprovar', 'secondary') : '',
           acoesGestao.podeSolicitarAjusteTituloEixo === true && podeRevisarTitulo ? botaoAcao('revisar-titulo-ajuste', id, 'Solicitar ajuste', 'warning') : '',
@@ -1208,8 +1211,12 @@
           acoesSecundarias = [];
         }
         var diagnosticoHtml = renderizarDiagnosticoRegularizacao(item, true);
-        var material = renderizarLinkMaterialGestao(item) + renderizarHistoricoMaterial(item);
-        var foto = renderizarFotoReuniao(item);
+        var confMatHtml = formatarDetalheConferencia(item.conferenciaDocumentalMaterial, 'Documento conferido');
+        var bloqMatHtml = !item.conferenciaDocumentalMaterial && item.motivoBloqueioConferenciaMaterial ? '<p class="muted-inline">Conferência documental indisponível: ' + ui.escaparHtml(item.motivoBloqueioConferenciaMaterial) + '</p>' : '';
+        var confFotoHtml = formatarDetalheConferencia(item.conferenciaDocumentalFoto, 'Foto conferida');
+        var bloqFotoHtml = !item.conferenciaDocumentalFoto && item.motivoBloqueioConferenciaFoto ? '<p class="muted-inline">Conferência da foto indisponível: ' + ui.escaparHtml(item.motivoBloqueioConferenciaFoto) + '</p>' : '';
+        var material = renderizarLinkMaterialGestao(item) + confMatHtml + bloqMatHtml + renderizarHistoricoMaterial(item);
+        var foto = renderizarFotoReuniao(item) + confFotoHtml + bloqFotoHtml;
         var badges = montarBadgesPendencia(item, statusTitulo, statusMaterial, statusFoto);
         var resumoPendencias = montarResumoPendencias(item, statusTitulo, statusMaterial, statusFoto);
         var dataPeriodo = montarDataPeriodoPendencia(item);
@@ -1217,7 +1224,7 @@
         var checklistGestao = [
           montarItemChecklist('Título e eixos', statusTitulo || 'PENDENTE', (eixos || 'Eixos ainda não informados') + (acoesGestao.podeRevogarRegularizacaoTema === true ? ' · Regularização autorizada' : ''), ''),
           montarItemChecklist('Slide / material', statusMaterial || 'PENDENTE', material, ''),
-          montarItemChecklist('Foto da reunião', statusFoto || 'PENDENTE', foto, '')
+          montarItemChecklist('Foto da reunião', statusFoto || 'PENDENTE', foto || 'Entrega opcional neste ciclo.', '')
         ].join('');
 
         return [
@@ -1417,10 +1424,22 @@
       });
   }
 
+  function formatarDetalheConferencia(conf, prefixo) {
+    if (!conf || conf.estado !== 'CONFERIDO') return '';
+    var quando = conf.conferidoEm ? new Intl.DateTimeFormat('pt-BR', { timeZone: 'America/Cuiaba', dateStyle: 'short', timeStyle: 'short' }).format(new Date(conf.conferidoEm)) : '';
+    var por = conf.conferidoPorNome || conf.conferidoPorId || '';
+    var partes = [prefixo || 'Conferido'];
+    if (por) partes.push('por ' + por);
+    if (quando) partes.push('em ' + quando);
+    var obs = conf.observacoes ? ' · Observação: ' + conf.observacoes : '';
+    return '<p class="muted-inline">' + ui.escaparHtml(partes.join(' ') + obs) + '</p>';
+  }
+
   function rotuloStatusFoto(status) {
     var rotulos = {
       RECEBIDO: 'recebida',
       REENVIADO: 'reenviada',
+      CONFERIDO: 'conferida',
       APROVADO: 'aprovada',
       AJUSTE_SOLICITADO: 'com ajuste solicitado',
       DISPENSADO: 'dispensada',
@@ -1645,6 +1664,7 @@
       RECEBIDO: 'aguardando analise',
       REENVIADO: 'aguardando analise',
       EM_ANALISE: 'em analise',
+      CONFERIDO: 'conferido',
       APROVADO: 'aprovado',
       REPROVADO: 'reprovado',
       HISTORICO: 'historico',
@@ -1906,9 +1926,10 @@
       PENDENTE: nome + ' ainda nao enviad' + (feminino ? 'a' : 'o') + '.',
       NAO_ENVIADO: nome + ' ainda nao enviad' + (feminino ? 'a' : 'o') + '.',
       NAO_INFORMADO: nome + ' ainda nao enviad' + (feminino ? 'a' : 'o') + '.',
-      RECEBIDO: nome + ' recebid' + (feminino ? 'a' : 'o') + ' e aguardando analise.',
+      RECEBIDO: nome + (itemEhHistorico_(tipo, status) ? ' recebido e aguardando conferência documental.' : ' recebid' + (feminino ? 'a' : 'o') + ' e aguardando análise.'),
       REENVIADO: nome + ' reenviad' + (feminino ? 'a' : 'o') + ' e aguardando analise.',
       EM_ANALISE: nome + ' em analise.',
+      CONFERIDO: tipo === 'foto' ? 'Foto conferida documentalmente.' : 'Documento conferido documentalmente.',
       APROVADO: nome + ' aprovad' + (feminino ? 'a' : 'o') + '.',
       AJUSTE_SOLICITADO: 'Ajuste solicitado para ' + nome.toLowerCase() + '.',
       DISPENSADO: nome + ' dispensad' + (feminino ? 'a' : 'o') + '.',
@@ -1921,6 +1942,9 @@
     };
 
     return mensagens[normalizado] || (normalizado ? nome + ': ' + formatarValor(normalizado) + '.' : '');
+  }
+  function itemEhHistorico_() {
+    return false;
   }
 
   function renderizarPastaAtividade(item, acoesMembro) {
@@ -1962,6 +1986,8 @@
       'podeAutorizarRegularizacaoTema',
       'podeRevogarRegularizacaoTema',
       'podeRegistrarRegularizacaoTema',
+      'podeConferirMaterialDocumental',
+      'podeConferirFotoDocumental',
       'podeAprovarTituloEixo',
       'podeEditarAprovarTituloEixo',
       'podeEditarEAprovarTituloEixo',
@@ -2094,6 +2120,8 @@
       import('/assets/act-ui/theme-extraordinary.mjs').then(function(module){atualizarModalConteudo(module.revocationForm(id,ui.escaparHtml),{geracaoModal:modalTicket});}).catch(function(){atualizarModalConteudo('<p>Não foi possível abrir o formulário.</p>',{geracaoModal:modalTicket});});return;
     }
     if(acao==='registrar-tema'){abrirRegistroAdministrativo(id);return;}
+    if(acao==='conferir-material-documental'){abrirConferenciaDocumental(id,'material');return;}
+    if(acao==='conferir-foto-documental'){abrirConferenciaDocumental(id,'foto');return;}
     if(acao==='regularizar-titulo-eixo'){abrirModalTituloEixo(id,'regularizar');return;}
     if (acao === 'titulo-eixo') {
       abrirModalTituloEixo(id);
@@ -2380,6 +2408,52 @@
       atualizarModalConteudo('<p role="alert">' + ui.escaparHtml((error && error.message) || 'Falha ao consultar apresentações.') + '</p>', { geracaoModal: ticket });
     }
   }
+  function abrirConferenciaDocumental(id,tipo){
+    const item=estado.itensPorId[id],isPhoto=tipo==='foto';
+    const permitido=isPhoto?item?.acoesGestao?.podeConferirFotoDocumental:item?.acoesGestao?.podeConferirMaterialDocumental;
+    if(!item||!permitido)return;
+    const esc=ui.escaparHtml;
+    const titulo=obterTituloPendenciaApresentacao(item);
+    const apresentador=item.nomeApresentador||item.idPessoaPrincipal||'Apresentador não identificado';
+    const arquivoHtml=isPhoto
+      ?(item.canonicalPhotoFile?linkFotoCanonica(item):normalizarUrlPublica(item.linkFotoReuniao)?'<a class="secondary-button compact-button presentation-material-link" href="'+esc(normalizarUrlPublica(item.linkFotoReuniao))+'" target="_blank" rel="noopener noreferrer">Abrir foto recebida</a>':'<span class="muted-inline">Foto recebida vinculada ao registro.</span>')
+      :(item.canonicalMaterialFile?linkMaterialCanonico(item):normalizarUrlPublica(item.linkMaterialPublico||item.linkMaterial)?'<a class="secondary-button compact-button presentation-material-link" href="'+esc(normalizarUrlPublica(item.linkMaterialPublico||item.linkMaterial))+'" target="_blank" rel="noopener noreferrer">Abrir arquivo recebido</a>':'<span class="muted-inline">Arquivo recebido vinculado ao registro.</span>');
+    const modalTitulo=isPhoto?'Conferir fotografia recebida':'Conferir arquivo principal recebido';
+    const botaoTexto=isPhoto?'Confirmar conferência da foto':'Confirmar conferência documental';
+    const ticket=abrirModalBase(modalTitulo,[
+      '<form class="readonly-form" data-documentary-conference data-conference-kind="'+esc(isPhoto?'foto':'material')+'">',
+      '<input type="hidden" name="idApresentacao" value="'+esc(id)+'">',
+      '<p><strong>Apresentação:</strong> '+esc(titulo)+'</p>',
+      '<p><strong>Apresentador:</strong> '+esc(apresentador)+'</p>',
+      '<p class="muted-inline">Esta conferência apenas atesta que o arquivo recebido está legível e íntegro. Registros históricos parciais permanecem como histórico e não são convertidos em aprovação operacional ordinária.</p>',
+      '<div class="presentation-resource-row">'+arquivoHtml+'</div>',
+      '<label>Observação da conferência (opcional)<textarea name="motivo" rows="3" maxlength="2000" placeholder="Opcional — registre uma observação se desejar"></textarea></label>',
+      '<div class="presentation-card-actions">',
+      '<button class="primary-button" type="submit">'+esc(botaoTexto)+'</button>',
+      '<button class="secondary-button" type="button" data-portal-v2-action="fechar-modal">Cancelar</button>',
+      '</div>',
+      '</form>'
+    ].join(''));
+    const form=document.querySelector('[data-documentary-conference]');
+    if(!form)return;
+    form.addEventListener('submit',async event=>{
+      event.preventDefault();if(form.dataset.busy)return;
+      form.dataset.busy='true';
+      try{
+        const data=new FormData(form),obs=String(data.get('motivo')||'').trim();
+        const payload={
+          idApresentacao:id,
+          section:isPhoto?'PHOTO_CONFERENCE':'MATERIAL_CONFERENCE',
+          fileRevision:isPhoto?(item.canonicalPhotoRevision??0):(item.canonicalMaterialBasis?.requirementRevision??0),
+          confirmed:true
+        };
+        if(obs)payload.motivo=obs;
+        if(ticket!==geracaoModal_||!form.isConnected)return;
+        await executarPostApresentacao('/v2/apresentacoes/titulo-eixo/registrar',payload,{form:form,acao:isPhoto?'CONFERENCIA_FOTO_DOCUMENTAL':'CONFERENCIA_MATERIAL_DOCUMENTAL'});
+      }catch(error){mostrarErroModal(error.message,form);}finally{delete form.dataset.busy;}
+    });
+  }
+
   async function abrirRegistroAdministrativo(id){
     const item=estado.itensPorId[id],sections=item?.regularizacaoDocumental;
     if(!sections||!item.acoesGestao?.podeRegistrarRegularizacaoTema)return;
@@ -2403,6 +2477,9 @@
       const form=document.querySelector('[data-administrative-registration]');
       module.protectExistingTheme(form,item);
       form.elements.section.addEventListener('change',()=>module.selectSection(form));
+      form.elements.receiptChannel?.addEventListener('change',()=>module.syncReceiptFields(form));
+      form.elements.receivedAtPrecision?.addEventListener('change',()=>module.syncReceiptFields(form));
+      module.syncReceiptFields(form);
       form.addEventListener('submit',async event=>{
         event.preventDefault();if(form.dataset.busy)return;
         form.dataset.busy='true';
@@ -2419,7 +2496,8 @@
             }
           }else{
             const file=data.get(section);
-            if(!file?.size||file.size>50*1024*1024)throw Error('Selecione um arquivo de até 50 MB.');
+            const maxBytes=section==='foto'?10*1024*1024:50*1024*1024;
+            if(!file?.size||file.size>maxBytes)throw Error(section==='foto'?'Selecione uma foto de até 10 MB.':'Selecione um arquivo de até 50 MB.');
             payload.institutionalEvidence=module.receiptEvidence(data);
             payload.section=section==='foto'?'PHOTO':'MATERIAL';
             payload.fileRevision=section==='foto'?(item.canonicalPhotoRevision??0):(item.canonicalMaterialBasis?.requirementRevision??0);
