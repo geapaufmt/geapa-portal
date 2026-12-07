@@ -124,7 +124,7 @@
       ds && ds.techDetails ? ds.techDetails('Protocolo e parâmetros normativos', [['Protocolo', request.ID_SOLICITACAO], ['Snapshot do semestre', snapshotFmt]], differences) : '<section><h3>Parâmetros normativos</h3>' + differences + '</section>',
       minutesRule,
       '<p class="section-note">' + esc(actionGuidance(request)) + '</p>',
-      '<form data-admin-vinculo-action><input type="hidden" name="idSolicitacao" value="' + esc(request.ID_SOLICITACAO) + '"><label>Ação<select name="acao" required>' + actionOptions(request) + '</select></label><label>Observação / justificativa<textarea name="observacao" rows="4"></textarea></label><label data-admin-vinculo-ata-label>Referência oficial da ata (opcional) <input name="ataReferencia"></label><label>Tratamento de transição<select name="tratamentoTransicao"><option value="">Não aplicável</option><option>APLICAR_VIGENTE</option><option>APLICAR_SNAPSHOT</option></select></label><label>Justificativa administrativa reforçada<textarea name="justificativaAdministrativaReforcada" rows="3" minlength="20"></textarea></label>' + renderFunctionConfirmation(request) + (request.TIPO_SOLICITACAO === 'SUSPENSAO_VOLUNTARIA' ? '<label class="profile-confirmation"><input type="checkbox" name="excecaoGravidade"> Decisão excepcional da Diretoria por extrema gravidade, fundamentada na observação.</label>' : '') + '<label class="profile-confirmation"><input type="checkbox" name="confirmacaoReforcada"> Confirmo a decisão final e seus efeitos institucionais.</label><button class="primary-button" type="submit">Registrar ação</button></form>'
+      '<form data-admin-vinculo-action><input type="hidden" name="idSolicitacao" value="' + esc(request.ID_SOLICITACAO) + '"><label>Ação<select name="acao" required>' + actionOptions(request) + '</select></label><label>Observação / justificativa<textarea name="observacao" rows="4"></textarea></label><label data-admin-vinculo-ata-label>Referência oficial da ata (opcional) <input name="ataReferencia"></label><label>Tratamento de transição<select name="tratamentoTransicao"><option value="">Não aplicável</option><option>APLICAR_VIGENTE</option><option>APLICAR_SNAPSHOT</option></select></label><label>Justificativa administrativa reforçada<textarea name="justificativaAdministrativaReforcada" rows="3" minlength="10"></textarea></label>' + renderFunctionConfirmation(request) + (request.TIPO_SOLICITACAO === 'SUSPENSAO_VOLUNTARIA' ? '<label class="profile-confirmation"><input type="checkbox" name="excecaoGravidade"> Decisão excepcional da Diretoria por extrema gravidade, fundamentada na observação.</label>' : '') + '<label class="profile-confirmation"><input type="checkbox" name="confirmacaoReforcada"> Confirmo a decisão final e seus efeitos institucionais.</label><button class="primary-button" type="submit">Registrar ação</button></form>'
     ].join('');
     syncFinalDecisionRequirements(document.querySelector('[data-admin-vinculo-action]'));
   }
@@ -178,22 +178,24 @@
     var request = state.detail && state.detail.solicitacao || {};
     var functionConfirmation = form.elements.confirmacaoFuncaoRegularizada;
     if (functionConfirmation) functionConfirmation.required = finalDecision && functionNeedsConfirmation(request);
+    var isVoluntaryExitApproval = String(action || '') === 'homologar-efetivar-desligamento';
+    var needsReinforced = isVoluntaryExitApproval || (finalDecision && requestNeedsManualReview(request));
     var reinforcedJustification = form.elements.justificativaAdministrativaReforcada;
-    if (reinforcedJustification) reinforcedJustification.required = finalDecision && requestNeedsManualReview(request);
+    if (reinforcedJustification) reinforcedJustification.required = needsReinforced;
     var reinforcedConfirmation = form.elements.confirmacaoReforcada;
     if (reinforcedConfirmation) reinforcedConfirmation.required = finalDecision;
-    // Visibility follows the existing canonical conditions, never relaxes validation.
+    // Visibility follows the existing canonical conditions and aligns voluntary exit review requirements with Core.
     var show = function(input, visible) { var label = input && input.closest('label'); if (label) label.hidden = !visible; };
     show(form.elements.tratamentoTransicao, finalDecision && (rule.possuiDivergencia || rule.exigeTratamentoTransicao));
     show(functionConfirmation, finalDecision && functionNeedsConfirmation(request));
-    show(reinforcedJustification, finalDecision && requestNeedsManualReview(request));
+    show(reinforcedJustification, needsReinforced);
     show(reinforcedConfirmation, finalDecision);
   }
 
   function validateManualReview(form, values, request) {
     if (!isFinalAction(values.acao)) return;
-    if (requestNeedsManualReview(request) && String(values.justificativaAdministrativaReforcada || '').trim().length < 20) {
-      throw new Error('Registre uma justificativa administrativa reforçada com pelo menos 20 caracteres para as validações pendentes.');
+    if ((String(values.acao || '') === 'homologar-efetivar-desligamento' || requestNeedsManualReview(request)) && String(values.justificativaAdministrativaReforcada || '').trim().length < 10) {
+      throw new Error('Registre uma justificativa administrativa reforçada com pelo menos 10 caracteres para a revisão e as validações do pedido.');
     }
     if (functionNeedsConfirmation(request) && !(form.elements.confirmacaoFuncaoRegularizada && form.elements.confirmacaoFuncaoRegularizada.checked)) {
       throw new Error('Confirme a conferência da função antes da decisão final. A confirmação não substitui o encerramento, a transferência ou a substituição de uma função efetivamente ativa.');

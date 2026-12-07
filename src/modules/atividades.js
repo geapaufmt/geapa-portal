@@ -4537,8 +4537,8 @@
     }
     if (status) {
       status.textContent = operacaoNormalizada === 'FINALIZAR'
-        ? 'Finalizando chamada oficial na base DEV.'
-        : 'Salvando rascunho na base DEV. Isso nao altera a frequencia.';
+        ? 'Finalizando chamada oficial.'
+        : 'Salvando rascunho da chamada. Isso não altera a frequência.';
     }
 
     api.apiPost('/atividades/chamada/salvar', {

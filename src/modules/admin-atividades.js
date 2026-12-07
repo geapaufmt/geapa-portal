@@ -1358,7 +1358,7 @@
     var code = String(error && (error.code || error.errorCode) || '').toUpperCase();
     var message = String(error && error.message || '');
     if (code === 'ACAO_NAO_RECONHECIDA' || /acao nao reconhecida/i.test(message.normalize ? message.normalize('NFD').replace(/[\u0300-\u036f]/g, '') : message)) {
-      return 'O backend publicado ainda nao possui a gestao de atividades. Atualize o Apps Script e publique uma nova versao da API.';
+      return 'Esta operação de gestão de atividades não está disponível no backend publicado neste ambiente.';
     }
     return message || fallback;
   }

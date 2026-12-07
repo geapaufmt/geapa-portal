@@ -11,7 +11,8 @@ const event=name=>d.dispatchEvent(new w.CustomEvent(name)),tick=()=>new Promise(
 after(()=>{event('portal:act-session-cleared');w.close();});
 test('GEAPA empty, Portal catalog, keyboard, filters and original modal indices',async()=>{
  await import(pathToFileURL(resolve('dist/dev/assets/act-ui/institutional-directory.mjs')));event('portal:navigationchange');await tick();
- a.deepEqual([...d.querySelectorAll('[role=tab]')].map(x=>x.textContent),['GEAPA','Portal']);a.match(d.getElementById('parameter-panel').textContent,/Nenhum parâmetro operacional institucional cadastrado/);a.equal(d.querySelectorAll('[data-institutional-card]').length,0);
+ a.deepEqual([...d.querySelectorAll('[role=tab]')].map(x=>x.textContent),['GEAPA','Portal']);a.equal(tab('PORTAL').getAttribute('aria-selected'),'true');a.equal(d.querySelectorAll('[data-institutional-card]').length,3);
+ tab('PORTAL').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));await tick();a.equal(tab('GEAPA').getAttribute('aria-selected'),'true');a.match(d.getElementById('parameter-panel').textContent,/Nenhum parâmetro operacional institucional cadastrado/);a.equal(d.querySelectorAll('[data-institutional-card]').length,0);
  tab('GEAPA').dispatchEvent(new w.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));await tick();a.equal(tab('PORTAL').getAttribute('aria-selected'),'true');a.equal(d.querySelectorAll('[data-institutional-card]').length,3);
  const form=d.querySelector('[data-institutional-search]');form.querySelector('[name=parameterType]').value='INTEGER';form.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();
  a.equal(d.querySelectorAll('[data-institutional-card]').length,1);a.equal(d.querySelector('[data-institutional-detail]').dataset.institutionalDetail,'2');d.querySelector('[data-institutional-detail]').click();
@@ -21,7 +22,7 @@ test('GEAPA empty, Portal catalog, keyboard, filters and original modal indices'
  const edit=d.querySelector('[data-parameter-form]');a(edit);edit.querySelector('[name=reason]').value='Motivo sintético autorizado';edit.dispatchEvent(new w.Event('submit',{bubbles:true,cancelable:true}));await tick();
  a.equal(posts[0].route,'/admin/gestao-institucional/parametros/editar');a.equal(posts[0].phase,'preview');a.equal(posts[0].payload.action,'PROPOSE');a.equal(posts[0].payload.expectedRevision,1);a.equal(posts[0].payload.value,false);a(d.querySelector('[data-institutional-confirm]'));
  d.querySelector('[data-admin-modal-close]').click();canEdit=false;d.querySelector('[data-institutional-refresh]').click();await tick();d.querySelector('[data-institutional-detail="0"]').click();a.equal(d.querySelector('[data-parameter-action]'),null);
- event('portal:act-session-cleared');a.equal(d.getElementById('placeholder-content').children.length,0);event('portal:navigationchange');await tick();a.equal(tab('GEAPA').getAttribute('aria-selected'),'true');a.equal(posts.length,1);
+ event('portal:act-session-cleared');a.equal(d.getElementById('placeholder-content').children.length,0);event('portal:navigationchange');await tick();a.equal(tab('PORTAL').getAttribute('aria-selected'),'true');a.equal(posts.length,1);
 });
 test('old Core records classify only known technical IDs; explicit GEAPA stays institutional',async()=>{
  const m=await import(pathToFileURL(resolve('dist/dev/assets/act-ui/institutional-parameters.mjs')));
