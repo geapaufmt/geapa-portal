@@ -1,0 +1,138 @@
+{
+  "schemaVersion": 1,
+  "wave": "Onda 2R",
+  "targetRemediationWave": "Onda 5",
+  "notes": "Baseline congelada e individualizada por arquivo + trecho normalizado (independente de numero de linha para coexistir com a Onda 1R). Nenhuma excecao ampla e permitida.",
+  "nativeConfirmCalls": [
+    {
+      "id": "CONF-LEG-01",
+      "file": "src/components/public-admin-editor.mts",
+      "match": "window.confirm('Descartar alterações locais ainda não salvas nesta tela?')",
+      "maxCount": 1,
+      "justification": "Confirmacao nativa preexistente de descarte no editor publico; substituir por PortalDesign.confirmAdministrative na Onda 5."
+    },
+    {
+      "id": "CONF-LEG-02",
+      "file": "src/modules/admin-correcoes-cadastrais.js",
+      "match": "global.confirm('Aprovar e aplicar esta correção na fonte oficial em uma única operação?')",
+      "maxCount": 1,
+      "justification": "Confirmacao administrativa nativa legada na revisao cadastral; migrar para PortalDesign.confirmAdministrative na Onda 5."
+    },
+    {
+      "id": "CONF-LEG-03",
+      "file": "src/modules/admin-correcoes-cadastrais.js",
+      "match": "global.confirm('Exibir os dados completos necessários para análise? Esta visualização será auditada.')",
+      "maxCount": 1,
+      "justification": "Confirmacao nativa legada antes da leitura auditada de dados sensiveis; migrar na Onda 5."
+    },
+    {
+      "id": "CONF-LEG-04",
+      "file": "src/modules/admin-correcoes-cadastrais.js",
+      "match": "global.confirm('Aplicar esta correção aprovada na fonte oficial?')",
+      "maxCount": 1,
+      "justification": "Confirmacao nativa legada de aplicacao de correcao cadastral; migrar na Onda 5."
+    },
+    {
+      "id": "CONF-LEG-05",
+      "file": "src/modules/portal-v2-readonly.js",
+      "match": "global.confirm( 'Esta pendencia local expirou e continua sem confirmacao do servidor.",
+      "maxCount": 1,
+      "justification": "Confirmacao nativa legada de abandono de outbox expirada; arquivo em propriedade funcional da Onda 1R, migrar modal na Onda 5."
+    },
+    {
+      "id": "CONF-LEG-06",
+      "file": "src/modules/vinculo-solicitacoes.js",
+      "match": "global.confirm('Deseja cancelar esta solicitação?')",
+      "maxCount": 1,
+      "justification": "Confirmacao nativa legada de cancelamento de solicitacao de vinculo; migrar na Onda 5."
+    }
+  ],
+  "ambiguousDirtyMarkers": [
+    {
+      "id": "DIRTY-LEG-01",
+      "file": "src/modules/admin-cadastro-membros.js",
+      "match": "setAttribute('data-geapa-dirty','')",
+      "maxCount": 1,
+      "justification": "Marcacao booleana legada com string vazia fora de src/modules nesta onda; normalizar para 'true'/'false' na Onda 5."
+    }
+  ],
+  "instructionalHashPlaceholders": [
+    {
+      "id": "HASH-TXT-01",
+      "file": "src/components/public-admin-editor.mts",
+      "match": "Destino do botão (HTTPS ou #/rota)",
+      "token": "#/rota",
+      "maxCount": 1,
+      "justification": "Rotulo instrutivo de formulario (nao e link de navegacao); preservado na baseline."
+    }
+  ],
+  "legacyEmptyHashActionLinks": [
+    {
+      "id": "HREF-LEG-01",
+      "file": "src/modules/admin-atividades.js",
+      "match": "href=\"#\" data-portal-v2-action=\"abrir-material-canonico\"",
+      "maxCount": 1,
+      "justification": "Ancora de acao legada interceptada via event delegation; converter em <button type=\"button\"> na Onda 5."
+    },
+    {
+      "id": "HREF-LEG-02",
+      "file": "src/modules/admin-atividades.js",
+      "match": "href=\"#\" data-portal-v2-action=\"abrir-foto-canonica\"",
+      "maxCount": 1,
+      "justification": "Ancora de acao legada interceptada via event delegation; converter em <button type=\"button\"> na Onda 5."
+    },
+    {
+      "id": "HREF-LEG-03",
+      "file": "src/modules/atividades.js",
+      "match": "href=\"#\" data-portal-v2-action=\"'",
+      "maxCount": 1,
+      "justification": "Ancora de acao legada em atividades.js; converter em <button type=\"button\"> na Onda 5."
+    },
+    {
+      "id": "HREF-LEG-04",
+      "file": "src/modules/portal-v2-readonly.js",
+      "match": "href=\"#\" data-portal-v2-action=\"abrir-material-canonico\"",
+      "maxCount": 1,
+      "justification": "Ancora de acao legada em portal-v2-readonly.js; converter em <button type=\"button\"> na Onda 5."
+    },
+    {
+      "id": "HREF-LEG-05",
+      "file": "src/modules/portal-v2-readonly.js",
+      "match": "href=\"#\" data-portal-v2-action=\"abrir-comprovante-canonico\"",
+      "maxCount": 1,
+      "justification": "Ancora de acao legada em portal-v2-readonly.js; converter em <button type=\"button\"> na Onda 5."
+    },
+    {
+      "id": "HREF-LEG-06",
+      "file": "src/modules/portal-v2-readonly.js",
+      "match": "href=\"#\" data-portal-v2-action=\"abrir-foto-canonica\"",
+      "maxCount": 1,
+      "justification": "Ancora de acao legada em portal-v2-readonly.js; converter em <button type=\"button\"> na Onda 5."
+    }
+  ],
+  "allowedProdRuntimeEnvBranchGuards": {
+    "geapa-convergencia-dev": [
+      "assets/act-command/dev-app-check.mjs",
+      "assets/physical-560120e5c1fbb33e/act-session.mjs",
+      "assets/physical-560120e5c1fbb33e/auth-persistence.mjs",
+      "assets/physical-560120e5c1fbb33e/login.mjs"
+    ],
+    "demo-geapa-": [
+      "assets/act-command/admission-transport.mjs",
+      "assets/act-command/config.mjs",
+      "assets/act-command/request-use-port.mjs",
+      "assets/act-command/transport.mjs"
+    ],
+    "coreDevValidation": [
+      "assets/act-command/dev-scope.mjs",
+      "assets/act-command/public-directory.mjs"
+    ]
+  },
+  "allowedUnsupportedRouteBlocklistFiles": [
+    "assets/act-command/specialized-readers-config.mjs",
+    "assets/act-ui/cycle-parameters.mjs",
+    "assets/act-ui/functional-governance.mjs",
+    "assets/act-ui/portal-v2-readonly.js",
+    "assets/physical-560120e5c1fbb33e/act-session.mjs"
+  ]
+}
