@@ -173,6 +173,11 @@ import {accessIsPending} from './bootstrap-state.mjs';
   var rotaAtual = 'inicio';
   var inicializado = false;
   var ignorarProximoHash = false;
+  var ultimaAssinaturaSidebar = null;
+  var ultimaAssinaturaShell = null;
+  var ultimoEscopoMenu = '';
+  var ultimoAutenticadoMenu = false;
+  var ultimoNavElemento = null;
 
   ROTAS_PORTAL.push(rota('eixos-tematicos','Eixos temáticos','eixos-tematicos','publico',75,'tela-placeholder','view-placeholder',false,[],[],'Guia orientativo dos oito eixos oficiais.','implementado'));
   ROTAS_PORTAL.push(rota('admin-eixos-tematicos','Eixos temáticos','admin/eixos-tematicos','gestao-geapa',31,'tela-placeholder','view-placeholder',true,[],[],'Consulta dos eixos oficiais.','implementado',false));
@@ -553,12 +558,91 @@ import {accessIsPending} from './bootstrap-state.mjs';
     return routes.sort(ordenarRotas);
   }
 
+  function calcularAssinaturaMenu(sessao, rotasPermitidas) {
+    var gruposOrdenados = GRUPOS_MENU.slice().sort(ordenarGrupos);
+    var director = Boolean(global.PortalAdminNavigation?.isDirector());
+    var escopo = String(global.PortalDevContext?.identityScope || '');
+    var grupos = gruposOrdenados.map(function (grupo) {
+      var itens = rotasPermitidas.filter(function (rota) {
+        return rota.grupoMenu === grupo.id;
+      }).map(function (rota) {
+        var restrito = director && (!routeFeatureEnabled(rota) || !resolveRouteAccess(sessao, rota).ok);
+        return [rota.id, rota.label, restrito ? 1 : 0];
+      });
+      return [grupo.id, itens];
+    }).filter(function (g) { return g[1].length > 0; });
+    var sidebar = JSON.stringify({
+      autenticado: Boolean(sessao && sessao.autenticado),
+      escopo: escopo,
+      director: director,
+      grupos: grupos
+    });
+    var pessoais = rotasPermitidas.filter(function (rota) {
+      return rota.grupoMenu === 'meu-vinculo' && rota.status === 'implementado';
+    }).map(function (rota) { return rota.id; });
+    var shell = JSON.stringify({
+      sidebar: sidebar,
+      pendente: Boolean(sessao && sessao.autenticado && accessIsPending(global.PortalDevContext)),
+      pessoais: pessoais
+    });
+    return { sidebar: sidebar, shell: shell, escopo: escopo, autenticado: Boolean(sessao && sessao.autenticado) };
+  }
+
+  function capturarEstadoGruposMenu(nav) {
+    var estado = {};
+    if (!nav || typeof nav.querySelectorAll !== 'function') {
+      return estado;
+    }
+    Array.prototype.forEach.call(nav.querySelectorAll('details[data-nav-group]'), function (det) {
+      var id = det.getAttribute('data-nav-group');
+      if (id) estado[id] = Boolean(det.open);
+    });
+    return estado;
+  }
+
+  function capturarFocoMenu(nav) {
+    var ativo = typeof document !== 'undefined' ? document.activeElement : null;
+    if (!nav || !ativo || (typeof nav.contains === 'function' && !nav.contains(ativo))) {
+      return '';
+    }
+    var rota = ativo.getAttribute && ativo.getAttribute('data-route-target');
+    if (rota) return '[data-route-target="' + rota.replace(/"/g, '\\"') + '"]';
+    var grupo = ativo.getAttribute && ativo.getAttribute('data-nav-group-toggle');
+    if (grupo) return '[data-nav-group-toggle="' + grupo.replace(/"/g, '\\"') + '"]';
+    return '';
+  }
+
   function renderizarMenu() {
     var nav = document.querySelector('[data-portal-nav]');
     var botaoSair = document.getElementById('sair');
     var sessao = getSessaoAtual();
     var rotasPermitidas = getMenuRoutes(sessao);
-    var gruposHtml = GRUPOS_MENU.sort(ordenarGrupos).map(function montarGrupo(grupo) {
+    var assinatura = calcularAssinaturaMenu(sessao, rotasPermitidas);
+
+    if (!nav) {
+      return;
+    }
+
+    if (nav === ultimoNavElemento && ultimaAssinaturaSidebar === assinatura.sidebar && nav.children && nav.children.length > 0) {
+      if (botaoSair) {
+        botaoSair.hidden = !sessao.autenticado;
+      }
+      atualizarAcoesCabecalho(sessao);
+      if (ultimaAssinaturaShell !== assinatura.shell) {
+        ultimaAssinaturaShell = assinatura.shell;
+        emitirEvento('portal:menuupdated', {});
+      }
+      destacarRotaAtual();
+      return;
+    }
+
+    var mesmaIdentidade = (assinatura.autenticado && ultimoAutenticadoMenu &&
+      ((assinatura.escopo && assinatura.escopo === ultimoEscopoMenu) || (!assinatura.escopo && !ultimoEscopoMenu))) ||
+      (!assinatura.autenticado && !ultimoAutenticadoMenu && nav === ultimoNavElemento);
+    var gruposAbertos = mesmaIdentidade ? capturarEstadoGruposMenu(nav) : {};
+    var seletorFoco = mesmaIdentidade ? capturarFocoMenu(nav) : '';
+
+    var gruposHtml = GRUPOS_MENU.slice().sort(ordenarGrupos).map(function montarGrupo(grupo) {
       var rotasDoGrupo = rotasPermitidas.filter(function filtrarPorGrupo(rota) {
         return rota.grupoMenu === grupo.id;
       });
@@ -567,11 +651,15 @@ import {accessIsPending} from './bootstrap-state.mjs';
         return '';
       }
 
+      var aberto = Object.prototype.hasOwnProperty.call(gruposAbertos, grupo.id)
+        ? gruposAbertos[grupo.id]
+        : grupo.abertoPadrao !== false;
+
       return [
         '<details class="nav-group" data-nav-group="',
         escaparHtml(grupo.id),
         '"',
-        grupo.abertoPadrao === false ? '' : ' open',
+        aberto ? ' open' : '',
         '>',
         '<summary class="nav-group-title" data-nav-group-toggle="',
         escaparHtml(grupo.id),
@@ -593,11 +681,18 @@ import {accessIsPending} from './bootstrap-state.mjs';
       ].join('');
     }).join('');
 
-    if (!nav) {
-      return;
-    }
-
     nav.innerHTML = gruposHtml || '<p class="nav-empty">Nenhuma área disponível.</p>';
+    ultimoNavElemento = nav;
+    ultimaAssinaturaSidebar = assinatura.sidebar;
+    ultimaAssinaturaShell = assinatura.shell;
+    ultimoEscopoMenu = assinatura.escopo;
+    ultimoAutenticadoMenu = assinatura.autenticado;
+    if (seletorFoco && typeof nav.querySelector === 'function') {
+      var alvoFoco = nav.querySelector(seletorFoco);
+      if (alvoFoco && typeof alvoFoco.focus === 'function') {
+        alvoFoco.focus({ preventScroll: true });
+      }
+    }
     if (botaoSair) {
       botaoSair.hidden = !sessao.autenticado;
     }
@@ -650,7 +745,6 @@ import {accessIsPending} from './bootstrap-state.mjs';
 
   function atualizarMenu() {
     renderizarMenu();
-    destacarRotaAtual();
   }
 
   function destacarRotaAtual() {

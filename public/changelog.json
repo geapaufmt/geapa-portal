@@ -1,7 +1,36 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.07.1",
+  "currentEditorialId": "2026.12.07.2",
   "updates": [
+    {
+      "id": "2026.12.07.2",
+      "releaseRef": "2026.12.07.2",
+      "publishedDate": "2026-12-07",
+      "title": "Estabilidade de navegação, preservação do trabalho em andamento e atualizações sem interrupção",
+      "summary": "Aprimoramento da estabilidade do menu lateral, preservação do contexto e de formulários ao alternar de janela ou enfrentar oscilações momentâneas de rede, e exibição discreta de novas versões sem recarregamento inesperado durante sessões autenticadas.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "O grupo Gestão do GEAPA e os demais grupos abertos no menu lateral permanecem expandidos e com foco preservado durante atualizações periódicas de contexto.",
+            "Quando uma nova versão do Portal é publicada durante o uso autenticado, um aviso discreto permite atualizar no momento escolhido pelo usuário, sem recarregar a página inesperadamente."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Alternar de aba, minimizar a janela ou retornar o foco ao Portal preserva a rota atual, os filtros aplicados, a paginação e os formulários em preenchimento.",
+            "Oscilações temporárias de rede ou de verificação da aba mantêm o trabalho visível e revalidam o acesso em segundo plano, protegendo operações pendentes até a confirmação segura."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Assinatura determinística de navegação para evitar reconstruções redundantes do menu, diferenciação explícita entre suspensão transitória e encerramento ou revogação de sessão e descarte de respostas assíncronas de sessões anteriores."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.07.1",
       "releaseRef": "2026.12.07.1",

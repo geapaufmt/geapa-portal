@@ -29,47 +29,52 @@ function withDomGlobals(dom, fn) {
 test('public/changelog.json keeps canonical entries descending without invented history or sensitive data', () => {
   const raw = JSON.parse(read('public/changelog.json'));
   assert.equal(raw.schemaVersion, 1);
-  assert.equal(raw.currentEditorialId, '2026.12.07.1');
-  assert.equal(raw.updates.length, 8);
+  assert.equal(raw.currentEditorialId, '2026.12.07.2');
+  assert.equal(raw.updates.length, 9);
 
-  const onda0rRelease = raw.updates[0];
+  const onda1rRelease = raw.updates[0];
+  assert.equal(onda1rRelease.id, '2026.12.07.2');
+  assert.equal(onda1rRelease.releaseRef, '2026.12.07.2');
+  assert.equal(onda1rRelease.publishedDate, '2026-12-07');
+
+  const onda0rRelease = raw.updates[1];
   assert.equal(onda0rRelease.id, '2026.12.07.1');
   assert.equal(onda0rRelease.releaseRef, '2026.12.07.1');
   assert.equal(onda0rRelease.publishedDate, '2026-12-07');
 
-  const regularizeHotfixRelease = raw.updates[1];
+  const regularizeHotfixRelease = raw.updates[2];
   assert.equal(regularizeHotfixRelease.id, '2026.12.06.4');
   assert.equal(regularizeHotfixRelease.releaseRef, '2026.12.06.4');
   assert.equal(regularizeHotfixRelease.publishedDate, '2026-12-06');
 
-  const onda1Release = raw.updates[2];
+  const onda1Release = raw.updates[3];
   assert.equal(onda1Release.id, '2026.12.06.2');
   assert.equal(onda1Release.releaseRef, '2026.12.06.2');
   assert.equal(onda1Release.publishedDate, '2026-12-06');
 
-  const mediaRelease = raw.updates[3];
+  const mediaRelease = raw.updates[4];
   assert.equal(mediaRelease.id, '2026.12.06.1');
   assert.equal(mediaRelease.releaseRef, '2026.12.06.1');
   assert.equal(mediaRelease.publishedDate, '2026-12-06');
 
-  const rhRelease = raw.updates[4];
+  const rhRelease = raw.updates[5];
   assert.equal(rhRelease.id, '2026.12.05.1');
   assert.equal(rhRelease.releaseRef, '2026.12.05.1');
   assert.equal(rhRelease.publishedDate, '2026-12-05');
 
-  const actRelease = raw.updates[5];
+  const actRelease = raw.updates[6];
   assert.equal(actRelease.id, '2026.12.04.1');
   assert.equal(actRelease.releaseRef, '2026.12.04.1');
   assert.equal(actRelease.publishedDate, '2026-12-04');
   assert.equal(actRelease.title, 'Gestão de atividades mais simples e flexível');
 
-  const latest = raw.updates[6];
+  const latest = raw.updates[7];
   assert.equal(latest.id, '2026.12.02.1');
   assert.equal(latest.releaseRef, '2026.12.02.1');
   assert.equal(latest.publishedDate, '2026-12-02');
   assert.equal(latest.title, 'Aprimoramento da gestão e regularização de apresentações');
 
-  const entry = raw.updates[7];
+  const entry = raw.updates[8];
   assert.equal(entry.id, '2026.12.02');
   assert.equal(entry.releaseRef, '2026.12.02');
   assert.equal(entry.publishedDate, '2026-12-02');
@@ -85,15 +90,15 @@ test('public/changelog.json keeps canonical entries descending without invented 
 test('Build emits /changelog.json, editorialReleaseId metadata and keeps SW static cache HTML/changelog free', () => {
   for (const env of ['dev', 'prod']) {
     const versionMeta = JSON.parse(read(`dist/${env}/release-version.json`));
-    assert.equal(versionMeta.editorialReleaseId, '2026.12.07.1');
+    assert.equal(versionMeta.editorialReleaseId, '2026.12.07.2');
 
     const builtChangelog = JSON.parse(read(`dist/${env}/changelog.json`));
-    assert.equal(builtChangelog.currentEditorialId, '2026.12.07.1');
+    assert.equal(builtChangelog.currentEditorialId, '2026.12.07.2');
     assert(fs.existsSync(path.join(ROOT, 'dist', env, 'assets/act-ui/changelog-viewer.mjs')));
 
     for (const htmlRel of [`dist/${env}/index.html`, `dist/${env}/membros.html`]) {
       const html = read(htmlRel);
-      assert(html.includes('<meta name="geapa-editorial-release" content="2026.12.07.1">'), `${htmlRel} missing editorial meta`);
+      assert(html.includes('<meta name="geapa-editorial-release" content="2026.12.07.2">'), `${htmlRel} missing editorial meta`);
     }
 
     const sw = read(`dist/${env}/service-worker.js`);

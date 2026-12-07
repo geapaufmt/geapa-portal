@@ -24,6 +24,8 @@ export interface ReleaseVersionPayload {
   schemaVersion: number;
   releaseId: string;
   editorialReleaseId?: string | null;
+  critical?: boolean;
+  mandatory?: boolean;
 }
 
 export interface PwaUpdateControllerOptions {
@@ -37,6 +39,7 @@ export interface PwaUpdateControllerOptions {
   periodicIntervalMs?: number;
   skipWaitingTimeoutMs?: number;
   onReload?: () => void;
+  isAuthenticated?: () => boolean;
 }
 
 export interface PwaUpdateController {
@@ -119,6 +122,38 @@ export function installDirtyTracking(doc: Document = document): void {
   doc.addEventListener('submit', clearFormDirty, true);
 }
 
+const PENDING_JOURNAL_PREFIXES = [
+  'geapa.cf.pending.v1.',
+  'geapa.act.pending.v1.',
+  'geapa.cf.material-review.v1.',
+  'geapa.members.node.v1.',
+  'geapa.binding.v1.',
+  'geapa.projection.pending.v1.',
+  'geapa.storage.flow.v1.',
+  'geapa.editorial.media.v1.',
+  'geapa.editorial.pending.v1.',
+  'geapa.institutional.pending.v1.',
+  'geapa.institutional.governance.pending.v1.',
+  'geapa.institutional.norm.pending.v1.',
+  'geapa.institutional.parameter.pending.v1.',
+  'geapa.institutional.visibility.pending.v1.'
+] as const;
+
+function isPendingJournalKey(key: string | null): boolean {
+  if (!key || key.endsWith('.last')) return false;
+  return PENDING_JOURNAL_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+function detectAuthenticatedSession(win?: Window | null, doc?: Document | null): boolean {
+  const ctx = (win as (Window & { PortalDevContext?: { authenticated?: boolean; enrollment?: boolean } }) | undefined)?.PortalDevContext;
+  if (ctx?.authenticated === true || ctx?.enrollment === true) return true;
+  if (doc) {
+    const logoutBtn = doc.getElementById('sair');
+    if (logoutBtn && isElementVisible(logoutBtn, doc)) return true;
+  }
+  return false;
+}
+
 /** Verifica se e seguro recarregar a aba sem perda de dados ou operacoes em andamento. */
 export function canSafelyAutoReload(
   doc: Document = document,
@@ -129,9 +164,11 @@ export function canSafelyAutoReload(
     if (!reasons.includes(reason)) reasons.push(reason);
   };
 
-  const editing = doc.querySelector('[data-editing="true"]');
-  if (editing && isElementVisible(editing, doc)) {
-    pushReason('dirty_form');
+  for (const dirtyContainer of doc.querySelectorAll('[data-editing="true"], [data-geapa-dirty="true"], [data-geapa-protect-draft]')) {
+    if (isElementVisible(dirtyContainer, doc)) {
+      pushReason('dirty_form');
+      break;
+    }
   }
 
   for (const field of doc.querySelectorAll('input, textarea, select')) {
@@ -172,7 +209,7 @@ export function canSafelyAutoReload(
     try {
       for (let i = 0; i < resolvedStorage.length; i++) {
         const key = resolvedStorage.key(i);
-        if (key && key.startsWith('geapa.cf.pending.v1.')) {
+        if (isPendingJournalKey(key)) {
           pushReason('active_operation');
           break;
         }
@@ -299,12 +336,17 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
   let dismissedForSession = false;
   let pendingReleaseId: string | null = null;
   let pendingEditorialId: string | null = null;
+  let pendingCriticalUpdate = false;
   let loadedNotesForEditorial: string | null = null;
   let registrationRef: ServiceWorkerRegistration | null = null;
   let waitingWorkerRef: ServiceWorker | null = null;
   let periodicTimer: ReturnType<typeof setInterval> | null = null;
   let channel: BroadcastChannel | null = null;
   let hadController = Boolean(nav?.serviceWorker?.controller);
+  const isSessionAuthenticated = () =>
+    typeof options.isAuthenticated === 'function'
+      ? options.isAuthenticated()
+      : detectAuthenticatedSession(win, doc);
 
   const hideBanner = () => {
     const existing = doc.getElementById(UPDATE_BANNER_ID);
@@ -390,6 +432,15 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
 
   const applyUpdate = () => {
     if (disposed) return;
+    const safety = canSafelyAutoReload(doc, localStore);
+    if (safety.reasons.includes('active_operation')) {
+      const banner = renderBanner(doc, applyUpdate, dismissBanner);
+      const desc = banner?.querySelector('.geapa-update-banner-copy > span');
+      if (desc) {
+        desc.textContent = 'Aguarde a conclusão da operação em andamento para atualizar com segurança.';
+      }
+      return;
+    }
     const workerTarget = (waitingWorkerRef as (ServiceWorker & { scriptURL?: string }) | null)?.scriptURL || 'waiting-sw';
     const target = pendingReleaseId || workerTarget;
     dismissedForSession = false;
@@ -407,14 +458,16 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     if (currentRelease && target === currentRelease && !waitingWorkerRef) {
       pendingReleaseId = null;
       pendingEditorialId = null;
+      pendingCriticalUpdate = false;
       hideBanner();
       return;
     }
 
     const guardHit = readSessionValue(sessionStore, RELOAD_GUARD_KEY) === target;
     const safety = canSafelyAutoReload(doc, localStore);
+    const authenticated = isSessionAuthenticated();
 
-    if (safety.safe && !guardHit) {
+    if (safety.safe && !guardHit && (!authenticated || pendingCriticalUpdate)) {
       executeReload(target);
       return;
     }
@@ -430,11 +483,17 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
   const markUpdateAvailable = (
     releaseId: string | null,
     waitingWorker?: ServiceWorker | null,
-    editorialReleaseId?: string | null
+    editorialReleaseId?: string | null,
+    criticalUpdate = false
   ) => {
     if (disposed) return;
     if (waitingWorker) waitingWorkerRef = waitingWorker;
-    if (releaseId && releaseId !== pendingReleaseId) dismissedForSession = false;
+    if (releaseId && releaseId !== pendingReleaseId) {
+      dismissedForSession = false;
+      pendingCriticalUpdate = criticalUpdate;
+    } else if (criticalUpdate) {
+      pendingCriticalUpdate = true;
+    }
     if (releaseId) pendingReleaseId = releaseId;
     else if (!pendingReleaseId) pendingReleaseId = 'waiting-sw';
     if (editorialReleaseId !== undefined) {
@@ -471,9 +530,10 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       const nextEditorialId = typeof payload?.editorialReleaseId === 'string' && payload.editorialReleaseId.trim()
         ? payload.editorialReleaseId.trim()
         : null;
+      const isCritical = payload?.critical === true || payload?.mandatory === true;
       if (!nextId || nextId.includes('@@')) return false;
       if (currentRelease && nextId !== currentRelease) {
-        markUpdateAvailable(nextId, registrationRef?.waiting ?? waitingWorkerRef, nextEditorialId);
+        markUpdateAvailable(nextId, registrationRef?.waiting ?? waitingWorkerRef, nextEditorialId, isCritical);
         return true;
       }
       return false;
@@ -544,9 +604,10 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     }
     if (reloading) return;
     const safety = canSafelyAutoReload(doc, localStore);
+    const authenticated = isSessionAuthenticated();
     const workerTarget = (waitingWorkerRef as (ServiceWorker & { scriptURL?: string }) | null)?.scriptURL || 'waiting-sw';
     const target = pendingReleaseId || workerTarget;
-    if (safety.safe && readSessionValue(sessionStore, RELOAD_GUARD_KEY) !== target) {
+    if (safety.safe && readSessionValue(sessionStore, RELOAD_GUARD_KEY) !== target && (!authenticated || pendingCriticalUpdate)) {
       executeReload(target);
     } else if (!dismissedForSession) {
       pendingReleaseId = target;

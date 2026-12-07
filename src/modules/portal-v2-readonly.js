@@ -139,10 +139,11 @@
     tamanhoMaximoBytes: 50 * 1024 * 1024
   };
 
-  function limparEstadoSessaoReadonly(evento){estado.cache={};if(evento?.type==='portal:act-session-suspended'&&evento.detail?.transient===true)return;estado.itensPorId={};estado.apresentacoesTodas=false;estado.frequenciaDataAtual=null;estado.frequenciaCicloSelecionado='';estado.frequenciaFiltroSelecionado='TODOS';estado.feedbackPersistente=null;estado.eixos=null;estado.justificativasConfig=null;geracaoModal_++;var el=document.getElementById('placeholder-content');if(el&&ROTAS[estado.rotaAtual])el.textContent='';estado.rotaAtual='';}
+  function ehSuspensaoTransitoria(evento){return Boolean(evento&&evento.type==='portal:act-session-suspended'&&evento.detail&&evento.detail.transient===true);}
+  function limparEstadoSessaoReadonly(evento){estado.cache={};if(ehSuspensaoTransitoria(evento))return;estado.itensPorId={};estado.apresentacoesTodas=false;estado.frequenciaDataAtual=null;estado.frequenciaCicloSelecionado='';estado.frequenciaFiltroSelecionado='TODOS';estado.feedbackPersistente=null;estado.eixos=null;estado.justificativasConfig=null;geracaoModal_++;var el=document.getElementById('placeholder-content');if(el&&ROTAS[estado.rotaAtual])el.textContent='';estado.rotaAtual='';}
   document.addEventListener('portal:act-session-cleared',limparEstadoSessaoReadonly);
   document.addEventListener('portal:act-session-suspended',limparEstadoSessaoReadonly);
-  document.addEventListener('portal:act-context-restored',function aoRestaurarContextoReadonly(){if(!estado.rotaAtual||!ROTAS[estado.rotaAtual])return;if(document.querySelector('[role="dialog"]:not([hidden]), #atividade-modal:not([hidden])'))return;carregarTela(estado.rotaAtual);});
+  document.addEventListener('portal:act-context-restored',function aoRestaurarContextoReadonly(){if(!estado.rotaAtual||!ROTAS[estado.rotaAtual])return;if(document.querySelector('[role="dialog"]:not([hidden]), #atividade-modal:not([hidden]), [data-geapa-dirty="true"], [data-geapa-protect-draft]'))return;carregarTela(estado.rotaAtual);});
   function iniciar() {
     if (!api || !ui || !navigation) {
       return;
@@ -206,7 +207,8 @@
   var paginaApresentacoesAdmin = {cursor:null, anteriores:[], proxima:null};
   var buscaApresentacoesAdminTimer = null;
   function reiniciarPaginaApresentacoesAdmin(){paginaApresentacoesAdmin={cursor:null,anteriores:[],proxima:null};}
-  function clearApresentacoesAdminReadonly(){
+  function clearApresentacoesAdminReadonly(evento){
+    if(ehSuspensaoTransitoria(evento))return;
     filtroApresentacoes={cycleId:null,incluirOutrosCiclos:false,search:''};
     reiniciarPaginaApresentacoesAdmin();
     if(buscaApresentacoesAdminTimer){global.clearTimeout(buscaApresentacoesAdminTimer);buscaApresentacoesAdminTimer=null;}
@@ -218,7 +220,7 @@
   var paginaApresentacoesSelf = {cursor:null, anteriores:[], proxima:null};
   function reiniciarPaginaApresentacoesSelf(){paginaApresentacoesSelf={cursor:null,anteriores:[],proxima:null};}
   document.addEventListener('portal:act-session-cleared',reiniciarPaginaApresentacoesSelf);
-  document.addEventListener('portal:act-session-suspended',reiniciarPaginaApresentacoesSelf);
+  document.addEventListener('portal:act-session-suspended',function(evento){if(ehSuspensaoTransitoria(evento))return;reiniciarPaginaApresentacoesSelf();});
   document.addEventListener('portal:institutional-parameter-updated',function(ev){
     var pid=ev&&ev.detail&&ev.detail.parameterId;
     if(pid&&pid!=='APRESENTACOES_ITENS_POR_PAGINA')return;
@@ -228,7 +230,7 @@
   });
   var leituraTelaGeracao = 0;
   function reiniciarPaginaJustificativas() {paginaJustificativas={cursor:null,anteriores:[],proxima:null};}
-  function clearJustificativasReadonly(){filtroJustificativas={cycleId:null,queue:'ALL'};reiniciarPaginaJustificativas();leituraTelaGeracao++;}
+  function clearJustificativasReadonly(evento){if(ehSuspensaoTransitoria(evento))return;filtroJustificativas={cycleId:null,queue:'ALL'};reiniciarPaginaJustificativas();leituraTelaGeracao++;}
   document.addEventListener('portal:act-session-cleared',clearJustificativasReadonly);
   document.addEventListener('portal:act-session-suspended',clearJustificativasReadonly);
   function carregarTela(idRota, timingHooks) {
@@ -1834,7 +1836,7 @@
   }
 
   var historicosMaterial={},historicoMaterialGeneration=0;
-  function clearHistoricosMaterial(){historicosMaterial={};historicoMaterialGeneration++;}
+  function clearHistoricosMaterial(evento){if(ehSuspensaoTransitoria(evento))return;historicosMaterial={};historicoMaterialGeneration++;}
   document.addEventListener('portal:act-session-cleared',clearHistoricosMaterial);
   document.addEventListener('portal:act-session-suspended',clearHistoricosMaterial);
   function renderizarHistoricoMaterial(item){return item.canonicalMaterialBasis?'<details data-material-history="'+ui.escaparHtml(item.idApresentacao)+'"><summary>Histórico do material</summary><div data-material-history-panel></div></details>':'';}
@@ -1848,7 +1850,7 @@
   }
   function linkMaterialCanonico(item) {return '<span class="muted-inline">' + ui.escaparHtml([montarEstadoEntregavel('slide',item.statusMaterial),item.mensagemMaterial||'',item.prazoCorrecao?'Prazo autorizado: '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(new Date(item.prazoCorrecao)):'' ].filter(Boolean).join(' ')) + '</span><a class="secondary-button compact-button presentation-material-link" href="#" data-portal-v2-action="abrir-material-canonico" data-id-apresentacao="' + ui.escaparHtml(item.idApresentacao) + '" target="_blank" rel="noopener noreferrer">Abrir slide</a>';}
   var arquivosAbertos=[];
-  function clearArquivosAbertos(){arquivosAbertos.forEach(function(url){URL.revokeObjectURL(url)});arquivosAbertos=[];}
+  function clearArquivosAbertos(evento){if(ehSuspensaoTransitoria(evento))return;arquivosAbertos.forEach(function(url){URL.revokeObjectURL(url)});arquivosAbertos=[];}
   document.addEventListener('portal:act-session-cleared',clearArquivosAbertos);
   document.addEventListener('portal:act-session-suspended',clearArquivosAbertos);
   function linkComprovanteCanonico(item){return '<a class="secondary-button compact-button presentation-material-link" href="#" data-portal-v2-action="abrir-comprovante-canonico" data-id-apresentacao="'+ui.escaparHtml(item.idJustificativa)+'" target="_blank" rel="noopener noreferrer">Abrir comprovante</a>';}
@@ -2648,7 +2650,7 @@
   }
   document.addEventListener('submit',function(event){var form=event.target;if(!form.matches('[data-compatibility-form]'))return;event.preventDefault();var fd=new FormData(form),payload={idApresentacao:String(fd.get('idApresentacao')),unitRevision:Number(fd.get('unitRevision')),sessionRevision:Number(fd.get('sessionRevision')),action:String(fd.get('action')),reason:String(fd.get('reason'))};if(payload.action==='DECIDE'){payload.outcome=String(fd.get('outcome'));payload.basisDigest=String(fd.get('basisDigest'));}executarPostApresentacao('/v2/apresentacoes/compatibilidade',payload,{form:form,acao:'REGISTRAR_COMPATIBILIDADE'});});
   var planningData=null,planningCycle='';
-  function clearPlanningData(){planningData=null;planningCycle='';}
+  function clearPlanningData(evento){if(ehSuspensaoTransitoria(evento))return;planningData=null;planningCycle='';}
   document.addEventListener('portal:act-session-cleared',clearPlanningData);
   document.addEventListener('portal:act-session-suspended',clearPlanningData);
   function isBlockedReadRoute(route){return api&&typeof api.isReadRouteBlocked==='function'?api.isReadRouteBlocked(route):(global.PortalGeapaAct&&typeof global.PortalGeapaAct.isBlockedReadRoute==='function'?global.PortalGeapaAct.isBlockedReadRoute(route):['/admin/apresentacoes/cotas','/admin/apresentacoes/incidencia'].indexOf(route)>=0);}
@@ -2683,7 +2685,7 @@
     }).catch(function(e){if(generation===geracaoModal_)abrirModalBase('Ciclos e sessões','<p>'+ui.escaparHtml(e.message)+'</p>')});
   }
   var incidenceData=null;
-  function clearIncidenceData(){incidenceData=null;}
+  function clearIncidenceData(evento){if(ehSuspensaoTransitoria(evento))return;incidenceData=null;}
   document.addEventListener('portal:act-session-cleared',clearIncidenceData);
   document.addEventListener('portal:act-session-suspended',clearIncidenceData);
   function abrirIncidencia(){
@@ -2705,7 +2707,7 @@
   document.addEventListener('click',function(e){var b=e.target.closest('[data-cycle-parameter-specialized]');if(!b)return;var id=b.dataset.cycleId,modal=b.closest('.modal-backdrop');if(modal?.hasAttribute('data-geapa-dirty')){modal.querySelector('[data-feedback]').textContent='Salve o rascunho antes de abrir as definições.';return;}if(b.dataset.cycleParameterSpecialized==='quotas'&&isBlockedReadRoute('/admin/apresentacoes/cotas'))return;global.PortalDesign.closeDetailDialog(modal);if(b.dataset.cycleParameterSpecialized==='quotas')abrirCotas(id);if(b.dataset.cycleParameterSpecialized==='materials')abrirDefinicoesEntrega(id,'MATERIAL');if(b.dataset.cycleParameterSpecialized==='publication')abrirDefinicoesEntrega(id,'PUBLICATION');if(b.dataset.cycleParameterSpecialized==='themes')abrirRegrasTematicas(id);});
   function voltarParametrosCiclo(id){fecharModal();document.dispatchEvent(new CustomEvent('portal:cycle-parameters',{detail:{cycleId:id}}));}
   var quotaData=null;
-  function clearQuotaData(){quotaData=null;}
+  function clearQuotaData(evento){if(ehSuspensaoTransitoria(evento))return;quotaData=null;}
   document.addEventListener('portal:act-session-cleared',clearQuotaData);
   document.addEventListener('portal:act-session-suspended',clearQuotaData);
   function abrirCotas(cycleId,cursor){
@@ -2733,7 +2735,7 @@
     var button=form.querySelector('button[type="submit"]');button.disabled=true;api.apiPost('/admin/apresentacoes/cotas/salvar',{payload:JSON.stringify(payload)}).then(function(answer){if(generation!==geracaoModal_)return;if(!answer.ok)throw Error(answer.message||'Não foi possível registrar a decisão.');invalidarCacheApresentacoes();abrirCotas(d.cycleId);}).catch(function(e){if(generation===geracaoModal_){var feedback=document.createElement('p');feedback.setAttribute('role','alert');feedback.textContent=e.message;form.append(feedback);button.disabled=false;}});
   });
   var themePolicyData=null,themeAxisSequence=0;
-  function clearThemePolicyData(){themePolicyData=null;}
+  function clearThemePolicyData(evento){if(ehSuspensaoTransitoria(evento))return;themePolicyData=null;}
   document.addEventListener('portal:act-session-cleared',clearThemePolicyData);
   document.addEventListener('portal:act-session-suspended',clearThemePolicyData);
   function eixoFormulario(axis){var i=themeAxisSequence++;function esc(v){return ui.escaparHtml(String(v||''));}return '<fieldset data-theme-axis="'+i+'"><legend>Eixo temático</legend><label>Código<input name="code_'+i+'" value="'+esc(axis.code)+'" pattern="[A-Za-z][A-Za-z0-9_-]{0,31}" required></label><label>Nome<input name="label_'+i+'" value="'+esc(axis.label)+'" maxlength="120" required></label><label>Descrição<textarea name="description_'+i+'" maxlength="2000">'+esc(axis.description)+'</textarea></label><button type="button" class="secondary-button" data-remove-axis>Remover eixo</button></fieldset>';}
@@ -2754,7 +2756,7 @@
     api.apiPost('/admin/apresentacoes/regras/salvar',{payload:JSON.stringify(payload)}).then(function(answer){if(generation!==geracaoModal_)return;if(!answer.ok)throw Error(answer.message||'Não foi possível registrar as regras.');invalidarCacheApresentacoes();voltarParametrosCiclo(d.cycleId);}).catch(function(e){if(generation===geracaoModal_){var feedback=document.createElement('p');feedback.setAttribute('role','alert');feedback.textContent=e.message;form.append(feedback);button.disabled=false;}});
   });
   var deliveryPolicyData=null,deliveryItemSequence=0;
-  function clearDeliveryPolicyData(){deliveryPolicyData=null;}
+  function clearDeliveryPolicyData(evento){if(ehSuspensaoTransitoria(evento))return;deliveryPolicyData=null;}
   document.addEventListener('portal:act-session-cleared',clearDeliveryPolicyData);
   document.addEventListener('portal:act-session-suspended',clearDeliveryPolicyData);
   function deliveryEsc(v){return ui.escaparHtml(String(v==null?'':v));}

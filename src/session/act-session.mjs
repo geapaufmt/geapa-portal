@@ -15,7 +15,43 @@ export async function attachActivities(portal,db,sdk){
  const renewal=createContextRefresh({visibility:document,renew:async()=>{if(await refresh(true))await refreshMembers();},invalidate:()=>{wasSuspended=true;contextPaused=true;membersReady=false;window.PortalDevContext.act=null;window.PortalDevContext.members=null;document.dispatchEvent(new CustomEvent('portal:act-session-suspended',{detail:{reason:'PROOF_EXPIRED',transient:true}}));}});
  const current=()=>!contextPaused&&!!context&&actUid(auth.uid)&&Date.now()<context.validUntil;
  function badge(profile){let el=document.getElementById('dev-admin-profile');if(profile==='DEV_ADMIN'){if(!el){el=document.createElement('span');el.id='dev-admin-profile';el.className='status-pill';document.getElementById('estado-acesso')?.after(el);}el.textContent='Administrador DEV';}else el?.remove();}
- function clear(reason="EXPLICIT"){if(typeof location!=="undefined"&&location.hostname==="geapa-convergencia-dev.web.app")console.warn("ACT_CONTEXT_INVALIDATION",String(reason).replace(/[^A-Za-z0-9_:/,-]/g,"_").slice(0,180));tracking.clear();badge(null);contextEpoch++;context=null;contextPaused=false;contextError=null;refreshing=null;memberRefresh=null;if(!reason.startsWith('CONTEXT_READ:')&&!reason.startsWith('AUTH_CLEAR:STALE')&&!reason.startsWith('AUTH_CLEAR:OFFLINE')&&reason!=='READ_UNAVAILABLE')renewal.cancel();client.clear();window.PortalDevContext.act=null;members=null;membersReady=false;window.PortalDevContext.members=null;const hard=['EXPLICIT','AUTH_CLEAR:AUTH_REQUIRED','AUTH_CLEAR:ACCESS_REVOKED','AUTH_CLEAR:IDENTITY_CHANGED','CONTEXT_READ:ACCESS_REVOKED'].includes(reason);if(hard){wasSuspended=false;window.PortalDevContext.identityScope=null;}document.dispatchEvent(new CustomEvent(hard?'portal:act-session-cleared':'portal:act-session-suspended',{detail:{reason,transient:!hard&&reason.startsWith('AUTH_CLEAR:STALE')}}));window.PortalGeapaNavigation?.atualizarMenu();}
+ const HARD_CLEAR_REASONS=new Set(['EXPLICIT','AUTH_CLEAR:AUTH_REQUIRED','AUTH_CLEAR:ACCESS_REVOKED','AUTH_CLEAR:IDENTITY_CHANGED','CONTEXT_READ:ACCESS_REVOKED','CONTEXT_READ:AUTH_REQUIRED','CONTEXT_READ:IDENTITY_CHANGED']);
+ const TRANSIENT_CONTEXT_CODES=new Set(['REQUEST_TIMEOUT','SERVICE_UNAVAILABLE','RECONCILIATION_REQUIRED','COMMAND_RECONCILIATION_REQUIRED','APP_CHECK_UNAVAILABLE','OFFLINE','OFFLINE_NOT_ALLOWED','READ_UNAVAILABLE']);
+ function extractReasonCode(reason){const raw=String(reason||'');const idx=raw.indexOf(':');return idx>=0?raw.slice(idx+1):raw;}
+ function isTransientReason(reason){
+  const text=String(reason||'');
+  if(HARD_CLEAR_REASONS.has(text))return false;
+  if(text==='READ_UNAVAILABLE'||text==='PROOF_EXPIRED')return true;
+  if(text.startsWith('AUTH_CLEAR:STALE')||text.startsWith('AUTH_CLEAR:OFFLINE'))return true;
+  if(text.startsWith('CONTEXT_READ:')){
+   const code=extractReasonCode(text);
+   return TRANSIENT_CONTEXT_CODES.has(code)||code.startsWith('appCheck/');
+  }
+  return false;
+ }
+ function clear(reason="EXPLICIT"){
+  if(typeof location!=="undefined"&&location.hostname==="geapa-convergencia-dev.web.app")console.warn("ACT_CONTEXT_INVALIDATION",String(reason).replace(/[^A-Za-z0-9_:/,-]/g,"_").slice(0,180));
+  const reasonText=String(reason||'EXPLICIT');
+  const code=extractReasonCode(reasonText);
+  const hard=HARD_CLEAR_REASONS.has(reasonText);
+  const transient=!hard&&isTransientReason(reasonText);
+  if(transient){
+   wasSuspended=true;
+   contextPaused=true;
+   contextError=null;
+   membersReady=false;
+   window.PortalDevContext.act=null;
+   window.PortalDevContext.members=null;
+   document.dispatchEvent(new CustomEvent('portal:act-session-suspended',{detail:{reason:reasonText,code,transient:true}}));
+   return;
+  }
+  tracking.clear();badge(null);contextEpoch++;context=null;contextPaused=false;contextError=null;refreshing=null;memberRefresh=null;
+  if(hard||!reasonText.startsWith('CONTEXT_READ:'))renewal.cancel();
+  client.clear();window.PortalDevContext.act=null;members=null;membersReady=false;window.PortalDevContext.members=null;
+  if(hard){wasSuspended=false;window.PortalDevContext.identityScope=null;}
+  document.dispatchEvent(new CustomEvent(hard?'portal:act-session-cleared':'portal:act-session-suspended',{detail:{reason:reasonText,code,transient:false}}));
+  window.PortalGeapaNavigation?.atualizarMenu();
+ }
  async function refresh(force=false){
   if(!ACT_ENABLED||!actUid(auth.uid)){clear();return false;}
   if(current()&&!force)return true;

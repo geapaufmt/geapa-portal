@@ -27,8 +27,14 @@ export function sideRoutes<T extends Route>(routes:T[],all:T[],allowed:(r:T)=>bo
 }
 const canonicalRoute=(route:string)=>route==='admin-justificativas'?'admin-frequencia-rh':route;
 export function isModuleActive(route:string,current:string):boolean{route=canonicalRoute(route);current=canonicalRoute(current);return route===current||groups.some(g=>g.items.some(([id])=>id===route)&&g.items.some(([id])=>id===current));}
-let timer:ReturnType<typeof setTimeout>|undefined,dialog:HTMLElement|undefined;
-function mount(){const host=window as Host,nav=host.PortalGeapaNavigation,app=document.getElementById('portal-app');if(!nav||!app)return;const current=canonicalRoute(nav.isAccessGateVisible?.()?nav.getRequestedRoute():nav.getRotaAtual()),group=groups.find(g=>g.items.some(([id])=>id===current));let target=document.getElementById('geapa-module-navigation');clearTimeout(timer);
+let timer:ReturnType<typeof setTimeout>|undefined,dialog:HTMLElement|undefined,lastNavState='';
+function navStateSignature():string{
+ const host=window as Host,ctx=host.PortalDevContext,nav=ctx?.act?.navigation;
+ const valid=validHints(nav);
+ const routes=valid&&nav?.routes?Object.keys(nav.routes).sort().map(k=>`${k}:${nav.routes[k]===true?'1':'0'}`):[];
+ return JSON.stringify({auth:!!ctx?.authenticated,pending:!!ctx?.accessPending,act:!!ctx?.act?.available,dir:isDirector(),routes});
+}
+function mount(){const host=window as Host,nav=host.PortalGeapaNavigation,app=document.getElementById('portal-app');lastNavState=navStateSignature();if(!nav||!app)return;const current=canonicalRoute(nav.isAccessGateVisible?.()?nav.getRequestedRoute():nav.getRotaAtual()),group=groups.find(g=>g.items.some(([id])=>id===current));let target=document.getElementById('geapa-module-navigation');clearTimeout(timer);
  const expiry=host.PortalDevContext?.act?.navigation?.validUntil;if(expiry&&expiry>Date.now())timer=setTimeout(()=>{if(!isDirector()){close();document.querySelectorAll<HTMLElement>('[data-geapa-discovery]').forEach(el=>{el.hidden=true;});}nav.atualizarMenu?.();mount();},Math.min(expiry-Date.now()+1,2147483647));
  document.querySelectorAll<HTMLElement>('[data-geapa-discovery]').forEach(el=>{el.hidden=!isDirector();});
  if(!isDirector())close();
@@ -41,7 +47,7 @@ function mount(){const host=window as Host,nav=host.PortalGeapaNavigation,app=do
 function close(){if(dialog){const d=dialog;dialog=undefined;closeDetailDialog(d,true);d.remove();}}
 if(typeof window!=='undefined'&&typeof document!=='undefined'){
  (window as Host).PortalAdminNavigation=Object.freeze({isDirector,restricted,sideRoutes,isModuleActive,mount});
- for(const name of ['portal:navigationchange','portal:navigationdenied','portal:menuupdated','portal:members-session-ready','portal:act-session-cleared','portal:act-context-ready'])document.addEventListener(name,()=>{if(name==='portal:act-context-ready')(window as Host).PortalGeapaNavigation?.atualizarMenu?.();if(name==='portal:act-session-cleared'||name==='portal:navigationchange')close();mount();});
+ for(const name of ['portal:navigationchange','portal:navigationdenied','portal:menuupdated','portal:members-session-ready','portal:act-session-cleared','portal:act-context-ready'])document.addEventListener(name,()=>{if(name==='portal:act-context-ready'){const nextState=navStateSignature();if(nextState!==lastNavState){lastNavState=nextState;(window as Host).PortalGeapaNavigation?.atualizarMenu?.();}}if(name==='portal:act-session-cleared'||name==='portal:navigationchange')close();mount();});
  document.addEventListener('click',e=>{const button=e.target instanceof Element?e.target.closest<HTMLElement>('[data-geapa-explain]'):null;if(!button)return;e.preventDefault();e.stopPropagation();close();const d=document.createElement('div');dialog=d;d.className='modal-backdrop';d.hidden=true;const n=(window as Host).PortalGeapaNavigation,r=n?.getRotas().find(v=>v.id==='perfis-permissoes'),can=!!r&&!!n?.canAccessRoute(null,r);
  d.innerHTML=`<section class="modal-panel geapa-permission-dialog" role="dialog" aria-modal="true" aria-labelledby="geapa-restriction-title"><header class="modal-topbar"><h2 id="geapa-restriction-title">${esc(button.dataset.geapaFeature)}</h2><button type="button" data-admin-modal-close aria-label="Fechar explicação">${closeSvg}</button></header><p>${esc(button.dataset.geapaExplain)}</p><p>Conhecer a funcionalidade não concede acesso aos seus dados nem permite executar operações.</p>${can?'<a href="#/admin/pessoas/perfis-permissoes">Consultar Perfis e permissões</a>':'<p>A consulta de Perfis e permissões também depende de autorização institucional.</p>'}</section>`;document.body.append(d);openDetailDialog(d,()=>{d.remove();if(dialog===d)dialog=undefined;});});
  mount();
