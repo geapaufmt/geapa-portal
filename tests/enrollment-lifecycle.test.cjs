@@ -112,6 +112,63 @@ test('enrollment view completes without optional image, skips persisted steps on
  assert.equal(activated,1);
 });
 
+test('enrollment view preserves selections across SAVE recovery, handles post-step read failure without misclassifying, and guards cleared BR state/collapsed optional fields',async t=>{
+ const {createEnrollmentView}=await import('../src/session/enrollment.mjs');
+ const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main');
+ const origFd=global.FormData;global.FormData=dom.window.FormData;
+ t.after(()=>{global.FormData=origFd;dom.window.close();});
+ let failReadAfterSave=true,pending=null,activated=0;
+ let current={...full,missing:[],profile:{...full.profile,countryCode:'US',city:'Sinop'}};
+ const client={
+  open:async()=>({ok:true,data:current}),
+  read:async()=>{
+   if(failReadAfterSave){failReadAfterSave=false;throw {code:'REQUEST_TIMEOUT'};}
+   return {ok:true,data:current};
+  },
+  pending:async()=>pending,
+  recover:async action=>{assert.equal(action,'SAVE');pending=null;return {status:'COMPLETED',dto:{receipt:{state:'COMPLETED'}}};},
+  submit:async(_rev,action)=>{
+   if(action==='SAVE'&&pending)throw {code:'REQUEST_TIMEOUT'};
+   return {receipt:{state:'COMPLETED'}};
+  }
+ };
+ const view=createEnrollmentView({target,client,auth:{capture:()=>1,assert:()=>{}},onActivated:async()=>{activated++;}});
+ await view.open();
+
+ // 1) Collapsed optional <details> opens automatically on invalid optional URL field, and BR requires stateCode
+ target.querySelector('[name=countryCode]').value='BR';
+ target.querySelector('[name=lattes]').value='http://insecure.invalid';
+ target.querySelector('[data-norm-ack]').checked=true;
+ target.querySelector('[data-enrollment-submit-all]').click();
+ await new Promise(setImmediate);
+ assert.equal(target.querySelector('details').open,true);
+ assert.match(target.querySelector('[data-field-error=stateCode]').textContent,/obrigatório/i);
+ assert.match(target.querySelector('[data-field-error=lattes]').textContent,/HTTPS/i);
+
+ // Fix errors and test post-SAVE client.read timeout -> RECOVERABLE_ERROR (NOT PENDING_CONFIRMATION)
+ target.querySelector('[name=stateCode]').value='MT';
+ target.querySelector('[name=lattes]').value='';
+ target.querySelector('[data-enrollment-submit-all]').click();
+ await new Promise(setImmediate);
+ const fb=target.querySelector('[data-enrollment-feedback]');
+ assert.equal(fb.dataset.enrollmentState,'RECOVERABLE_ERROR');
+ assert.equal(target.querySelector('[data-enrollment-recovery-actions]').hidden,true);
+
+ // 2) SAVE timeout preserves normAck + imageChoice across verifyPending when COMPLETED
+ pending={action:'SAVE',operationId:'a'.repeat(32)};
+ target.querySelector('[name=city]').value='Lucas';
+ target.querySelector('[name=city]').dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+ target.querySelector('[data-norm-ack]').checked=true;
+ target.querySelector('input[name=imageChoice][value=GRANTED]').checked=true;
+ target.querySelector('[data-enrollment-submit-all]').click();
+ await new Promise(setImmediate);
+ assert.equal(fb.dataset.enrollmentState,'PENDING_CONFIRMATION');
+ await view.verifyPending();
+ assert.equal(target.querySelector('[data-norm-ack]').checked,true);
+ assert.equal(target.querySelector('input[name=imageChoice]:checked')?.value,'GRANTED');
+ assert.equal(activated,0);
+});
+
 test('enrollment view preserves Core error codes without masking and handles all 7 operational states + recovery',async t=>{
  const {createEnrollmentView}=await import('../src/session/enrollment.mjs');
  const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main');

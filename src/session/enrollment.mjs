@@ -172,7 +172,8 @@ export function enrollmentHtml(v){
    }
    if(result?.status==='COMPLETED'||result?.dto?.receipt?.state==='COMPLETED'){
     const currentDraft=captureFormDraft();
-    const hasNewerEdits=Boolean(currentDraft)&&(actionKind!=='SAVE'||!pendingFormSnapshot||JSON.stringify(currentDraft)!==JSON.stringify(pendingFormSnapshot));
+    const profileEq=(a,b)=>JSON.stringify({v:a?.values,o:a?.optionalCommunications,x:a?.interestAxisIds})===JSON.stringify({v:b?.values,o:b?.optionalCommunications,x:b?.interestAxisIds});
+    const hasNewerEdits=Boolean(currentDraft)&&(actionKind!=='SAVE'||!pendingFormSnapshot||!profileEq(currentDraft,pendingFormSnapshot));
     pendingAction=null;pendingFormSnapshot=null;
     if(actionKind==='COMPLETE'){
      target.innerHTML='<h2 data-enrollment-state="COMPLETED">Cadastro concluído</h2><p>Seu cadastro foi concluído e o vínculo foi ativado.</p><button class="primary-button" data-enrollment-enter>Entrar no Portal</button>';
@@ -182,7 +183,9 @@ export function enrollmentHtml(v){
      target.innerHTML='<h2 data-enrollment-state="COMPLETED">Convite recusado</h2><p>Sua decisão foi registrada. Nenhum vínculo foi ativado.</p>';
      data=null;return;
     }
-    await reloadInFlight({preserveDraft:hasNewerEdits});setStatus('COMPLETED','Registro anterior confirmado e salvo.',false);return;
+    const ok=await reloadInFlight({preserveDraft:hasNewerEdits});
+    if(ok&&!hasNewerEdits&&currentDraft)restoreSelections({normAck:actionKind==='SAVE'&&currentDraft.normAck,imageChoice:actionKind!=='IMAGE'?currentDraft.imageChoice:''});
+    setStatus('COMPLETED','Registro anterior confirmado e salvo.',false);return;
    }
    if(result?.status==='FAILED'||result?.dto?.receipt?.state==='FAILED'){
     const code=result?.dto?.receipt?.code||'VALIDATION_ERROR';
@@ -251,7 +254,12 @@ export function enrollmentHtml(v){
   const normChecked=Boolean(normAckEl?.checked);
   const imageChoice=target.querySelector('input[name="imageChoice"]:checked')?.value||'';
   if(finish){
-   for(const k of data.missing||[]){
+   const reqKeys=new Set(data.missing||[]);
+   for(const k of ['cpf','birthDate','countryCode','city','courseId']){
+    if(String(data.profile?.[k]??'').trim()&&(k!=='courseId'||form.elements.courseId))reqKeys.add(k);
+   }
+   if(profile.countryCode==='BR')reqKeys.add('stateCode');
+   for(const k of reqKeys){
     if(k==='stateCode'&&profile.countryCode!=='BR')continue;
     if(!String(profile[k]??'').trim()&&!fieldErrs[k])fieldErrs[k]='Preencha este campo obrigatório.';
    }
@@ -264,22 +272,28 @@ export function enrollmentHtml(v){
   if(Object.keys(fieldErrs).length||normMissing){
    setStatus('DEFINITIVE_ERROR','Confira os campos e declarações indicados. Seus dados foram preservados.',false);
    const firstName=Object.keys(fieldErrs)[0];
-   if(firstName)target.querySelector('[name="'+firstName+'"]')?.focus();
-   else normAckEl?.focus();
+   const focusEl=firstName?target.querySelector('[name="'+firstName+'"]'):normAckEl;
+   const details=focusEl?.closest('details');if(details)details.open=true;
+   focusEl?.focus();
    return;
   }
   const ticket=auth.capture();let version=serial;busy=true;target.querySelectorAll('button').forEach(b=>b.disabled=true);
   const reloadInFlight=opts=>{version=serial+1;return load(false,opts);};
-  const reloadAfterStep=async()=>{await reloadInFlight({preserveDraft:false});restoreSelections({normAck:normChecked,imageChoice});};
-  let activeKind=finish?'COMPLETE':'SAVE';
+  const reloadAfterStep=async stepKind=>{
+   const ok=await reloadInFlight({preserveDraft:false});
+   if(!ok||!data||version!==serial)return false;
+   restoreSelections({normAck:stepKind==='SAVE'&&!normAlreadyAccepted&&normChecked,imageChoice:stepKind==='IMAGE'?'':imageChoice});
+   return true;
+  };
+  let activeKind=finish?'COMPLETE':'SAVE',inSubmit=false;
   const runStep=async(kind,payload)=>{
-   activeKind=kind;
+   activeKind=kind;inSubmit=true;
    if(kind==='SAVE')pendingFormSnapshot=captureFormDraft();
    setStatus('SENDING',kind==='COMPLETE'?'Enviando confirmação de ingresso…':'Salvando alterações…',false);
-   const answer=await client.submit(data.revision,kind,payload);auth.assert(ticket);if(version!==serial)return null;
+   const answer=await client.submit(data.revision,kind,payload);auth.assert(ticket);if(version!==serial){inSubmit=false;return null;}
    if(answer.receipt?.state==='FAILED'){const code=answer.receipt.code||'VALIDATION_ERROR';throw {code:code==='DOMAIN_STATE_INVALID'?'INVALID_STATE_TRANSITION':code};}
    if(answer.receipt?.state!=='COMPLETED'){pendingAction=kind;setStatus('CONFIRMING','Confirmando processamento…',false);throw {code:'COMMAND_PENDING'};}
-   pendingAction=null;pendingFormSnapshot=null;
+   inSubmit=false;pendingAction=null;pendingFormSnapshot=null;
    return answer;
   };
   setStatus('PREPARING','Preparando envio…',false);
@@ -289,15 +303,15 @@ export function enrollmentHtml(v){
    const needsImage=Boolean(data.imageTerm&&imageChoice&&imageChoice!==(data.imageManifestation?.state||''));
    if(needsSave||(!finish&&!needsAck&&!needsImage)){
     const res=await runStep('SAVE',{profile});if(!res)return;
-    await reloadAfterStep();
+    if(!(await reloadAfterStep('SAVE')))return;
    }
    if(needsAck){
     const res=await runStep('ACKNOWLEDGE',{accepted:true,termVersion:data.normTermVersion,documents:(data.norms||[]).map(n=>({id:n.id,version:n.version}))});if(!res)return;
-    await reloadAfterStep();
+    if(!(await reloadAfterStep('ACKNOWLEDGE')))return;
    }
    if(needsImage){
     const res=await runStep('IMAGE',{choice:imageChoice,termVersion:data.imageTerm.version});if(!res)return;
-    await reloadAfterStep();
+    if(!(await reloadAfterStep('IMAGE')))return;
    }
    if(!finish){setStatus('COMPLETED','Rascunho salvo.',false);return;}
    const completeRes=await runStep('COMPLETE',{});if(!completeRes)return;
@@ -306,6 +320,11 @@ export function enrollmentHtml(v){
    if(version===serial){
     const code=normalizeCode(error);
     const state=classifyState(code);
+    if(!inSubmit){
+     const uiState=state==='DEFINITIVE_ERROR'?'DEFINITIVE_ERROR':'RECOVERABLE_ERROR';
+     setStatus(uiState,'Etapa registrada, mas não foi possível atualizar a tela ('+code+'). Clique em Atualizar situação antes de continuar.',false);
+     return;
+    }
     if(state==='PENDING_CONFIRMATION')pendingAction=activeKind;
     setStatus(state,errors[code]||('Não foi possível confirmar a operação ('+code+'). Os campos foram preservados.'),state==='PENDING_CONFIRMATION');
     if(activeKind==='COMPLETE'&&code==='VALIDATION_ERROR'){
