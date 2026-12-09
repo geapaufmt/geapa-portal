@@ -204,12 +204,19 @@ test('recovery of intermediate actions and DECLINE never triggers onActivated, a
   target.querySelector('[data-enrollment-recover]').click();
   await new Promise(setImmediate);
   assert.equal(target.querySelector('[name=city]').value,'Sorriso','Unsaved form draft must survive NOT_PERSISTED recovery');
+  assert.equal(target.querySelector('[data-enrollment-recovery-actions]').hidden,false,'Recovery button must remain visible after NOT_PERSISTED');
   assert.equal(activated,0);
+
+  // User makes newer edits before delayed SAVE completes -> recovery must preserve newer edits
+  const cityAfter=target.querySelector('[name=city]');
+  cityAfter.value='Cuiabá';
+  cityAfter.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
 
   phase='SAVE_DONE';
   target.querySelector('[data-enrollment-recover]').click();
   await new Promise(setImmediate);
   assert.equal(activated,0,'Recovering SAVE must never activate enrollment');
+  assert.equal(target.querySelector('[name=city]').value,'Cuiabá','Newer edits made while awaiting confirmation must survive');
   assert.match(target.querySelector('[data-enrollment-feedback]').textContent,/Registro anterior confirmado/i);
  }
 
