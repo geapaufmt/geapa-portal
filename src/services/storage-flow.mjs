@@ -39,13 +39,18 @@ export function createStorageFlow({auth,db,storage,fetchImpl,files,clientFactory
     }
     return result;
    };
-   if(!saved.effectRef){const started=await step('begin',saved.begin);if(started.businessState!=='COMMIT_APPLIED')return started;need(started.result?.effectRef?.kind==='outbox');saved.effectRef=started.result.effectRef;if(uploadFile)saved.provider=started.result.provider;persist();}
-   // A final command may already have committed while its response was lost.
-   // Its preserved journal is reconciled before touching the file again.
-   if(!saved.journals.submit){const uploaded=uploadFile?await uploadFile(saved.provider,saved.effectRef):await files.upload(saved.effectRef,bytes);if(uploaded.state!=='CONFIRMED')fail('COMMAND_PENDING');}
-   const payload={...saved.submit.payload,[kind==='proof'?'proofUploadRef':'effectRef']:saved.effectRef};
-   const answer=await step('submit',{route:saved.submit.route,payload});auth.assert(t);
-   if(answer.businessState==='COMMIT_APPLIED')storage.removeItem(key);return answer;
+   try{
+    if(!saved.effectRef){const started=await step('begin',saved.begin);if(started.businessState!=='COMMIT_APPLIED'){if(!saved.effectRef&&!saved.noticeDone&&Object.keys(saved.journals).length===0)storage.removeItem(key);return started;}need(started.result?.effectRef?.kind==='outbox');saved.effectRef=started.result.effectRef;if(uploadFile)saved.provider=started.result.provider;persist();}
+    // A final command may already have committed while its response was lost.
+    // Its preserved journal is reconciled before touching the file again.
+    if(!saved.journals.submit){const uploaded=uploadFile?await uploadFile(saved.provider,saved.effectRef):await files.upload(saved.effectRef,bytes);if(uploaded.state!=='CONFIRMED')fail('COMMAND_PENDING');}
+    const payload={...saved.submit.payload,[kind==='proof'?'proofUploadRef':'effectRef']:saved.effectRef};
+    const answer=await step('submit',{route:saved.submit.route,payload});auth.assert(t);
+    if(answer.businessState==='COMMIT_APPLIED')storage.removeItem(key);return answer;
+   }catch(err){
+    if(!saved.effectRef&&!saved.noticeDone&&Object.keys(saved.journals).length===0)try{storage.removeItem(key);}catch{}
+    throw err;
+   }
   }finally{busy=false;}
  }};
 }
