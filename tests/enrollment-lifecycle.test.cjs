@@ -95,7 +95,7 @@ test('enrollment view preserves Core error codes without masking and handles all
  mode='RECOVER_NOT_PERSISTED';
  await click('[data-enrollment-recover]');
  assert.equal(fb().dataset.enrollmentState,'RECOVERABLE_ERROR');
- assert.match(fb().textContent,/não chegou a ser registrado/i);
+ assert.match(fb().textContent,/ainda não foi confirmado no Core/i);
  assert.equal(activated,0);
 
  mode='TIMEOUT';
@@ -155,10 +155,140 @@ test('memberNode cleans pre-admission journal on definitive error, auto-reconcil
   await assert.rejects(node.execute('enrollment:COMPLETE',{revision:3,action:'COMPLETE',payload:{}}),e=>e.code==='REQUEST_TIMEOUT');
   const pending=await node.pendingEnrollment('COMPLETE');
   assert.equal(pending?.action,'COMPLETE');
+  // Calling recoverEnrollment while NOT_FOUND keeps entry.key so a delayed admission or retry reuses the same operationId
+  const notFoundRes=await node.recoverEnrollment('COMPLETE');
+  assert.equal(notFoundRes.notFound,true);
+  assert.equal((await node.pendingEnrollment('COMPLETE'))?.operationId,pending.operationId);
   scenario='RECOVER_LATER';
   const recovered=await node.recoverEnrollment('COMPLETE');
   assert.equal(recovered.found,true);
   assert.equal(recovered.dto.receipt.state,'COMPLETED');
   assert.equal(await node.pendingEnrollment('COMPLETE'),null);
  }
+});
+
+test('recovery of intermediate actions and DECLINE never triggers onActivated, and NOT_PERSISTED preserves unsaved form draft',async t=>{
+ const {createEnrollmentView}=await import('../src/session/enrollment.mjs');
+ // A) Intermediate SAVE timeout -> NOT_PERSISTED preserves edited form fields, then delayed SAVE recovery does NOT call onActivated
+ {
+  const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main');
+  const origFd=global.FormData;global.FormData=dom.window.FormData;
+  t.after(()=>{global.FormData=origFd;dom.window.close();});
+  let activated=0,phase='SAVE_TIMEOUT',pending=null;
+  const serverData={...full,profile:{...full.profile,city:'Sinop'}};
+  const client={
+   open:async()=>({ok:true,data:serverData}),
+   read:async()=>({ok:true,data:serverData}),
+   pending:async()=>pending,
+   recover:async action=>{
+    assert.equal(action,'SAVE');
+    if(phase==='NOT_PERSISTED')return {status:'NOT_PERSISTED',data:serverData};
+    pending=null;
+    return {status:'COMPLETED',dto:{receipt:{state:'COMPLETED'}}};
+   },
+   submit:async(_rev,action)=>{
+    if(action==='SAVE'&&phase==='SAVE_TIMEOUT'){pending={action:'SAVE',operationId:'f'.repeat(32)};throw {code:'REQUEST_TIMEOUT'};}
+    return {receipt:{state:'COMPLETED'}};
+   }
+  };
+  const view=createEnrollmentView({target,client,auth:{capture:()=>1,assert:()=>{}},onActivated:async()=>{activated++;}});
+  await view.open();
+  const city=target.querySelector('[name=city]');
+  city.value='Sorriso';
+  city.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+  target.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));
+  await new Promise(setImmediate);
+  assert.equal(target.querySelector('[data-enrollment-feedback]').dataset.enrollmentState,'PENDING_CONFIRMATION');
+
+  phase='NOT_PERSISTED';
+  target.querySelector('[data-enrollment-recover]').click();
+  await new Promise(setImmediate);
+  assert.equal(target.querySelector('[name=city]').value,'Sorriso','Unsaved form draft must survive NOT_PERSISTED recovery');
+  assert.equal(activated,0);
+
+  phase='SAVE_DONE';
+  target.querySelector('[data-enrollment-recover]').click();
+  await new Promise(setImmediate);
+  assert.equal(activated,0,'Recovering SAVE must never activate enrollment');
+  assert.match(target.querySelector('[data-enrollment-feedback]').textContent,/Registro anterior confirmado/i);
+ }
+
+ // B) Recovering DECLINE shows declined confirmation without calling onActivated
+ {
+  const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main');
+  t.after(()=>dom.window.close());
+  let activated=0;
+  const client={
+   open:async()=>({ok:true,data:basic}),
+   read:async()=>({ok:true,data:basic}),
+   pending:async()=>({action:'DECLINE',operationId:'e'.repeat(32)}),
+   recover:async action=>{assert.equal(action,'DECLINE');return {status:'COMPLETED',dto:{receipt:{state:'COMPLETED'}}};},
+   submit:async()=>({receipt:{state:'COMPLETED'}})
+  };
+  const view=createEnrollmentView({target,client,auth:{capture:()=>1,assert:()=>{}},onActivated:async()=>{activated++;}});
+  await view.open();
+  target.querySelector('[data-enrollment-recover]').click();
+  await new Promise(setImmediate);
+  assert.equal(activated,0,'Recovering DECLINE must never trigger onActivated');
+  assert.match(target.textContent,/Convite recusado/);
+ }
+});
+
+test('actBrowserClient enrollment.recover keeps operationId across non-terminal NOT_PERSISTED so delayed admission overlaps safely',async()=>{
+ const path=require('node:path'),{pathToFileURL}=require('node:url'),{registerHooks}=require('node:module');
+ const hook=registerHooks({
+  load(url,context,next){
+   if(url.startsWith('https://www.gstatic.com/')){
+    return {format:'module',source:'export class ReCaptchaEnterpriseProvider{};export const initializeAppCheck=()=>({}),getToken=async()=>({token:"synthetic-appcheck"});',shortCircuit:true};
+   }
+   return next(url,context);
+  }
+ });
+ try{
+  for(const env of ['prod','dev']){
+   const project=env==='prod'?'portal-geapa':'geapa-convergencia-dev';
+   const {createActBrowserClient}=await import(pathToFileURL(path.resolve(__dirname,`../dist/${env}/assets/act-command/act-browser-client.mjs`)));
+   const storeMap=new Map();
+   const storage={getItem:k=>storeMap.has(k)?storeMap.get(k):null,setItem:(k,v)=>storeMap.set(k,String(v)),removeItem:k=>storeMap.delete(k)};
+   const auth={uid:'U1',generation:1,listeners:new Set(),pending:new Set(),capture:()=>({uid:'U1',generation:1}),assert:()=>{},token:async()=>'tok'};
+   const db={app:{options:{projectId:project}}};
+   const sdk={};
+   const seenOpIds=[];
+   let delayedCommitted=false;
+   const fetchImpl=async(url,init)=>{
+    if(String(url).includes('act-flow-executor-routes.json'))return {ok:false,status:404,async json(){return {};}};
+    if(String(url).includes('geapacommand')||String(url).includes('cloudfunctions.net')){
+     const body=JSON.parse(init.body);
+     if(body.action==='memberEnrollmentPrepare'){
+      seenOpIds.push(body.request.operationId);
+      return {ok:true,status:200,async json(){return {key:{operationId:body.request.operationId,commandType:'members.onboarding.complete',digest:'d'.repeat(64)},request:{operationId:body.request.operationId,commandType:'members.onboarding.complete'}};}};
+     }
+     if(body.action==='memberExecute'){
+      const err=new Error('timeout');err.name='AbortError';throw err;
+     }
+     if(body.action==='memberRecover'){
+      if(!delayedCommitted)return {ok:false,status:404,async json(){return {error:{code:'NOT_FOUND'}};}};
+      return {ok:true,status:200,async json(){return {dto:{operationId:body.request.operationId,receipt:{state:'COMPLETED'}}};}};
+     }
+     if(body.action==='memberEnrollmentRead'){
+      return {ok:true,status:200,async json(){return {result:{ok:true,data:{status:'ACCEPTED',revision:3,terminal:false}}};}};
+     }
+    }
+    throw new Error('UNEXPECTED_FETCH_'+url);
+   };
+   const client=createActBrowserClient({auth,db,sdk,storage,fetchImpl,enabled:true});
+   await assert.rejects(client.enrollment.submit(3,'COMPLETE',{}),e=>e.code==='REQUEST_TIMEOUT');
+   const firstOp=seenOpIds[0];
+   // Non-terminal read during NOT_FOUND must NOT delete journal
+   const rec1=await client.enrollment.recover('COMPLETE');
+   assert.equal(rec1.status,'NOT_PERSISTED');
+   assert.equal((await client.enrollment.pending('COMPLETE'))?.operationId,firstOp);
+   // Delayed admission commits on server before retry -> retry recovers the same operationId without preparing a second op
+   delayedCommitted=true;
+   const retryRes=await client.enrollment.submit(3,'COMPLETE',{});
+   assert.equal(retryRes.receipt.state,'COMPLETED');
+   assert.equal(seenOpIds.length,1,'Must not prepare a second operationId when original selector was preserved');
+   assert.equal(await client.enrollment.pending('COMPLETE'),null);
+  }
+ }finally{hook.deregister();}
 });

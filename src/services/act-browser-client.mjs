@@ -275,12 +275,15 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
   open:()=>request('core.members.enrollment.open.v13',{}),
   read:()=>request('core.members.enrollment.read.v13',{}),
   submit:(revision,action,payload={})=>execute('enrollment:'+action,{revision,action,payload},operationId=>request('core.members.enrollment.prepare.v13',{operationId,revision,action,payload})),
-  pending:async(action='COMPLETE')=>{
-   const nodePending=await memberNode.pendingEnrollment(action);
-   if(nodePending)return nodePending;
-   const {name}=await journalName('enrollment:'+action);
-   const entry=load(name);
-   if(entry?.selector)return {action,operationId:entry.operationId,commandType:entry.selector.commandType,updatedAt:null};
+  pending:async(action)=>{
+   const actions=action?[action]:['COMPLETE','ACKNOWLEDGE','IMAGE','SAVE','ACCEPT','DECLINE'];
+   for(const kind of actions){
+    const nodePending=await memberNode.pendingEnrollment(kind);
+    if(nodePending)return nodePending;
+    const {name}=await journalName('enrollment:'+kind);
+    const entry=load(name);
+    if(entry?.selector)return {action:kind,operationId:entry.operationId,commandType:entry.selector.commandType,updatedAt:null};
+   }
    return null;
   },
   recover:async(action='COMPLETE')=>{
@@ -289,7 +292,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
    if(nodeRec?.notFound){
     const current=await enrollmentClient.read();
     if(current?.ok&&current.data?.terminal){nodeRec.clear();return {status:current.data.status,data:current.data};}
-    if(current?.ok&&current.data){nodeRec.clear();return {status:'NOT_PERSISTED',data:current.data};}
+    if(current?.ok&&current.data){return {status:'NOT_PERSISTED',data:current.data};}
    }
    const {name}=await journalName('enrollment:'+action);
    const entry=load(name);

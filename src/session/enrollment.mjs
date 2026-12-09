@@ -84,58 +84,97 @@ export function enrollmentHtml(v){
  };
  const feedback=message=>setStatus('',message,false);
  function render(){target.innerHTML=enrollmentHtml(data);dirty=false;adaptOrigin();}
+ function captureFormDraft(){
+  const form=target.querySelector('[data-enrollment-form]');
+  if(!form||!dirty)return null;
+  return {
+   values:Object.fromEntries([...form.elements].filter(el=>el.name&&el.type!=='checkbox'&&el.type!=='hidden').map(el=>[el.name,el.value])),
+   optionalCommunications:Boolean(form.elements.optionalCommunications?.checked),
+   interestAxisIds:[...form.querySelectorAll('input[name="interestAxisIds"]:checked')].map(el=>el.value),
+   normAck:Boolean(target.querySelector('[data-norm-ack]')?.checked),
+   imageAck:Boolean(target.querySelector('[data-image-ack]')?.checked)
+  };
+ }
+ function restoreFormDraft(draft){
+  if(!draft)return;
+  const form=target.querySelector('[data-enrollment-form]');
+  if(!form)return;
+  for(const [name,val]of Object.entries(draft.values||{})){
+   const el=form.elements[name];
+   if(el&&typeof el.value==='string')el.value=val;
+  }
+  if(form.elements.optionalCommunications)form.elements.optionalCommunications.checked=draft.optionalCommunications;
+  const axes=new Set(draft.interestAxisIds||[]);
+  form.querySelectorAll('input[name="interestAxisIds"]').forEach(el=>{el.checked=axes.has(el.value);});
+  const normEl=target.querySelector('[data-norm-ack]');if(normEl)normEl.checked=draft.normAck;
+  const imgEl=target.querySelector('[data-image-ack]');if(imgEl)imgEl.checked=draft.imageAck;
+  dirty=true;adaptOrigin();
+ }
  function adaptOrigin(){const form=target.querySelector('form'),state=form?.querySelector('[data-origin-state]');if(state)state.hidden=!!form.elements.countryCode.value.trim()&&form.elements.countryCode.value.trim().toUpperCase()!=='BR';}
- async function load(open=false){
+ async function load(open=false,{preserveDraft=false}={}){
+  const draft=preserveDraft?captureFormDraft():null;
   const ticket=auth.capture(),version=++serial;
   const answer=await (open?client.open():client.read());
   auth.assert(ticket);if(version!==serial)return false;
   if(!answer?.ok||!answer.data)throw {code:'SCHEMA_UNSUPPORTED'};
   data=answer.data;active=true;render();
+  if(draft&&!data.terminal)restoreFormDraft(draft);
   if(data.terminal&&data.status==='COMPLETED'){
    const rootStatus=target.querySelector('h2');
    if(rootStatus)rootStatus.dataset.enrollmentState='COMPLETED';
    return true;
   }
   if(!data.terminal&&typeof client.pending==='function'){
-   const pending=await client.pending('COMPLETE').catch(()=>null);
+   const pending=await client.pending().catch(()=>null);
    if(version===serial&&pending){
     pendingAction=pending.action||'COMPLETE';
-    setStatus('PENDING_CONFIRMATION','Há uma tentativa anterior de finalização aguardando confirmação. Clique em Verificar confirmação para consultar o estado real, sem duplicar o cadastro.',true);
+    setStatus('PENDING_CONFIRMATION','Há uma tentativa anterior aguardando confirmação. Clique em Verificar confirmação para consultar o estado real, sem duplicar o envio.',true);
    }
   }
   return true;
  }
  async function verifyPending(){
   if(busy)return;
+  const actionKind=pendingAction||'COMPLETE';
   const ticket=auth.capture(),version=serial;busy=true;
   target.querySelectorAll('button').forEach(b=>b.disabled=true);
   setStatus('CONFIRMING','Confirmando processamento no Core…',false);
   try{
-   const result=typeof client.recover==='function'?await client.recover(pendingAction||'COMPLETE'):null;
+   const result=typeof client.recover==='function'?await client.recover(actionKind):null;
    auth.assert(ticket);if(version!==serial)return;
-   if(result?.status==='COMPLETED'||result?.dto?.receipt?.state==='COMPLETED'||result?.data?.status==='COMPLETED'){
+   if(result?.data?.terminal){
     pendingAction=null;
-    target.innerHTML='<h2 data-enrollment-state="COMPLETED">Cadastro concluído</h2><p>Seu cadastro foi concluído e o vínculo foi ativado.</p><button class="primary-button" data-enrollment-enter>Entrar no Portal</button>';
-    data=null;await onActivated();return;
+    if(result.data.status==='COMPLETED'){
+     target.innerHTML='<h2 data-enrollment-state="COMPLETED">Cadastro concluído</h2><p>Seu cadastro foi concluído e o vínculo foi ativado.</p><button class="primary-button" data-enrollment-enter>Entrar no Portal</button>';
+     data=null;await onActivated();return;
+    }
+    data=result.data;active=true;render();return;
+   }
+   if(result?.status==='COMPLETED'||result?.dto?.receipt?.state==='COMPLETED'){
+    pendingAction=null;
+    if(actionKind==='COMPLETE'){
+     target.innerHTML='<h2 data-enrollment-state="COMPLETED">Cadastro concluído</h2><p>Seu cadastro foi concluído e o vínculo foi ativado.</p><button class="primary-button" data-enrollment-enter>Entrar no Portal</button>';
+     data=null;await onActivated();return;
+    }
+    if(actionKind==='DECLINE'){
+     target.innerHTML='<h2 data-enrollment-state="COMPLETED">Convite recusado</h2><p>Sua decisão foi registrada. Nenhum vínculo foi ativado.</p>';
+     data=null;return;
+    }
+    await load();setStatus('COMPLETED','Registro anterior confirmado e salvo.',false);return;
    }
    if(result?.status==='FAILED'||result?.dto?.receipt?.state==='FAILED'){
     const code=result?.dto?.receipt?.code||'VALIDATION_ERROR';
     const normCode=code==='DOMAIN_STATE_INVALID'?'INVALID_STATE_TRANSITION':code;
     pendingAction=null;
-    await load();
+    await load(false,{preserveDraft:true});
     setStatus(classifyState(normCode),errors[normCode]||('Não foi possível concluir o envio ('+normCode+').'),false);
     return;
    }
    if(result?.status==='NOT_PERSISTED'){
-    pendingAction=null;
-    if(result.data){data=result.data;active=true;render();}
-    else await load();
-    setStatus('RECOVERABLE_ERROR','O envio anterior não chegou a ser registrado no Core. Seus dados foram preservados; você pode finalizar novamente com segurança.',false);
+    if(result.data){const draft=captureFormDraft();data=result.data;active=true;render();restoreFormDraft(draft);}
+    else await load(false,{preserveDraft:true});
+    setStatus('RECOVERABLE_ERROR','O envio anterior ainda não foi confirmado no Core. Os campos preenchidos e a mesma operação foram preservados; envie novamente ou verifique a confirmação em instantes.',false);
     return;
-   }
-   if(result?.data?.terminal){
-    pendingAction=null;
-    data=result.data;active=true;render();return;
    }
    setStatus('PENDING_CONFIRMATION','O envio ainda aguarda confirmação do Core. Tente Verificar confirmação novamente em instantes.',true);
   }catch(error){
