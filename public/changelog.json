@@ -1,7 +1,36 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.09.1",
+  "currentEditorialId": "2026.12.09.2",
   "updates": [
+    {
+      "id": "2026.12.09.2",
+      "releaseRef": "2026.12.09.2",
+      "publishedDate": "2026-12-09",
+      "title": "Estabilização do ingresso de membros e confiabilidade nas atualizações do Portal",
+      "summary": "Simplificação da tela de ingresso de novos membros, diagnóstico claro e recuperação sem duplicidade ao concluir o cadastro e correção completa do aviso e execução de atualizações do aplicativo.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "A confirmação da ciência das normas e a escolha opcional de uso de imagem no cadastro de novos membros passaram a funcionar de forma direta na conclusão única, sem botões repetidos.",
+            "Campos obrigatórios e manifestações distintas estão identificados com maior clareza antes do envio final."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "O envio final do ingresso exibe estados claros de preparação, envio, confirmação e recuperação, preservando dados preenchidos e evitando envios duplicados quando há instabilidade de rede.",
+            "O aviso de atualização do Portal passa a ativar e recarregar a nova versão corretamente ao clicar em Atualizar agora, adiando apenas quando há operação real em andamento."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Inspeção estruturada de registros locais e remoção automática de pendências órfãs após falhas definitivas ou abortadas para evitar bloqueios falsos de atualização."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.09.1",
       "releaseRef": "2026.12.09.1",

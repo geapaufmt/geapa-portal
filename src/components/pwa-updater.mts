@@ -20,6 +20,14 @@ export interface AutoReloadSafety {
   reasons: UnsafeReason[];
 }
 
+export interface BlockingOperation {
+  kind: 'dom' | 'journal';
+  key?: string;
+  label: string;
+}
+
+export type MinimalStorage = Pick<Storage, 'length' | 'key'> & Partial<Pick<Storage, 'getItem'>>;
+
 export interface ReleaseVersionPayload {
   schemaVersion: number;
   releaseId: string;
@@ -38,6 +46,7 @@ export interface PwaUpdateControllerOptions {
   minCheckIntervalMs?: number;
   periodicIntervalMs?: number;
   skipWaitingTimeoutMs?: number;
+  installingTimeoutMs?: number;
   onReload?: () => void;
   isAuthenticated?: () => boolean;
 }
@@ -122,6 +131,9 @@ export function installDirtyTracking(doc: Document = document): void {
   doc.addEventListener('submit', clearFormDirty, true);
 }
 
+const JOURNAL_TTL_MS = 2 * 60 * 60 * 1000;
+const DEFAULT_BANNER_DESC = 'Atualize quando finalizar esta edição para carregar os recursos mais recentes.';
+
 const PENDING_JOURNAL_PREFIXES = [
   'geapa.cf.pending.v1.',
   'geapa.act.pending.v1.',
@@ -139,9 +151,153 @@ const PENDING_JOURNAL_PREFIXES = [
   'geapa.institutional.visibility.pending.v1.'
 ] as const;
 
+function journalLabelForKey(key: string): string {
+  if (key.startsWith('geapa.act.pending.v1.')) return 'operação de atividade';
+  if (key.startsWith('geapa.cf.material-review.v1.')) return 'revisão de material';
+  if (key.startsWith('geapa.members.node.v1.')) return 'cadastro de membro';
+  if (key.startsWith('geapa.binding.v1.')) return 'vinculação de conta';
+  if (key.startsWith('geapa.projection.pending.v1.')) return 'sincronização de perfil';
+  if (key.startsWith('geapa.storage.flow.v1.')) return 'envio de arquivo';
+  if (key.startsWith('geapa.editorial.media.v1.')) return 'envio de mídia editorial';
+  if (key.startsWith('geapa.editorial.pending.v1.')) return 'publicação editorial';
+  return 'operação institucional';
+}
+
 function isPendingJournalKey(key: string | null): boolean {
   if (!key || key.endsWith('.last')) return false;
   return PENDING_JOURNAL_PREFIXES.some((prefix) => key.startsWith(prefix));
+}
+
+function extractCurrentUid(win?: Window | null): string | null {
+  const ctx = (win as (Window & { PortalDevContext?: { uid?: unknown } }) | undefined)?.PortalDevContext;
+  return typeof ctx?.uid === 'string' && ctx.uid.trim() ? ctx.uid.trim() : null;
+}
+
+function parseJournalEntry(
+  key: string,
+  rawValue: string | null,
+  currentUid: string | null,
+  hasGetItem: boolean,
+  manual: boolean
+): BlockingOperation | null {
+  if (!isPendingJournalKey(key)) return null;
+  const label = journalLabelForKey(key);
+  if (!hasGetItem) return { kind: 'journal', key, label };
+  if (!rawValue) return null;
+
+  if (key.startsWith('geapa.projection.pending.v1.') && rawValue.trim() === 'PENDING') {
+    return manual ? null : { kind: 'journal', key, label };
+  }
+
+  let parsed: Record<string, unknown>;
+  try {
+    const val = JSON.parse(rawValue);
+    if (!val || typeof val !== 'object' || Array.isArray(val)) return null;
+    parsed = val as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+
+  if (currentUid && typeof parsed.uid === 'string' && parsed.uid.trim() && parsed.uid.trim() !== currentUid) {
+    return null;
+  }
+
+  const rawTs = parsed.updatedAt ?? parsed.createdAt ?? parsed.startedAt ?? parsed.at;
+  const ts = typeof rawTs === 'number' ? rawTs : (typeof rawTs === 'string' ? Date.parse(rawTs) : NaN);
+  if (Number.isFinite(ts) && ts > 0 && Date.now() - ts > JOURNAL_TTL_MS) {
+    return null;
+  }
+
+  const terminalState = String((parsed.receipt as { state?: unknown } | undefined)?.state ?? parsed.status ?? parsed.state ?? '').toUpperCase();
+  if (terminalState === 'COMPLETED' || terminalState === 'FAILED' || terminalState === 'CANCELLED') {
+    return null;
+  }
+
+  if (key.startsWith('geapa.members.node.v1.') && Object.prototype.hasOwnProperty.call(parsed, 'key') && parsed.key === null && !parsed.operationId) {
+    return null;
+  }
+  if (key.startsWith('geapa.act.pending.v1.') && Object.prototype.hasOwnProperty.call(parsed, 'selector') && parsed.selector === null && !parsed.operationId) {
+    return null;
+  }
+  if ((key.startsWith('geapa.storage.flow.v1.') || key.startsWith('geapa.cf.material-review.v1.')) &&
+    parsed.journals && typeof parsed.journals === 'object' && !Array.isArray(parsed.journals) &&
+    Object.keys(parsed.journals as object).length === 0 && !parsed.effectRef && !parsed.operationId) {
+    return null;
+  }
+
+  return { kind: 'journal', key, label };
+}
+
+function collectStorageBlockers(
+  storage: MinimalStorage | null | undefined,
+  currentUid: string | null,
+  manual: boolean,
+  out: BlockingOperation[]
+): void {
+  if (!storage || typeof storage.length !== 'number' || typeof storage.key !== 'function') return;
+  const hasGetItem = typeof storage.getItem === 'function';
+  try {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (!key) continue;
+      const raw = hasGetItem ? storage.getItem!(key) : null;
+      const match = parseJournalEntry(key, raw, currentUid, hasGetItem, manual);
+      if (match) out.push(match);
+    }
+  } catch {
+    // Storage pode estar restrito em modo privado/sandbox.
+  }
+}
+
+/** Lista operações realmente ativas no DOM e nos storages locais que impedem atualização imediata. */
+export function inspectBlockingOperations(
+  doc: Document = document,
+  localStorageRef?: MinimalStorage | null,
+  sessionStorageRef?: MinimalStorage | null,
+  win?: Window | null,
+  options: { manual?: boolean } = {}
+): BlockingOperation[] {
+  const blockers: BlockingOperation[] = [];
+  const manual = options.manual === true;
+
+  const globalLoader = doc.getElementById('portal-global-loading');
+  if (globalLoader && isElementVisible(globalLoader, doc)) {
+    blockers.push({ kind: 'dom', label: 'carregamento do portal' });
+  }
+
+  const busySelector = 'form[aria-busy="true"], [role="dialog"][aria-busy="true"], [role="alertdialog"][aria-busy="true"], form[data-submitting="true"], button[data-submitting="true"], [data-uploading="true"], [data-operation-active="true"]';
+  for (const busyEl of doc.querySelectorAll(busySelector)) {
+    if (isElementVisible(busyEl, doc)) {
+      blockers.push({ kind: 'dom', label: 'envio ou upload em andamento' });
+      break;
+    }
+  }
+
+  if (doc.body?.dataset?.boot === 'BOOTING') {
+    blockers.push({ kind: 'dom', label: 'inicialização do portal' });
+  }
+
+  const resolvedLocal = localStorageRef === undefined ? (() => {
+    try { return globalThis.localStorage ?? null; } catch { return null; }
+  })() : localStorageRef;
+  const resolvedSession = sessionStorageRef === undefined ? (() => {
+    try { return globalThis.sessionStorage ?? null; } catch { return null; }
+  })() : sessionStorageRef;
+  const currentUid = extractCurrentUid(win ?? doc.defaultView);
+
+  collectStorageBlockers(resolvedLocal, currentUid, manual, blockers);
+  collectStorageBlockers(resolvedSession, currentUid, manual, blockers);
+  return blockers;
+}
+
+/** Lista bloqueios reais para atualização acionada manualmente pelo usuário. */
+export function inspectManualBlockers(
+  doc: Document = document,
+  localStorageRef?: MinimalStorage | null,
+  sessionStorageRef?: MinimalStorage | null,
+  win?: Window | null
+): BlockingOperation[] {
+  return inspectBlockingOperations(doc, localStorageRef, sessionStorageRef, win, { manual: true });
 }
 
 function detectAuthenticatedSession(win?: Window | null, doc?: Document | null): boolean {
@@ -157,7 +313,9 @@ function detectAuthenticatedSession(win?: Window | null, doc?: Document | null):
 /** Verifica se e seguro recarregar a aba sem perda de dados ou operacoes em andamento. */
 export function canSafelyAutoReload(
   doc: Document = document,
-  storage?: Pick<Storage, 'length' | 'key'> | null
+  storage?: MinimalStorage | null,
+  sessionStorageRef?: MinimalStorage | null,
+  win?: Window | null
 ): AutoReloadSafety {
   const reasons: UnsafeReason[] = [];
   const pushReason = (reason: UnsafeReason) => {
@@ -185,38 +343,8 @@ export function canSafelyAutoReload(
     }
   }
 
-  const globalLoader = doc.getElementById('portal-global-loading');
-  if (globalLoader && isElementVisible(globalLoader, doc)) {
+  if (inspectBlockingOperations(doc, storage, sessionStorageRef, win, { manual: false }).length > 0) {
     pushReason('active_operation');
-  }
-
-  for (const busyEl of doc.querySelectorAll('[aria-busy="true"]:not(#portal-global-loading), form[data-submitting="true"], button[data-submitting="true"]')) {
-    if (isElementVisible(busyEl, doc)) {
-      pushReason('active_operation');
-      break;
-    }
-  }
-
-  if (doc.body?.dataset?.boot === 'BOOTING') {
-    pushReason('active_operation');
-  }
-
-  const resolvedStorage = storage === undefined ? (() => {
-    try { return globalThis.localStorage ?? null; } catch { return null; }
-  })() : storage;
-
-  if (resolvedStorage && typeof resolvedStorage.length === 'number' && typeof resolvedStorage.key === 'function') {
-    try {
-      for (let i = 0; i < resolvedStorage.length; i++) {
-        const key = resolvedStorage.key(i);
-        if (isPendingJournalKey(key)) {
-          pushReason('active_operation');
-          break;
-        }
-      }
-    } catch {
-      // Storage pode estar restrito em modo privado/sandbox.
-    }
   }
 
   return { safe: reasons.length === 0, reasons };
@@ -276,7 +404,7 @@ function renderBanner(doc: Document, onApply: () => void, onDismiss: () => void)
     const title = doc.createElement('strong');
     title.textContent = 'Nova versão disponível';
     const desc = doc.createElement('span');
-    desc.textContent = 'Atualize quando finalizar esta edição para carregar os recursos mais recentes.';
+    desc.textContent = DEFAULT_BANNER_DESC;
     copy.append(title, desc);
 
     const actions = doc.createElement('div');
@@ -332,8 +460,9 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
 
   let disposed = false;
   let reloading = false;
+  let waitingInstall = false;
   let lastCheckAt = 0;
-  let dismissedForSession = false;
+  let dismissedReleaseId: string | null = null;
   let pendingReleaseId: string | null = null;
   let pendingEditorialId: string | null = null;
   let pendingCriticalUpdate = false;
@@ -343,6 +472,20 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
   let periodicTimer: ReturnType<typeof setInterval> | null = null;
   let channel: BroadcastChannel | null = null;
   let hadController = Boolean(nav?.serviceWorker?.controller);
+  const isDismissedForCurrent = () => {
+    const target = pendingReleaseId || 'waiting-sw';
+    return Boolean(!pendingCriticalUpdate && dismissedReleaseId && dismissedReleaseId === target);
+  };
+  const setBannerState = (banner: HTMLElement | null, description: string, busyApplying = false) => {
+    if (!banner) return;
+    const desc = banner.querySelector('.geapa-update-banner-copy > span');
+    if (desc) desc.textContent = description;
+    const btn = banner.querySelector<HTMLButtonElement>('[data-pwa-apply-update]');
+    if (btn) {
+      btn.disabled = busyApplying;
+      btn.textContent = busyApplying ? 'Atualizando…' : 'Atualizar agora';
+    }
+  };
   const isSessionAuthenticated = () =>
     typeof options.isAuthenticated === 'function'
       ? options.isAuthenticated()
@@ -398,9 +541,27 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     if (disposed || reloading) return;
     reloading = true;
     writeSessionValue(sessionStore, RELOAD_GUARD_KEY, targetRelease);
-    hideBanner();
+    const activeBanner = doc.getElementById(UPDATE_BANNER_ID);
+    if (activeBanner && !activeBanner.hidden) {
+      setBannerState(activeBanner, 'Aplicando atualização do Portal…', true);
+    }
+    const safeTriggerReload = () => {
+      hideBanner();
+      try {
+        triggerReload();
+      } catch {
+        reloading = false;
+        removeSessionValue(sessionStore, RELOAD_GUARD_KEY);
+        if (!disposed) {
+          const retryBanner = renderBanner(doc, applyUpdate, dismissBanner);
+          setBannerState(retryBanner, 'Não foi possível recarregar o Portal automaticamente. Tente Atualizar agora novamente.', false);
+        }
+      }
+    };
     const waitMs = options.skipWaitingTimeoutMs ?? 1200;
-    if (waitingWorkerRef && typeof waitingWorkerRef.postMessage === 'function') {
+    const worker = registrationRef?.waiting ?? waitingWorkerRef;
+    if (worker) waitingWorkerRef = worker;
+    if (worker && typeof worker.postMessage === 'function') {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
       const finish = () => {
@@ -408,47 +569,97 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
         settled = true;
         if (timer !== null) clearTimeout(timer);
         nav?.serviceWorker?.removeEventListener?.('controllerchange', finish);
-        if (!disposed) triggerReload();
+        if (!disposed) safeTriggerReload();
       };
       if (waitMs > 0 && typeof nav?.serviceWorker?.addEventListener === 'function') {
         nav.serviceWorker.addEventListener('controllerchange', finish);
         timer = setTimeout(finish, waitMs);
         (timer as unknown as { unref?: () => void }).unref?.();
         try {
-          waitingWorkerRef.postMessage({ type: 'SKIP_WAITING' });
+          worker.postMessage({ type: 'SKIP_WAITING' });
         } catch {
           finish();
         }
         return;
       }
       try {
-        waitingWorkerRef.postMessage({ type: 'SKIP_WAITING' });
+        worker.postMessage({ type: 'SKIP_WAITING' });
       } catch {
         // Se falhar, segue reload padrao para obter assets atuais.
       }
     }
-    triggerReload();
+    safeTriggerReload();
   };
 
   const applyUpdate = () => {
-    if (disposed) return;
-    const safety = canSafelyAutoReload(doc, localStore);
-    if (safety.reasons.includes('active_operation')) {
-      const banner = renderBanner(doc, applyUpdate, dismissBanner);
-      const desc = banner?.querySelector('.geapa-update-banner-copy > span');
-      if (desc) {
-        desc.textContent = 'Aguarde a conclusão da operação em andamento para atualizar com segurança.';
-      }
+    if (disposed || reloading || waitingInstall) return;
+    if (registrationRef?.waiting) waitingWorkerRef = registrationRef.waiting;
+    const installingWorker = registrationRef?.installing ?? null;
+    if (!pendingReleaseId && !waitingWorkerRef && !installingWorker) {
+      pendingReleaseId = null;
+      pendingEditorialId = null;
+      pendingCriticalUpdate = false;
+      hideBanner();
       return;
     }
+
+    const blockers = inspectManualBlockers(doc, localStore, sessionStore, win);
+    if (blockers.length > 0) {
+      const labels = Array.from(new Set(blockers.map((b) => b.label))).join(', ');
+      const banner = renderBanner(doc, applyUpdate, dismissBanner);
+      setBannerState(banner, `Aguarde a conclusão da operação em andamento (${labels}) para atualizar com segurança.`, false);
+      return;
+    }
+
+    if (!waitingWorkerRef && installingWorker && (options.skipWaitingTimeoutMs ?? 1200) > 0) {
+      waitingInstall = true;
+      const banner = renderBanner(doc, applyUpdate, dismissBanner);
+      setBannerState(banner, 'Preparando nova versão para atualizar…', true);
+      const installTimeoutMs = options.installingTimeoutMs ?? 4000;
+      let settled = false;
+      const cleanup = () => {
+        waitingInstall = false;
+        installingWorker.removeEventListener?.('statechange', onState);
+        if (installTimer !== null) clearTimeout(installTimer);
+      };
+      const onState = () => {
+        if (settled || disposed) return;
+        if (installingWorker.state === 'installed' || installingWorker.state === 'activated' || registrationRef?.waiting) {
+          settled = true;
+          cleanup();
+          waitingWorkerRef = registrationRef?.waiting ?? installingWorker;
+          dismissedReleaseId = null;
+          executeReload(pendingReleaseId || 'waiting-sw');
+          return;
+        }
+        if (installingWorker.state === 'redundant') {
+          settled = true;
+          cleanup();
+          const retryBanner = renderBanner(doc, applyUpdate, dismissBanner);
+          setBannerState(retryBanner, 'Não foi possível concluir a instalação da atualização. Tente novamente.', false);
+        }
+      };
+      const installTimer = setTimeout(() => {
+        if (settled || disposed) return;
+        settled = true;
+        cleanup();
+        const retryBanner = renderBanner(doc, applyUpdate, dismissBanner);
+        setBannerState(retryBanner, 'A preparação da nova versão demorou mais que o esperado. Tente Atualizar agora novamente.', false);
+      }, installTimeoutMs);
+      (installTimer as unknown as { unref?: () => void }).unref?.();
+      installingWorker.addEventListener?.('statechange', onState);
+      if (installingWorker.state === 'installed') onState();
+      return;
+    }
+
     const workerTarget = (waitingWorkerRef as (ServiceWorker & { scriptURL?: string }) | null)?.scriptURL || 'waiting-sw';
     const target = pendingReleaseId || workerTarget;
-    dismissedForSession = false;
+    dismissedReleaseId = null;
     executeReload(target);
   };
 
   const dismissBanner = () => {
-    dismissedForSession = true;
+    dismissedReleaseId = pendingReleaseId || 'waiting-sw';
     hideBanner();
   };
 
@@ -459,12 +670,13 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       pendingReleaseId = null;
       pendingEditorialId = null;
       pendingCriticalUpdate = false;
+      dismissedReleaseId = null;
       hideBanner();
       return;
     }
 
     const guardHit = readSessionValue(sessionStore, RELOAD_GUARD_KEY) === target;
-    const safety = canSafelyAutoReload(doc, localStore);
+    const safety = canSafelyAutoReload(doc, localStore, sessionStore, win);
     const authenticated = isSessionAuthenticated();
 
     if (safety.safe && !guardHit && (!authenticated || pendingCriticalUpdate)) {
@@ -472,9 +684,12 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       return;
     }
 
-    if (!dismissedForSession || forceBanner) {
+    if (!isDismissedForCurrent() || forceBanner) {
       const banner = renderBanner(doc, applyUpdate, dismissBanner);
       if (banner) {
+        if (!reloading && !waitingInstall && inspectManualBlockers(doc, localStore, sessionStore, win).length === 0) {
+          setBannerState(banner, DEFAULT_BANNER_DESC, false);
+        }
         renderWhatsNewSection(banner, pendingEditorialId);
       }
     }
@@ -489,7 +704,7 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     if (disposed) return;
     if (waitingWorker) waitingWorkerRef = waitingWorker;
     if (releaseId && releaseId !== pendingReleaseId) {
-      dismissedForSession = false;
+      if (dismissedReleaseId && dismissedReleaseId !== releaseId) dismissedReleaseId = null;
       pendingCriticalUpdate = criticalUpdate;
     } else if (criticalUpdate) {
       pendingCriticalUpdate = true;
@@ -603,16 +818,21 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       return;
     }
     if (reloading) return;
-    const safety = canSafelyAutoReload(doc, localStore);
+    const safety = canSafelyAutoReload(doc, localStore, sessionStore, win);
     const authenticated = isSessionAuthenticated();
     const workerTarget = (waitingWorkerRef as (ServiceWorker & { scriptURL?: string }) | null)?.scriptURL || 'waiting-sw';
     const target = pendingReleaseId || workerTarget;
     if (safety.safe && readSessionValue(sessionStore, RELOAD_GUARD_KEY) !== target && (!authenticated || pendingCriticalUpdate)) {
       executeReload(target);
-    } else if (!dismissedForSession) {
+    } else if (!isDismissedForCurrent()) {
       pendingReleaseId = target;
       const banner = renderBanner(doc, applyUpdate, dismissBanner);
-      if (banner) renderWhatsNewSection(banner, pendingEditorialId);
+      if (banner) {
+        if (inspectManualBlockers(doc, localStore, sessionStore, win).length === 0) {
+          setBannerState(banner, DEFAULT_BANNER_DESC, false);
+        }
+        renderWhatsNewSection(banner, pendingEditorialId);
+      }
     }
   };
 
