@@ -38,7 +38,28 @@ for(const env of ['dev','prod'])test(env+': only Core supplied actions show regu
 test('receiptEvidence interprets datetime-local inputs in Cuiaba -04:00 regardless of host timezone',async()=>{
  const m=await component(),fd=new (new JSDOM()).window.FormData();
  fd.set('reference','Protocolo Cuiabá');fd.set('receivedAt','2026-11-26T10:00');
- a.equal(m.receiptEvidence(fd,Date.parse('2026-11-26T14:00:01Z')).receivedAt,Date.parse('2026-11-26T14:00:00Z'));
+ const exactEv=m.receiptEvidence(fd,Date.parse('2026-11-26T14:00:01Z'));
+ a.deepEqual(Object.keys(exactEv).sort(),['receivedAt','receivedAtPrecision','reference']);
+ a.equal(exactEv.receivedAt,Date.parse('2026-11-26T14:00:00Z'));
+});
+test('receiptEvidence omits receivedAt for UNKNOWN_HISTORICAL and matches Core contract for DATE_ONLY',async()=>{
+ const m=await component(),dom=new JSDOM();
+ const fdUnknown=new dom.window.FormData();
+ fdUnknown.set('receiptChannel','Acervo histórico do GEAPA');
+ fdUnknown.set('receivedAtPrecision','UNKNOWN_HISTORICAL');
+ const unknownEv=m.receiptEvidence(fdUnknown,Date.parse('2026-12-09T18:00:00Z'));
+ a.deepEqual(unknownEv,{reference:'Acervo histórico do GEAPA',receivedAtPrecision:'UNKNOWN_HISTORICAL'});
+ a.equal(Object.hasOwn(unknownEv,'receivedAt'),false);
+ a.deepEqual(Object.keys(unknownEv).sort(),['receivedAtPrecision','reference']);
+
+ const fdDate=new dom.window.FormData();
+ fdDate.set('receiptChannel','Google Drive institucional');
+ fdDate.set('receivedAtPrecision','DATE_ONLY');
+ fdDate.set('receivedDate','2026-11-25');
+ const dateEv=m.receiptEvidence(fdDate,Date.parse('2026-12-09T18:00:00Z'));
+ a.deepEqual(dateEv,{reference:'Google Drive institucional',receivedAtPrecision:'DATE_ONLY',receivedDate:'2026-11-25'});
+ a.equal(Object.hasOwn(dateEv,'receivedAt'),false);
+ a.deepEqual(Object.keys(dateEv).sort(),['receivedAtPrecision','receivedDate','reference']);
 });
 test('all regularization routes retain the canonical executor and command contracts in both environments',async()=>{
  for(const env of ['dev','prod']){

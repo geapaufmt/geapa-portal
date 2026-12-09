@@ -76,7 +76,7 @@ export function receiptEvidence(data:FormData,now=Date.now()){
   }
   const precisionRaw=String(data.get('receivedAtPrecision')||'EXACT').trim().toUpperCase();
   if(precisionRaw==='UNKNOWN_HISTORICAL'){
-    return {reference,receivedAt:null,receivedAtPrecision:'UNKNOWN_HISTORICAL' as const};
+    return {reference,receivedAtPrecision:'UNKNOWN_HISTORICAL' as const};
   }
   if(precisionRaw==='DATE_ONLY'){
     const receivedDate=String(data.get('receivedDate')||'').trim();
