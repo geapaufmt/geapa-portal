@@ -92,6 +92,134 @@ export function cursorPagination(opts: CursorPaginationOptions): string {
   return `<nav class="geapa-pagination" aria-label="${esc(opts.ariaLabel || 'Páginas dos resultados')}"><button type="button" class="secondary-button" ${opts.attr}="${prevVal}"${!opts.hasPrev ? ' disabled' : ''}>${icon('chevronLeft', 16)} Anterior</button><span>${pageText}</span><button type="button" class="secondary-button" ${opts.attr}="${nextVal}"${!opts.hasMore ? ' disabled' : ''}>Próxima ${icon('chevronRight', 16)}</button>${resetBtn}</nav>`;
 }
 
+export interface CursorPaginationEnvelope {
+  page?: number;
+  pageSize?: number;
+  hasMore?: boolean;
+  hasPrev?: boolean;
+  nextCursor?: unknown;
+}
+
+export interface CursorPaginationState<TFilters extends Record<string, unknown> = Record<string, unknown>> {
+  page: number;
+  pageSize: number | null;
+  currentCursor: unknown;
+  prevCursors: unknown[];
+  nextCursor: unknown;
+  hasMore: boolean;
+  hasPrev: boolean;
+  filters: TFilters;
+  selectedId: string | null;
+  loading: boolean;
+  notice: string;
+}
+
+export function createCursorPaginationState<TFilters extends Record<string, unknown> = Record<string, unknown>>(initialFilters: TFilters) {
+  let state: CursorPaginationState<TFilters> = {
+    page: 1,
+    pageSize: null,
+    currentCursor: null,
+    prevCursors: [],
+    nextCursor: null,
+    hasMore: false,
+    hasPrev: false,
+    filters: { ...initialFilters },
+    selectedId: null,
+    loading: false,
+    notice: ''
+  };
+  return {
+    snapshot(): CursorPaginationState<TFilters> {
+      return { ...state, prevCursors: [...state.prevCursors], filters: { ...state.filters } };
+    },
+    queryParams(): Record<string, unknown> {
+      const out: Record<string, unknown> = {};
+      for (const [k, v] of Object.entries(state.filters)) {
+        if (v !== undefined && v !== null && v !== '') out[k] = v;
+      }
+      if (state.currentCursor) out.cursor = state.currentCursor;
+      return out;
+    },
+    applyPage(pagination?: CursorPaginationEnvelope | null, pageSize?: number | null): void {
+      const p = pagination || {};
+      state = {
+        ...state,
+        page: Number.isInteger(p.page) && (p.page as number) >= 1 ? (p.page as number) : state.prevCursors.length + 1,
+        pageSize: Number.isInteger(p.pageSize) ? (p.pageSize as number) : (Number.isInteger(pageSize) ? (pageSize as number) : state.pageSize),
+        nextCursor: p.hasMore && p.nextCursor ? p.nextCursor : null,
+        hasMore: !!p.hasMore && !!p.nextCursor,
+        hasPrev: state.prevCursors.length > 0,
+        loading: false
+      };
+    },
+    goNext(): boolean {
+      if (!state.hasMore || !state.nextCursor) return false;
+      state = {
+        ...state,
+        prevCursors: [...state.prevCursors, state.currentCursor],
+        currentCursor: state.nextCursor,
+        page: state.page + 1,
+        notice: ''
+      };
+      return true;
+    },
+    goPrev(): boolean {
+      if (!state.prevCursors.length) return false;
+      const prev = [...state.prevCursors];
+      const priorCursor = prev.pop() ?? null;
+      state = {
+        ...state,
+        prevCursors: prev,
+        currentCursor: priorCursor,
+        page: Math.max(1, prev.length + 1),
+        notice: ''
+      };
+      return true;
+    },
+    setFilters(nextFilters: Partial<TFilters>): void {
+      state = {
+        ...state,
+        filters: { ...state.filters, ...nextFilters },
+        currentCursor: null,
+        prevCursors: [],
+        nextCursor: null,
+        hasMore: false,
+        hasPrev: false,
+        page: 1,
+        notice: ''
+      };
+    },
+    reset(notice = ''): void {
+      state = {
+        ...state,
+        currentCursor: null,
+        prevCursors: [],
+        nextCursor: null,
+        hasMore: false,
+        hasPrev: false,
+        page: 1,
+        loading: false,
+        notice
+      };
+    },
+    select(id: string | null): void {
+      state = { ...state, selectedId: id || null };
+    },
+    setLoading(loading: boolean): void {
+      state = { ...state, loading };
+    },
+    isStaleCursorError(err: unknown): boolean {
+      const e = err as { code?: string; reasonCode?: string; errorCode?: string; message?: string } | null;
+      const code = String(e?.reasonCode || e?.errorCode || e?.code || '');
+      const msg = String(e?.message || '');
+      return /STALE_REVISION|PAGINATION_|INVALID_CURSOR/.test(code) || /mudaram|atualize|cursor|página/i.test(msg);
+    },
+    recoverFromStaleCursor(notice = 'A listagem ou o limite por página foi atualizado. Exibindo a página inicial.'): void {
+      this.reset(notice);
+    }
+  };
+}
+
 export function badge(label: unknown, secondary = false): string {
   return `<span class="geapa-badge${secondary ? ' geapa-badge-secondary' : ''}">${esc(label)}</span>`;
 }

@@ -1,7 +1,37 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.07.2",
+  "currentEditorialId": "2026.12.09.1",
   "updates": [
+    {
+      "id": "2026.12.09.1",
+      "releaseRef": "2026.12.09.1",
+      "publishedDate": "2026-12-09",
+      "title": "Paginação operacional de ciclos e correções na regularização de apresentações",
+      "summary": "Adição de paginação real por cursor e filtros na gestão de ciclos institucionais com limite configurável em Parâmetros operacionais, além de correções na regularização documental de apresentações.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "A tela de Vigências exibe barra de filtros por status, ordenação e busca, destaque do ciclo selecionado e navegação paginada com estado de carregamento acessível.",
+            "Os semestres letivos passam a exibir o nome do ciclo associado mesmo quando o ciclo correspondente estiver em outra página."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "A regularização de apresentações aberta pela Gestão de Atividades registra corretamente a base documental autorizada e aceita registros históricos com data original não registrada.",
+            "A gestão de ciclos passa a carregar lotes paginados conforme o novo parâmetro operacional de itens por página para ciclos, preservando a seleção durante edições e parâmetros.",
+            "A seleção de membros apresentadores na criação de atividades utiliza o ciclo selecionado para reduzir leituras desnecessárias."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Introdução de controlador reutilizável de paginação por cursor com recuperação automática quando parâmetros operacionais ou filtros são alterados durante a navegação."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.07.2",
       "releaseRef": "2026.12.07.2",

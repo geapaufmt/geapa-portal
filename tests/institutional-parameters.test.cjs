@@ -15,3 +15,11 @@ test('PORTAL_MIDIA parameters map to PORTAL category, expose Area Publica filter
  a(form.includes('Alterar configuração: Tamanho máximo de imagem'));
  a(!form.includes('itens por página'));
 });
+test('CICLOS_ITENS_POR_PAGINA maps to PORTAL category and Ciclos filter option',async()=>{
+ const m=await load();
+ const cyc={id:'CICLOS_ITENS_POR_PAGINA',title:'Quantidade de ciclos por página',description:'Paginação de ciclos',module:'Ciclos',type:'INTEGER',documentaryValue:'15',value:15,allowedValues:[10,15,20,25],revision:1,mode:'DIRECT',limits:'10, 15, 20 ou 25',consumer:'Ciclos',actions:{PROPOSE:true},history:[],proposals:[],updatedAt:null,competentRoles:['DIRETOR_ADMINISTRATIVO']};
+ a.equal(m.parameterCategory(cyc),'PORTAL');
+ const cards=m.parameterCards([{parameter:cyc,status:'INTEGRATED'}],'','Ciclos');
+ a(cards.includes('CICLOS_ITENS_POR_PAGINA'));
+ a(cards.includes('>Ciclos</option>'));
+});
