@@ -11,13 +11,16 @@ test('verified invite opens with basic data, exposes RH category and needs no pr
  const direct=new JSDOM(enrollmentHtml({...basic,membershipType:'MEMBRO_EFETIVO'})).window.document;
  assert.match(direct.body.textContent,/Membro efetivo/);
 });
-test('candidate saves fields, reads current version, declines optional image and enters with existing session',async t=>{
+test('candidate simplifies authorizations, completes enrollment in one action and enters with existing session',async t=>{
  const {createEnrollmentView}=await import('../src/session/enrollment.mjs');
  const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main'),actions=[];
  const current={...full,profile:{...full.profile}},calls=[];
  const original=global.FormData;global.FormData=dom.window.FormData;t.after(()=>{global.FormData=original;dom.window.close();});
- const client={open:async()=>({ok:true,data:basic}),read:async()=>({ok:true,data:current}),submit:async(rev,action,payload)=>{
-  actions.push(action);calls.push({rev,payload});if(action==='SAVE')Object.assign(current.profile,payload.profile);
+ const client={open:async()=>({ok:true,data:basic}),read:async()=>({ok:true,data:{...current,profile:{...current.profile}}}),submit:async(rev,action,payload)=>{
+  actions.push(action);calls.push({rev,payload});
+  if(action==='SAVE'){Object.assign(current.profile,payload.profile);current.missing=[];current.revision++;}
+  if(action==='ACKNOWLEDGE'){current.normAcknowledgement={at:Date.now()};current.normAcknowledgementCurrent=true;current.revision++;}
+  if(action==='IMAGE'){current.imageManifestation={state:payload.choice};current.revision++;}
   return {receipt:{state:'COMPLETED'}};
  }};
  let activated=0;const view=createEnrollmentView({target,client,auth:{capture:()=>1,assert:()=>{}},onActivated:async()=>{activated++;}});
@@ -26,34 +29,102 @@ test('candidate saves fields, reads current version, declines optional image and
  await click('[data-enrollment-action=ACCEPT]');
  assert.equal(target.querySelector('a').href,full.norms[0].pdfUrl);
  assert.match(target.textContent,/Agronomia · UFMT · Sinop/);assert(!target.querySelector('[name=courseId]'));
- const city=target.querySelector('[name=city]');city.value='Sinop';city.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
- target.querySelector('form').dispatchEvent(new dom.window.Event('submit',{bubbles:true,cancelable:true}));await new Promise(setImmediate);
- assert.equal(current.profile.city,'Sinop');assert(!Object.hasOwn(calls[1].payload.profile,'rga'));
- await click('[data-norm-ack]');await click('[data-enrollment-action=ACKNOWLEDGE]');
- await click('[data-image-choice=DECLINED]');await click('[data-enrollment-action=COMPLETE]');
- assert.deepEqual(actions,['ACCEPT','SAVE','ACKNOWLEDGE','IMAGE','COMPLETE']);assert.equal(activated,1);
+ // No redundant confirmation buttons and zero pre-checked declarations
+ assert(!target.querySelector('[data-enrollment-action=ACKNOWLEDGE]'));
+ assert(!target.querySelector('[data-image-ack]'));
+ assert.equal(target.querySelector('[name=optionalCommunications]').checked,false);
+ assert.equal(target.querySelector('[data-norm-ack]').checked,false);
+ assert.equal(target.querySelectorAll('input[name=imageChoice]:checked').length,0);
+
+ // Local guard rejects missing mandatory fields/norms without calling Core
+ target.querySelector('[data-enrollment-submit-all]').click();await new Promise(setImmediate);
+ assert.deepEqual(actions,['ACCEPT']);
+ assert.equal(target.querySelector('[data-enrollment-feedback]').dataset.enrollmentState,'DEFINITIVE_ERROR');
+
+ target.querySelector('[name=cpf]').value='52998224725';
+ target.querySelector('[name=city]').value='Sinop';
+ target.querySelector('[name=city]').dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+ target.querySelector('[data-norm-ack]').checked=true;
+ target.querySelector('input[name=imageChoice][value=DECLINED]').checked=true;
+ target.querySelector('input[name=imageChoice][value=DECLINED]').dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+
+ await click('[data-enrollment-submit-all]');
+ assert.deepEqual(actions,['ACCEPT','SAVE','ACKNOWLEDGE','IMAGE','COMPLETE']);
+ assert.equal(current.profile.city,'Sinop');
+ assert(!Object.hasOwn(calls[1].payload.profile,'rga'));
+ assert(!Object.hasOwn(calls[1].payload.profile,'imageChoice'));
+ assert.equal(calls[2].rev,3);assert.equal(calls[3].rev,4);assert.equal(calls[4].rev,5);
+ assert.equal(activated,1);
 });
 
-test('draft invitation accepts nullable category and keeps completion pending without blocking saved data',async t=>{
- const {enrollmentHtml,createEnrollmentView}=await import('../src/session/enrollment.mjs');
+test('draft invitation accepts nullable category, saves draft + image choice and blocks completion without institutional approval',async t=>{
+ const {createEnrollmentView}=await import('../src/session/enrollment.mjs');
  const draft={...full,membershipType:null,admissionApprovalPending:true},dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main'),actions=[];
- t.after(()=>dom.window.close());const view=createEnrollmentView({target,client:{open:async()=>({ok:true,data:draft}),read:async()=>({ok:true,data:draft}),submit:async(_r,action)=>{actions.push(action);return {receipt:{state:'COMPLETED'}};}},auth:{capture:()=>1,assert:()=>{}},onActivated:async()=>assert.fail('No activation before institutional decision')});
- await view.open();assert.match(target.textContent,/Ainda não definida/);assert.match(target.textContent,/aguarda análise institucional/);assert(target.querySelector('[data-enrollment-action=COMPLETE]').disabled);assert(!target.querySelector('button[type=submit]').disabled);
- target.querySelector('[data-image-choice=DECLINED]').click();await new Promise(setImmediate);assert.deepEqual(actions,['IMAGE']);assert(target.querySelector('[data-enrollment-action=COMPLETE]').disabled);
- target.querySelector('[data-enrollment-action=COMPLETE]').disabled=false;target.querySelector('[data-enrollment-action=COMPLETE]').click();await new Promise(setImmediate);assert.deepEqual(actions,['IMAGE']);
+ const origFd=global.FormData;global.FormData=dom.window.FormData;
+ t.after(()=>{global.FormData=origFd;dom.window.close();});
+ const view=createEnrollmentView({target,client:{open:async()=>({ok:true,data:draft}),read:async()=>({ok:true,data:draft}),submit:async(_r,action)=>{actions.push(action);return {receipt:{state:'COMPLETED'}};}},auth:{capture:()=>1,assert:()=>{}},onActivated:async()=>assert.fail('No activation before institutional decision')});
+ await view.open();
+ assert.match(target.textContent,/Ainda não definida/);assert.match(target.textContent,/aguarda análise institucional/);
+ assert(target.querySelector('[data-enrollment-action=COMPLETE]').disabled);
+ assert(!target.querySelector('[data-enrollment-save-draft]').disabled);
+ target.querySelector('input[name=imageChoice][value=DECLINED]').checked=true;
+ target.querySelector('[data-enrollment-save-draft]').click();await new Promise(setImmediate);
+ assert.deepEqual(actions,['IMAGE']);
+ assert(target.querySelector('[data-enrollment-action=COMPLETE]').disabled);
+ target.querySelector('[data-enrollment-action=COMPLETE]').disabled=false;target.querySelector('[data-enrollment-action=COMPLETE]').click();await new Promise(setImmediate);
+ assert.deepEqual(actions,['IMAGE']);
+});
+
+test('enrollment view completes without optional image, skips persisted steps on retry and keeps consents independent',async t=>{
+ const {createEnrollmentView}=await import('../src/session/enrollment.mjs');
+ const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main');
+ const origFd=global.FormData;global.FormData=dom.window.FormData;
+ t.after(()=>{global.FormData=origFd;dom.window.close();});
+ let current={...full,profile:{...full.profile},missing:[]};
+ let failComplete=true,activated=0;const actions=[];
+ const client={
+  open:async()=>({ok:true,data:current}),
+  read:async()=>({ok:true,data:current}),
+  submit:async(_rev,action,payload)=>{
+   actions.push(action);
+   if(action==='SAVE'){current={...current,profile:{...current.profile,...payload.profile},revision:current.revision+1};return {receipt:{state:'COMPLETED'}};}
+   if(action==='ACKNOWLEDGE'){current={...current,normAcknowledgement:{at:Date.now()},normAcknowledgementCurrent:true,revision:current.revision+1};return {receipt:{state:'COMPLETED'}};}
+   if(action==='COMPLETE'&&failComplete){failComplete=false;throw {code:'SERVICE_UNAVAILABLE'};}
+   return {receipt:{state:'COMPLETED'}};
+  }
+ };
+ const view=createEnrollmentView({target,client,auth:{capture:()=>1,assert:()=>{}},onActivated:async()=>{activated++;}});
+ await view.open();
+ target.querySelector('[name=city]').value='Cuiabá';
+ target.querySelector('[name=city]').dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+ target.querySelector('[data-norm-ack]').checked=true;
+ target.querySelector('[data-norm-ack]').dispatchEvent(new dom.window.Event('change',{bubbles:true}));
+ target.querySelector('[data-enrollment-submit-all]').click();
+ await new Promise(setImmediate);
+ assert.deepEqual(actions,['SAVE','ACKNOWLEDGE','COMPLETE']);
+ assert.equal(target.querySelector('[data-enrollment-feedback]').dataset.enrollmentState,'RECOVERABLE_ERROR');
+ assert.equal(activated,0);
+ assert.ok(target.querySelector('[data-norm-registered]'));
+ // Retrying completion resumes only pending step (COMPLETE) without repeating SAVE/ACKNOWLEDGE or demanding optional image
+ target.querySelector('[data-enrollment-submit-all]').click();
+ await new Promise(setImmediate);
+ assert.deepEqual(actions,['SAVE','ACKNOWLEDGE','COMPLETE','COMPLETE']);
+ assert.equal(activated,1);
 });
 
 test('enrollment view preserves Core error codes without masking and handles all 7 operational states + recovery',async t=>{
  const {createEnrollmentView}=await import('../src/session/enrollment.mjs');
  const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main');
- t.after(()=>dom.window.close());
+ const origFd=global.FormData;global.FormData=dom.window.FormData;
+ t.after(()=>{global.FormData=origFd;dom.window.close();});
  let mode='NORM_ERR',pending=null,activated=0;
+ const readyData={...full,missing:[],normAcknowledgement:{at:Date.now()-1000},normAcknowledgementCurrent:true};
  const client={
-  open:async()=>({ok:true,data:full}),
-  read:async()=>({ok:true,data:full}),
+  open:async()=>({ok:true,data:readyData}),
+  read:async()=>({ok:true,data:readyData}),
   pending:async()=>pending,
   recover:async()=>{
-   if(mode==='RECOVER_NOT_PERSISTED'){pending=null;return {status:'NOT_PERSISTED',data:full};}
+   if(mode==='RECOVER_NOT_PERSISTED'){pending=null;return {status:'NOT_PERSISTED',data:readyData};}
    pending=null;
    return {status:'COMPLETED',dto:{receipt:{state:'COMPLETED'}}};
   },
