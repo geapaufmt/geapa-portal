@@ -2915,6 +2915,7 @@
   }
 
   function atualizarFormularioCriacaoPorModelo(form, modelo) {
+    form._membrosReqSeq = (form._membrosReqSeq || 0) + 1;
     var painel = form.querySelector('[data-modelo-padroes]');
     var secaoEixos = form.querySelector('[data-modelo-eixos]');
     var secaoPessoa = form.querySelector('[data-modelo-pessoa]');
@@ -3019,11 +3020,18 @@
   }
 
   function carregarMembrosApresentadores(form, modelo, forceRefresh) {
+    var reqSeq = (form._membrosReqSeq || 0) + 1;
+    form._membrosReqSeq = reqSeq;
     var select = form.querySelector('[data-modelo-membro-select]');
     var status = form.querySelector('[data-modelo-membro-status]');
     var referencia = form.elements.dataAtividade.value || '';
     var cycleId = form.elements.cycleId ? String(form.elements.cycleId.value || '').trim() : '';
     var cacheKey = modelo.idConfig + '|' + (cycleId || 'AUTO') + '|' + (referencia || 'ATUAL');
+    var isCurrent = function () {
+      var curRef = form.elements.dataAtividade ? (form.elements.dataAtividade.value || '') : '';
+      var curCycle = form.elements.cycleId ? String(form.elements.cycleId.value || '').trim() : '';
+      return form._membrosReqSeq === reqSeq && curRef === referencia && curCycle === cycleId;
+    };
     if (!forceRefresh && membrosApresentadoresCache[cacheKey]) {
       aplicarMembrosApresentadoresNoFormulario(form, membrosApresentadoresCache[cacheKey]);
       return Promise.resolve(membrosApresentadoresCache[cacheKey]);
@@ -3041,14 +3049,19 @@
       if (!resposta.ok) throw criarErroAtividade(resposta);
       var membros = resposta.data && Array.isArray(resposta.data.membros) ? resposta.data.membros : [];
       membrosApresentadoresCache[cacheKey] = membros;
+      if (!isCurrent()) return membros;
       aplicarMembrosApresentadoresNoFormulario(form, membros);
       return membros;
     }).catch(function falhar(erro) {
-      select.innerHTML = '<option value="">Nao foi possivel carregar os membros</option>';
-      status.textContent = erro.message || 'Falha ao carregar membros apresentadores.';
+      if (isCurrent()) {
+        select.innerHTML = '<option value="">Nao foi possivel carregar os membros</option>';
+        status.textContent = erro.message || 'Falha ao carregar membros apresentadores.';
+      }
       throw erro;
     }).finally(function finalizar() {
-      select.disabled = false;
+      if (isCurrent()) {
+        select.disabled = false;
+      }
     });
   }
 

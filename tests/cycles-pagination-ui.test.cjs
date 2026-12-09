@@ -227,8 +227,10 @@ test('cursorPagination disables buttons while loading', async () => {
   a(html.includes('data-cycles-page="refresh" disabled'));
 });
 
-test('atividades.js forwards selected cycleId to /atividades/modelo/membros-apresentadores', () => {
+test('atividades.js forwards selected cycleId and guards stale presenter lookups across cycle switches', () => {
   const src = fs.readFileSync(path.join(root, 'src/modules/atividades.js'), 'utf8');
   a(src.includes("api.apiGet('/atividades/modelo/membros-apresentadores', Object.assign("));
   a(src.includes('cycleId ? { cycleId: cycleId } : {}'));
+  a(src.includes('form._membrosReqSeq = reqSeq;'));
+  a(src.includes('if (!isCurrent()) return membros;'));
 });
