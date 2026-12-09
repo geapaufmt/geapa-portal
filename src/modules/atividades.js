@@ -2915,6 +2915,7 @@
   }
 
   function atualizarFormularioCriacaoPorModelo(form, modelo) {
+    form._membrosReqSeq = (form._membrosReqSeq || 0) + 1;
     var painel = form.querySelector('[data-modelo-padroes]');
     var secaoEixos = form.querySelector('[data-modelo-eixos]');
     var secaoPessoa = form.querySelector('[data-modelo-pessoa]');
@@ -2950,7 +2951,7 @@
     }
 
     painel.innerHTML = montarPainelPadroesModelo(modelo);
-    var contexts=modelo.usageContexts||[];if(contexts.length){painel.insertAdjacentHTML('beforeend','<label>Ciclo de atividades<select name="cycleId" required><option value="">Selecione o ciclo</option>'+contexts.map(function(c){return '<option value="'+ui.escaparHtml(c.id)+'">'+ui.escaparHtml(c.label)+'</option>';}).join('')+'</select></label><div data-cycle-attendance-policy></div><p data-cycle-time-note></p>');var cycleSelect=form.elements.cycleId;cycleSelect.onchange=function(){var c=contexts.find(function(c){return c.id===cycleSelect.value});if(!c)return;var policyHost=painel.querySelector('[data-cycle-attendance-policy]'),policies=c.attendancePolicies||[];policyHost.innerHTML=c.attendanceRequired?'<label>Política de chamada do ciclo<select name="attendancePolicyId" required><option value="">Selecione</option>'+policies.map(function(p){return '<option value="'+ui.escaparHtml(p.id)+'">'+ui.escaparHtml(p.label)+' · revisão '+p.revision+'</option>';}).join('')+'</select></label><p class="section-note">A frequência e os prazos da chamada seguem esta política aprovada para o ciclo.</p>':'';if(c.attendanceRequired){var preferred=policies.find(function(p){return p.preferred});if(preferred||policies.length===1)form.elements.attendancePolicyId.value=(preferred||policies[0]).id;if(!policies.length)policyHost.insertAdjacentHTML('beforeend','<p role="status">Este ciclo ainda não possui política de chamada aprovada.</p>');}['horarioInicio','horarioFim'].forEach(function(key,i){var v=i?c.meetingEndTime:c.meetingStartTime;if(v&&!form.elements[key].value)form.elements[key].value=v;});painel.querySelector('[data-cycle-time-note]').textContent=c.configRevision?'Horários sugeridos pela configuração '+c.configRevision+'. A ocorrência pode ter horário próprio.':'Horário-padrão do ciclo não estabelecido.';};if(contexts.length===1){cycleSelect.value=contexts[0].id;cycleSelect.onchange();}}else painel.insertAdjacentHTML('beforeend','<p class="geapa-detail-note">O ciclo vigente e o semestre letivo serão identificados pelo Core ao validar a data da atividade.</p>');
+    var contexts=modelo.usageContexts||[];if(contexts.length){painel.insertAdjacentHTML('beforeend','<label>Ciclo de atividades<select name="cycleId" required><option value="">Selecione o ciclo</option>'+contexts.map(function(c){return '<option value="'+ui.escaparHtml(c.id)+'">'+ui.escaparHtml(c.label)+'</option>';}).join('')+'</select></label><div data-cycle-attendance-policy></div><p data-cycle-time-note></p>');var cycleSelect=form.elements.cycleId;cycleSelect.onchange=function(){var c=contexts.find(function(c){return c.id===cycleSelect.value});if(isMemberPresentation&&form.elements.dataAtividade.value)carregarMembrosApresentadores(form,modelo,true).catch(function ignorarFalhaExibida(){});if(!c)return;var policyHost=painel.querySelector('[data-cycle-attendance-policy]'),policies=c.attendancePolicies||[];policyHost.innerHTML=c.attendanceRequired?'<label>Política de chamada do ciclo<select name="attendancePolicyId" required><option value="">Selecione</option>'+policies.map(function(p){return '<option value="'+ui.escaparHtml(p.id)+'">'+ui.escaparHtml(p.label)+' · revisão '+p.revision+'</option>';}).join('')+'</select></label><p class="section-note">A frequência e os prazos da chamada seguem esta política aprovada para o ciclo.</p>':'';if(c.attendanceRequired){var preferred=policies.find(function(p){return p.preferred});if(preferred||policies.length===1)form.elements.attendancePolicyId.value=(preferred||policies[0]).id;if(!policies.length)policyHost.insertAdjacentHTML('beforeend','<p role="status">Este ciclo ainda não possui política de chamada aprovada.</p>');}['horarioInicio','horarioFim'].forEach(function(key,i){var v=i?c.meetingEndTime:c.meetingStartTime;if(v&&!form.elements[key].value)form.elements[key].value=v;});painel.querySelector('[data-cycle-time-note]').textContent=c.configRevision?'Horários sugeridos pela configuração '+c.configRevision+'. A ocorrência pode ter horário próprio.':'Horário-padrão do ciclo não estabelecido.';};if(contexts.length===1){cycleSelect.value=contexts[0].id;cycleSelect.onchange();}}else painel.insertAdjacentHTML('beforeend','<p class="geapa-detail-note">O ciclo vigente e o semestre letivo serão identificados pelo Core ao validar a data da atividade.</p>');
     titulo.required = !isMemberPresentation && modelo.exigeTituloPublico === true;
     tituloLabel.hidden = isMemberPresentation;
     descricaoPublicaLabel.hidden = isMemberPresentation;
@@ -3019,12 +3020,21 @@
   }
 
   function carregarMembrosApresentadores(form, modelo, forceRefresh) {
+    var reqSeq = (form._membrosReqSeq || 0) + 1;
+    form._membrosReqSeq = reqSeq;
     var select = form.querySelector('[data-modelo-membro-select]');
     var status = form.querySelector('[data-modelo-membro-status]');
     var referencia = form.elements.dataAtividade.value || '';
-    var cacheKey = modelo.idConfig + '|' + (referencia || 'ATUAL');
+    var cycleId = form.elements.cycleId ? String(form.elements.cycleId.value || '').trim() : '';
+    var cacheKey = modelo.idConfig + '|' + (cycleId || 'AUTO') + '|' + (referencia || 'ATUAL');
+    var isCurrent = function () {
+      var curRef = form.elements.dataAtividade ? (form.elements.dataAtividade.value || '') : '';
+      var curCycle = form.elements.cycleId ? String(form.elements.cycleId.value || '').trim() : '';
+      return form._membrosReqSeq === reqSeq && curRef === referencia && curCycle === cycleId;
+    };
     if (!forceRefresh && membrosApresentadoresCache[cacheKey]) {
       aplicarMembrosApresentadoresNoFormulario(form, membrosApresentadoresCache[cacheKey]);
+      select.disabled = false;
       return Promise.resolve(membrosApresentadoresCache[cacheKey]);
     }
 
@@ -3033,21 +3043,26 @@
     select.disabled = true;
     select.innerHTML = '<option value="">Carregando membros...</option>';
     status.textContent = '';
-    return api.apiGet('/atividades/modelo/membros-apresentadores', {
+    return api.apiGet('/atividades/modelo/membros-apresentadores', Object.assign({
       idConfig: modelo.idConfig,
       referencia: referencia
-    }).then(function tratar(resposta) {
+    }, cycleId ? { cycleId: cycleId } : {})).then(function tratar(resposta) {
       if (!resposta.ok) throw criarErroAtividade(resposta);
       var membros = resposta.data && Array.isArray(resposta.data.membros) ? resposta.data.membros : [];
       membrosApresentadoresCache[cacheKey] = membros;
+      if (!isCurrent()) return membros;
       aplicarMembrosApresentadoresNoFormulario(form, membros);
       return membros;
     }).catch(function falhar(erro) {
-      select.innerHTML = '<option value="">Nao foi possivel carregar os membros</option>';
-      status.textContent = erro.message || 'Falha ao carregar membros apresentadores.';
+      if (isCurrent()) {
+        select.innerHTML = '<option value="">Nao foi possivel carregar os membros</option>';
+        status.textContent = erro.message || 'Falha ao carregar membros apresentadores.';
+      }
       throw erro;
     }).finally(function finalizar() {
-      select.disabled = false;
+      if (isCurrent()) {
+        select.disabled = false;
+      }
     });
   }
 

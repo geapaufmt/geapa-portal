@@ -14,7 +14,10 @@ export {
   summary,
   pagination,
   cursorPagination,
+  createCursorPaginationState,
   type CursorPaginationOptions,
+  type CursorPaginationEnvelope,
+  type CursorPaginationState,
   badge,
   fact,
   type RecordCard,
@@ -69,6 +72,7 @@ import {
   summary,
   pagination,
   cursorPagination,
+  createCursorPaginationState,
   badge,
   fact,
   card,
@@ -119,6 +123,7 @@ declare global {
       summary: typeof summary;
       pagination: typeof pagination;
       cursorPagination: typeof cursorPagination;
+      createCursorPaginationState: typeof createCursorPaginationState;
       ordered: typeof ordered;
       pageOf: typeof pageOf;
       badge: typeof badge;
@@ -175,6 +180,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     summary,
     pagination,
     cursorPagination,
+    createCursorPaginationState,
     ordered,
     pageOf,
     badge,
