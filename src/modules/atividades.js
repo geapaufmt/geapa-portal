@@ -3034,6 +3034,7 @@
     };
     if (!forceRefresh && membrosApresentadoresCache[cacheKey]) {
       aplicarMembrosApresentadoresNoFormulario(form, membrosApresentadoresCache[cacheKey]);
+      select.disabled = false;
       return Promise.resolve(membrosApresentadoresCache[cacheKey]);
     }
 

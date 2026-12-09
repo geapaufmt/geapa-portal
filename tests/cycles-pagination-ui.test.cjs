@@ -227,10 +227,56 @@ test('cursorPagination disables buttons while loading', async () => {
   a(html.includes('data-cycles-page="refresh" disabled'));
 });
 
-test('atividades.js forwards selected cycleId and guards stale presenter lookups across cycle switches', () => {
+test('atividades.js forwards selected cycleId, guards stale presenter lookups across cycle switches, and re-enables selector on cached switch', async () => {
+  const vm = require('node:vm');
   const src = fs.readFileSync(path.join(root, 'src/modules/atividades.js'), 'utf8');
   a(src.includes("api.apiGet('/atividades/modelo/membros-apresentadores', Object.assign("));
   a(src.includes('cycleId ? { cycleId: cycleId } : {}'));
-  a(src.includes('form._membrosReqSeq = reqSeq;'));
-  a(src.includes('if (!isCurrent()) return membros;'));
+
+  const start = src.indexOf('  function carregarMembrosApresentadores(');
+  const end = src.indexOf('  function preencherMembroApresentadorSelecionado(', start);
+  const snippet = end > start ? src.slice(start, end) : src.slice(start, src.indexOf('  }', src.indexOf('  function aplicarMembro', start)) + 3);
+  a(start > 0 && snippet.includes('aplicarMembrosApresentadoresNoFormulario'));
+
+  const dom = new JSDOM('<form><input name="dataAtividade" value="2026-06-15"><select name="cycleId"><option value="CYC_A">A</option><option value="CYC_B">B</option></select><select data-modelo-membro-select></select><small data-modelo-membro-status></small></form>');
+  const form = dom.window.document.querySelector('form');
+  const pending = {};
+  const ctx = vm.createContext({
+    membrosApresentadoresCache: {},
+    ui: { escaparHtml: s => String(s ?? '') },
+    preencherMembroApresentadorSelecionado: () => {},
+    criarErroAtividade: r => Error(r.message || 'ERR'),
+    api: {
+      apiGet(_route, params) {
+        return new Promise(resolve => { pending[params.cycleId] = resolve; });
+      }
+    }
+  });
+  vm.runInContext(snippet, ctx);
+  const modelo = { idConfig: 'TYP_1' };
+
+  // 1) Seed CYC_B into cache cleanly
+  form.elements.cycleId.value = 'CYC_B';
+  const pB = ctx.carregarMembrosApresentadores(form, modelo, false);
+  pending.CYC_B({ ok: true, data: { membros: [{ idPessoa: 'P_B', nomeExibicao: 'Membro B', elegivelApresentacao: true }] } });
+  await pB;
+  a.equal(form.querySelector('[data-modelo-membro-select]').disabled, false);
+  a(form.querySelector('[data-modelo-membro-select]').innerHTML.includes('P_B'));
+
+  // 2) Start slow lookup on CYC_A (disables selector), then switch to cached CYC_B before CYC_A resolves
+  form.elements.cycleId.value = 'CYC_A';
+  const pA = ctx.carregarMembrosApresentadores(form, modelo, false);
+  a.equal(form.querySelector('[data-modelo-membro-select]').disabled, true);
+
+  form.elements.cycleId.value = 'CYC_B';
+  await ctx.carregarMembrosApresentadores(form, modelo, false);
+  a.equal(form.querySelector('[data-modelo-membro-select]').disabled, false);
+  a(form.querySelector('[data-modelo-membro-select]').innerHTML.includes('P_B'));
+
+  // 3) Late resolution of CYC_A must NOT overwrite CYC_B or change disabled state
+  pending.CYC_A({ ok: true, data: { membros: [{ idPessoa: 'P_A', nomeExibicao: 'Membro A', elegivelApresentacao: true }] } });
+  await pA;
+  a.equal(form.querySelector('[data-modelo-membro-select]').disabled, false);
+  a(form.querySelector('[data-modelo-membro-select]').innerHTML.includes('P_B'));
+  a(!form.querySelector('[data-modelo-membro-select]').innerHTML.includes('P_A'));
 });
