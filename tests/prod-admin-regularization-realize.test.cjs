@@ -154,7 +154,7 @@ test('Frente B: 7 institutional receipt channels, dynamic Outro complement, 3 da
     form.elements.receivedDate.value = '2026-12-20';
     a.throws(() => m.receiptEvidence(new dom.window.FormData(form), Date.parse('2026-12-06T20:00:00Z')), /não futura/i);
 
-    // UNKNOWN_HISTORICAL hides and disables both date inputs and sends receivedAt: null
+    // UNKNOWN_HISTORICAL hides and disables both date inputs and omits receivedAt
     form.elements.receiptChannel.value = 'Acervo histórico do GEAPA';
     form.elements.receiptComplement.value = '';
     form.elements.receivedAtPrecision.value = 'UNKNOWN_HISTORICAL';
@@ -162,7 +162,7 @@ test('Frente B: 7 institutional receipt channels, dynamic Outro complement, 3 da
     a.equal(form.elements.receivedAt.disabled, true);
     a.equal(form.elements.receivedDate.disabled, true);
     const evUnknown = m.receiptEvidence(new dom.window.FormData(form));
-    a.deepEqual(evUnknown, { reference: 'Acervo histórico do GEAPA', receivedAt: null, receivedAtPrecision: 'UNKNOWN_HISTORICAL' });
+    a.deepEqual(evUnknown, { reference: 'Acervo histórico do GEAPA', receivedAtPrecision: 'UNKNOWN_HISTORICAL' });
   }
 });
 
