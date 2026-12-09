@@ -35,7 +35,7 @@ function classifyState(code){if(PENDING_CODES.has(code))return 'PENDING_CONFIRMA
 const date=v=>new Date(v).toLocaleString('pt-BR',{timeZone:'America/Cuiaba'});
 export function enrollmentProfile(entries,previous,communications){
  const profile={},axes=[];
- for(const [key,value]of entries){if(key==='optionalCommunications')continue;if(key==='interestAxisIds'){axes.push(String(value));continue;}profile[key]=String(value).trim();}
+ for(const [key,value]of entries){if(key==='optionalCommunications'||key==='imageChoice')continue;if(key==='interestAxisIds'){axes.push(String(value));continue;}profile[key]=String(value).trim();}
  profile.countryCode=profile.countryCode.toUpperCase();if(profile.countryCode!=='BR')profile.stateCode='';
  if(['countryCode','stateCode','city'].some(k=>profile[k]!==String(previous[k]||'')))profile.municipalityCode='';
  if(entries.some(([k])=>k==='interestAxesAvailable')){delete profile.interestAxesAvailable;profile.interestAxisIds=axes;}
@@ -54,24 +54,31 @@ export function enrollmentFieldErrors(p,today=new Date().toLocaleDateString('en-
 }
 export function enrollmentHtml(v){
  if(v.terminal){const messages={DECLINED:'Seu convite foi recusado. Nenhum vínculo foi ativado.',CANCELLED:'O convite foi cancelado pela administração. Consulte a Diretoria.',EXPIRED:'O prazo deste convite expirou. Solicite o reenvio à Diretoria.',COMPLETED:'Seu cadastro foi concluído e o vínculo foi ativado.'};return '<h2>Situação do ingresso</h2><p>'+esc(messages[v.status]||'Convite indisponível.')+'</p>'+(v.status==='COMPLETED'?'<button class="primary-button" data-enrollment-enter>Entrar no Portal</button>':'');}
- const field=(name,label,type='text')=>`<label><span>${esc(label)}</span><input name="${name}" type="${type}" value="${esc(v.profile[name]||'')}" ${name==='birthDate'?'max="'+new Date().toISOString().slice(0,10)+'"':''}><small data-field-error="${name}"></small></label>`;
+ const req='<span class="enrollment-required-mark" aria-hidden="true">*</span>';
+ const field=(name,label,type='text',required=false)=>`<label><span>${esc(label)}${required?req:''}</span><input name="${name}" type="${type}" value="${esc(v.profile[name]||'')}" ${name==='birthDate'?'max="'+new Date().toISOString().slice(0,10)+'"':''} ${required?'required':''}><small data-field-error="${name}"></small></label>`;
  const terms=(v.norms||[]).map(n=>`<li><a href="${/^https:\/\//.test(n.pdfUrl)?esc(n.pdfUrl):'#'}" target="_blank" rel="noopener noreferrer">${esc(n.label)} — ${esc(n.version)}</a></li>`).join('');
  const summary=`<h2>Ingresso no GEAPA</h2><dl class="summary-grid"><dt>Nome completo</dt><dd>${esc(v.registration.fullName)}</dd><dt>E-mail</dt><dd>${esc(v.registration.email)}</dd><dt>RGA</dt><dd>${esc(v.registration.rga)}</dd><dt>Categoria de ingresso</dt><dd>${esc(({MEMBRO_INGRESSANTE:'Membro ingressante',MEMBRO_EFETIVO:'Membro efetivo'})[v.membershipType]||'Ainda não definida')}</dd>${v.entrySemester?`<dt>Semestre de entrada na universidade</dt><dd>${esc(v.entrySemester.year)}/${esc(v.entrySemester.semester)}</dd>`:''}<dt>Telefone/WhatsApp</dt><dd>${esc(v.registration.phone)}</dd></dl><p>Confira os dados. Se houver erro na identificação, solicite a correção à Diretoria.</p><p>Convite disponível até ${esc(date(v.expiresAt))}.</p>`;
  const course=v.courses?.find(c=>c.id===v.profile?.courseId);
  const courseLabel=c=>[c.name,c.institution,c.campus].filter(Boolean).join(' · ');
  const academic=course&&(v.courseConfirmed||v.courses.length===1)?'<p>'+esc(courseLabel(course))+'</p>':
-  `<label><span>Curso</span><select name="courseId"><option value="">Selecione</option>${(v.courses||[]).map(c=>`<option value="${esc(c.id)}" ${v.profile.courseId===c.id?'selected':''}>${esc(courseLabel(c))}</option>`).join('')}</select><small data-field-error="courseId"></small></label>`;
- const footer='<div role="status" aria-live="polite" data-enrollment-feedback data-enrollment-state=""></div><div class="profile-form-actions" data-enrollment-recovery-actions hidden><button type="button" class="secondary-button" data-enrollment-recover>Verificar confirmação</button></div>';
+  `<label><span>Curso${req}</span><select name="courseId" required><option value="">Selecione</option>${(v.courses||[]).map(c=>`<option value="${esc(c.id)}" ${v.profile.courseId===c.id?'selected':''}>${esc(courseLabel(c))}</option>`).join('')}</select><small data-field-error="courseId"></small></label>`;
+ const footer='<div class="enrollment-status-banner" role="status" aria-live="polite" data-enrollment-feedback data-enrollment-state=""></div><div class="profile-form-actions" data-enrollment-recovery-actions hidden><button type="button" class="secondary-button" data-enrollment-recover>Verificar confirmação</button></div>';
  if(v.status==='INVITED')return summary+'<p>O aceite permite completar seu cadastro. O vínculo será ativado após a conclusão.</p><div class="profile-form-actions"><button class="primary-button" data-enrollment-action="ACCEPT">Aceitar convite</button><button class="secondary-button" data-enrollment-decline>Recusar convite</button></div><div data-decline-confirm hidden><p>Confirma a recusa do convite? Seu vínculo não será ativado.</p><button class="secondary-button" data-enrollment-action="DECLINE">Confirmar recusa</button><button class="secondary-button" data-decline-back>Voltar</button></div>'+footer;
- return summary+`<p>${v.missing.length?'Pendências: '+esc(v.missing.map(k=>labels[k]||k).join(', '))+'.':'Dados obrigatórios preenchidos.'} Você pode salvar e continuar depois.</p>
- <form data-enrollment-form novalidate><h3>Dados pessoais e origem</h3><div class="member-registration-grid">${field('cpf','CPF')}${field('birthDate','Data de nascimento','date')}${field('countryCode','País de origem (código de duas letras)')}
- <label data-origin-state><span>Estado de origem (brasileiros)</span><select name="stateCode"><option value="">Selecione</option>${states.map(s=>`<option value="${s}" ${v.profile.stateCode===s?'selected':''}>${s}</option>`).join('')}</select><small data-field-error="stateCode"></small></label>${field('city','Cidade de origem')}</div>
- <h3>Dados acadêmicos</h3>${academic}
- <details><summary>Dados opcionais</summary><div class="member-registration-grid">${field('displayName','Nome de exibição')}${field('instagram','Instagram')}${field('lattes','Currículo Lattes','url')}${field('orcid','ORCID')}${field('linkedin','LinkedIn','url')}${field('photoUrl','Link da foto de perfil','url')}</div><label><span>Breve histórico acadêmico</span><textarea name="academicBio" maxlength="3000">${esc(v.profile.academicBio)}</textarea></label><label><input name="optionalCommunications" type="checkbox" ${v.profile.optionalCommunications===true?'checked':''}> Desejo receber comunicações não essenciais</label><p>A foto de perfil e as preferências de comunicação são independentes da autorização de imagem.</p></details>
- ${v.interestAxes?.length?`<fieldset><legend>Eixos temáticos de interesse — opcional</legend><input type="hidden" name="interestAxesAvailable" value="true">${v.interestAxes.map(axis=>`<label><input type="checkbox" name="interestAxisIds" value="${esc(axis.id)}" ${(v.profile.interestAxisIds||[]).includes(axis.id)?'checked':''}> ${esc(axis.name)}</label>`).join('')}</fieldset>`:''}<button type="submit" class="primary-button">Salvar cadastro e continuar depois</button></form>
- <section><h3>Ciência das normas</h3>${v.termsUnavailable?'<p>As versões vigentes estão indisponíveis. Você pode salvar seus dados e voltar para registrar a ciência.</p>':`<ul>${terms}</ul>${v.normAcknowledgement?'<p>Ciência registrada em '+esc(date(v.normAcknowledgement.at))+'.</p>':''}<label><input type="checkbox" data-norm-ack> ${esc(v.acknowledgement)}</label><button class="secondary-button" data-enrollment-action="ACKNOWLEDGE">Registrar ciência das normas</button>`}</section>
- ${v.imageTerm?`<section><h3>Uso de imagem, voz e nome — opcional</h3><p>${esc(v.imageTerm.text)}</p><p>Finalidade: ${esc(v.imageTerm.purpose)}</p><p>Recusar ou revogar esta autorização não impede seu ingresso.</p><p>Manifestação atual: ${esc(({GRANTED:'Autorizado',DECLINED:'Não autorizado',REVOKED:'Revogado'})[v.imageManifestation?.state]||'Não informada')}</p><label><input type="checkbox" data-image-ack> Autorizo expressamente o uso descrito acima.</label><div class="profile-form-actions"><button class="secondary-button" data-image-choice="GRANTED">Registrar autorização</button><button class="secondary-button" data-image-choice="DECLINED">Não autorizar</button>${v.imageManifestation?.state==='GRANTED'?'<button class="secondary-button" data-image-choice="REVOKED">Revogar autorização</button>':''}</div></section>`:''}
- ${v.admissionApprovalPending?'<p role="status">Você pode salvar seus dados. A confirmação do ingresso aguarda análise institucional.</p>':''}<div class="profile-form-actions"><button class="primary-button" data-enrollment-action="COMPLETE" ${v.termsUnavailable||v.admissionApprovalPending?'disabled':''}>Concluir cadastro e confirmar ingresso</button><button class="secondary-button" data-enrollment-reload>Atualizar situação</button></div>${footer}`;
+ const imageStateLabels={GRANTED:'Autorizado',DECLINED:'Não autorizado',REVOKED:'Revogado'};
+ const imageCurrent=imageStateLabels[v.imageManifestation?.state]||'Não informada';
+ const normCurrent=Boolean(v.normAcknowledgementCurrent??v.normAcknowledgement);
+ return summary+`<p>${v.missing.length?'Pendências: '+esc(v.missing.map(k=>labels[k]||k).join(', '))+'.':'Dados obrigatórios preenchidos.'} Preencha os dados, revise as declarações e conclua em uma única etapa.</p>
+ <p class="enrollment-legend">Campos com <span class="enrollment-required-mark" aria-hidden="true">*</span> e a ciência das normas são obrigatórios para ingresso.</p>
+ <form data-enrollment-form novalidate>
+ <section class="member-registration-section"><h3>Dados pessoais e origem</h3><div class="member-registration-grid">${field('cpf','CPF','text',true)}${field('birthDate','Data de nascimento','date',true)}${field('countryCode','País de origem (código de duas letras)','text',true)}
+ <label data-origin-state><span>Estado de origem (brasileiros)${req}</span><select name="stateCode"><option value="">Selecione</option>${states.map(s=>`<option value="${s}" ${v.profile.stateCode===s?'selected':''}>${s}</option>`).join('')}</select><small data-field-error="stateCode"></small></label>${field('city','Cidade de origem','text',true)}</div></section>
+ <section class="member-registration-section"><h3>Dados acadêmicos</h3>${academic}</section>
+ <section class="member-registration-section"><details><summary>Dados opcionais</summary><div class="member-registration-grid">${field('displayName','Nome de exibição')}${field('instagram','Instagram')}${field('lattes','Currículo Lattes','url')}${field('orcid','ORCID')}${field('linkedin','LinkedIn','url')}${field('photoUrl','Link da foto de perfil','url')}</div><label><span>Breve histórico acadêmico</span><textarea name="academicBio" maxlength="3000">${esc(v.profile.academicBio)}</textarea></label><label class="member-registration-check"><input name="optionalCommunications" type="checkbox" ${v.profile.optionalCommunications===true?'checked':''}><span>Desejo receber comunicações não essenciais (opcional)</span></label><p>A foto de perfil e as preferências de comunicação são independentes da autorização de imagem.</p></details>
+ ${v.interestAxes?.length?`<fieldset><legend>Eixos temáticos de interesse — opcional</legend><input type="hidden" name="interestAxesAvailable" value="true">${v.interestAxes.map(axis=>`<label class="member-registration-check"><input type="checkbox" name="interestAxisIds" value="${esc(axis.id)}" ${(v.profile.interestAxisIds||[]).includes(axis.id)?'checked':''}><span>${esc(axis.name)}</span></label>`).join('')}</fieldset>`:''}</section>
+ <section class="member-registration-section"><h3>Ciência das normas institucionais — obrigatório</h3>${v.termsUnavailable?'<p>As versões vigentes estão indisponíveis no momento. Você pode salvar um rascunho e voltar para concluir.</p>':`<ul>${terms}</ul>${normCurrent?`<p class="member-registration-progress" data-norm-registered>Ciência das normas vigentes já registrada${v.normAcknowledgement?.at?' em '+esc(date(v.normAcknowledgement.at)):''}.</p>`:`${v.normAcknowledgement?'<p>As normas institucionais vigentes foram atualizadas desde sua ciência anterior em '+esc(date(v.normAcknowledgement.at))+'. Registre nova ciência para concluir.</p>':''}<label class="member-registration-check"><input type="checkbox" data-norm-ack><span>${esc(v.acknowledgement)}</span></label><small data-field-error="normAck"></small>`}`}</section>
+ ${v.imageTerm?`<section class="member-registration-section"><h3>Uso de imagem, voz e nome — opcional</h3><p>${esc(v.imageTerm.text)}</p><p>Finalidade: ${esc(v.imageTerm.purpose)}</p><p>Esta manifestação é opcional e independente da ciência das normas. Recusar ou revogar não impede seu ingresso.</p><p>Manifestação atual: <strong>${esc(imageCurrent)}</strong></p><fieldset class="member-registration-modalities"><legend>Escolha opcional sobre uso de imagem</legend><label class="member-registration-modality"><input type="radio" name="imageChoice" value="GRANTED"><span class="member-registration-modality-title">Autorizo expressamente o uso descrito acima</span><span class="member-registration-modality-desc">Sua permissão para divulgação institucional nas finalidades informadas.</span></label><label class="member-registration-modality"><input type="radio" name="imageChoice" value="DECLINED"><span class="member-registration-modality-title">Não autorizo o uso de imagem, voz e nome</span><span class="member-registration-modality-desc">Você ingressa normalmente sem conceder autorização de imagem.</span></label>${v.imageManifestation?.state==='GRANTED'?'<label class="member-registration-modality"><input type="radio" name="imageChoice" value="REVOKED"><span class="member-registration-modality-title">Revogar autorização concedida anteriormente</span></label>':''}</fieldset></section>`:''}
+ ${v.admissionApprovalPending?'<p role="status">Você pode salvar seu rascunho. A confirmação definitiva do ingresso aguarda análise institucional.</p>':`<p class="enrollment-submit-hint">Ao concluir, seus dados, a ciência das normas e suas manifestações serão registrados em uma única etapa.</p>`}
+ <div class="profile-form-actions"><button type="button" class="primary-button" data-enrollment-action="COMPLETE" data-enrollment-submit-all ${v.termsUnavailable||v.admissionApprovalPending?'disabled':''}>Concluir cadastro e confirmar ingresso</button><button type="submit" class="secondary-button" data-enrollment-save-draft>Salvar rascunho</button><button type="button" class="secondary-button" data-enrollment-reload>Atualizar situação</button></div></form>${footer}`;
 }
  export function createEnrollmentView({target,client,auth,onActivated}){
  let data=null,dirty=false,busy=false,serial=0,active=false,pendingAction=null,pendingFormSnapshot=null;
@@ -84,16 +91,29 @@ export function enrollmentHtml(v){
  };
  const feedback=message=>setStatus('',message,false);
  function render(){target.innerHTML=enrollmentHtml(data);dirty=false;adaptOrigin();}
+ function profileChanged(next,prev){
+  for(const k of Object.keys(next||{})){
+   if(k==='municipalityCode')continue;
+   if(k==='interestAxisIds'){if([...(next?.interestAxisIds||[])].join('\u0000')!==[...(prev?.interestAxisIds||[])].join('\u0000'))return true;continue;}
+   if(k==='optionalCommunications'){if(Boolean(next?.[k])!==Boolean(prev?.[k]))return true;continue;}
+   if(String(next?.[k]??'')!==String(prev?.[k]??''))return true;
+  }
+  return false;
+ }
  function captureFormDraft(){
   const form=target.querySelector('[data-enrollment-form]');
   if(!form||!dirty)return null;
   return {
-   values:Object.fromEntries([...form.elements].filter(el=>el.name&&el.type!=='checkbox'&&el.type!=='hidden').map(el=>[el.name,el.value])),
+   values:Object.fromEntries([...form.elements].filter(el=>el.name&&el.type!=='checkbox'&&el.type!=='radio'&&el.type!=='hidden').map(el=>[el.name,el.value])),
    optionalCommunications:Boolean(form.elements.optionalCommunications?.checked),
    interestAxisIds:[...form.querySelectorAll('input[name="interestAxisIds"]:checked')].map(el=>el.value),
    normAck:Boolean(target.querySelector('[data-norm-ack]')?.checked),
-   imageAck:Boolean(target.querySelector('[data-image-ack]')?.checked)
+   imageChoice:target.querySelector('input[name="imageChoice"]:checked')?.value||''
   };
+ }
+ function restoreSelections({normAck,imageChoice}){
+  const normEl=target.querySelector('[data-norm-ack]');if(normEl&&normAck){normEl.checked=true;dirty=true;}
+  if(imageChoice){const radio=target.querySelector(`input[name="imageChoice"][value="${imageChoice}"]`);if(radio){radio.checked=true;dirty=true;}}
  }
  function restoreFormDraft(draft){
   if(!draft)return;
@@ -106,8 +126,7 @@ export function enrollmentHtml(v){
   if(form.elements.optionalCommunications)form.elements.optionalCommunications.checked=draft.optionalCommunications;
   const axes=new Set(draft.interestAxisIds||[]);
   form.querySelectorAll('input[name="interestAxisIds"]').forEach(el=>{el.checked=axes.has(el.value);});
-  const normEl=target.querySelector('[data-norm-ack]');if(normEl)normEl.checked=draft.normAck;
-  const imgEl=target.querySelector('[data-image-ack]');if(imgEl)imgEl.checked=draft.imageAck;
+  restoreSelections(draft);
   dirty=true;adaptOrigin();
  }
  function adaptOrigin(){const form=target.querySelector('form'),state=form?.querySelector('[data-origin-state]');if(state)state.hidden=!!form.elements.countryCode.value.trim()&&form.elements.countryCode.value.trim().toUpperCase()!=='BR';}
@@ -153,7 +172,8 @@ export function enrollmentHtml(v){
    }
    if(result?.status==='COMPLETED'||result?.dto?.receipt?.state==='COMPLETED'){
     const currentDraft=captureFormDraft();
-    const hasNewerEdits=Boolean(currentDraft)&&(actionKind!=='SAVE'||!pendingFormSnapshot||JSON.stringify(currentDraft)!==JSON.stringify(pendingFormSnapshot));
+    const profileEq=(a,b)=>JSON.stringify({v:a?.values,o:a?.optionalCommunications,x:a?.interestAxisIds})===JSON.stringify({v:b?.values,o:b?.optionalCommunications,x:b?.interestAxisIds});
+    const hasNewerEdits=Boolean(currentDraft)&&(actionKind!=='SAVE'||!pendingFormSnapshot||!profileEq(currentDraft,pendingFormSnapshot));
     pendingAction=null;pendingFormSnapshot=null;
     if(actionKind==='COMPLETE'){
      target.innerHTML='<h2 data-enrollment-state="COMPLETED">Cadastro concluído</h2><p>Seu cadastro foi concluído e o vínculo foi ativado.</p><button class="primary-button" data-enrollment-enter>Entrar no Portal</button>';
@@ -163,7 +183,9 @@ export function enrollmentHtml(v){
      target.innerHTML='<h2 data-enrollment-state="COMPLETED">Convite recusado</h2><p>Sua decisão foi registrada. Nenhum vínculo foi ativado.</p>';
      data=null;return;
     }
-    await reloadInFlight({preserveDraft:hasNewerEdits});setStatus('COMPLETED','Registro anterior confirmado e salvo.',false);return;
+    const ok=await reloadInFlight({preserveDraft:hasNewerEdits});
+    if(ok&&!hasNewerEdits&&currentDraft)restoreSelections({normAck:actionKind==='SAVE'&&currentDraft.normAck,imageChoice:actionKind!=='IMAGE'?currentDraft.imageChoice:''});
+    setStatus('COMPLETED','Registro anterior confirmado e salvo.',false);return;
    }
    if(result?.status==='FAILED'||result?.dto?.receipt?.state==='FAILED'){
     const code=result?.dto?.receipt?.code||'VALIDATION_ERROR';
@@ -194,15 +216,9 @@ export function enrollmentHtml(v){
  }
  async function action(kind,payload={}){
   if(busy||!data)return;
-  if(kind==='COMPLETE'&&data.admissionApprovalPending){setStatus('DEFINITIVE_ERROR',errors.ADMISSION_APPROVAL_REQUIRED,false);return;}
-  if(kind==='SAVE'){
-   const fieldErrs=enrollmentFieldErrors(payload.profile);target.querySelectorAll('[data-field-error]').forEach(el=>el.textContent=fieldErrs[el.dataset.fieldError]||'');
-   if(Object.keys(fieldErrs).length){setStatus('DEFINITIVE_ERROR','Confira os campos indicados. Seus dados foram preservados.',false);target.querySelector('[name="'+Object.keys(fieldErrs)[0]+'"]')?.focus();return;}
-  }
-  if(dirty&&kind!=='SAVE'){setStatus('DEFINITIVE_ERROR','Salve os dados preenchidos antes de continuar.',false);return;}
+  if(kind==='COMPLETE'){return submitPipeline({finish:true});}
   const ticket=auth.capture();let version=serial;busy=true;target.querySelectorAll('button').forEach(b=>b.disabled=true);
   const reloadInFlight=opts=>{version=serial+1;return load(false,opts);};
-  if(kind==='SAVE')pendingFormSnapshot=captureFormDraft();
   setStatus('PREPARING','Preparando envio…',false);
   try{
    setStatus('SENDING','Enviando operação para o Core…',false);
@@ -215,7 +231,6 @@ export function enrollmentHtml(v){
    }
    pendingAction=null;pendingFormSnapshot=null;
    if(kind==='DECLINE'){target.innerHTML='<h2 data-enrollment-state="COMPLETED">Convite recusado</h2><p>Sua decisão foi registrada. Nenhum vínculo foi ativado.</p>';data=null;return;}
-   if(kind==='COMPLETE'){target.innerHTML='<h2 data-enrollment-state="COMPLETED">Cadastro concluído</h2><p>Seu cadastro foi concluído e o vínculo foi ativado.</p><button class="primary-button" data-enrollment-enter>Entrar no Portal</button>';data=null;await onActivated();return;}
    await reloadInFlight();setStatus('COMPLETED','Registro salvo.',false);
   }catch(error){
    if(version===serial){
@@ -223,19 +238,108 @@ export function enrollmentHtml(v){
     const state=classifyState(code);
     if(state==='PENDING_CONFIRMATION')pendingAction=kind;
     setStatus(state,errors[code]||('Não foi possível confirmar a operação ('+code+'). Os campos foram preservados.'),state==='PENDING_CONFIRMATION');
-    if(kind==='COMPLETE'&&code==='VALIDATION_ERROR'){
-     for(const name of data?.missing||[]){const el=target.querySelector('[data-field-error="'+name+'"]');if(el)el.textContent='Preencha e salve este campo.';}
-    }
    }
   }
   finally{busy=false;if(version===serial)target.querySelectorAll('button').forEach(b=>b.disabled=b.dataset.enrollmentAction==='COMPLETE'&&!!(data?.termsUnavailable||data?.admissionApprovalPending));}
  }
+ async function submitPipeline({finish}){
+  if(busy||!data)return;
+  if(finish&&data.admissionApprovalPending){setStatus('DEFINITIVE_ERROR',errors.ADMISSION_APPROVAL_REQUIRED,false);return;}
+  if(finish&&data.termsUnavailable){setStatus('DEFINITIVE_ERROR',errors.NORM_ACKNOWLEDGEMENT_REQUIRED,false);return;}
+  const form=target.querySelector('[data-enrollment-form]');if(!form)return;
+  const profile=enrollmentProfile([...new FormData(form)],data.profile,Boolean(form.elements.optionalCommunications?.checked));
+  const fieldErrs=enrollmentFieldErrors(profile);
+  const normAlreadyAccepted=Boolean(data.normAcknowledgementCurrent??data.normAcknowledgement);
+  const normAckEl=target.querySelector('[data-norm-ack]');
+  const normChecked=Boolean(normAckEl?.checked);
+  const imageChoice=target.querySelector('input[name="imageChoice"]:checked')?.value||'';
+  if(finish){
+   const reqKeys=new Set(data.missing||[]);
+   for(const k of ['cpf','birthDate','countryCode','city','courseId']){
+    if(String(data.profile?.[k]??'').trim()&&(k!=='courseId'||form.elements.courseId))reqKeys.add(k);
+   }
+   if(profile.countryCode==='BR')reqKeys.add('stateCode');
+   for(const k of reqKeys){
+    if(k==='stateCode'&&profile.countryCode!=='BR')continue;
+    if(!String(profile[k]??'').trim()&&!fieldErrs[k])fieldErrs[k]='Preencha este campo obrigatório.';
+   }
+  }
+  const normMissing=finish&&!normAlreadyAccepted&&!normChecked;
+  target.querySelectorAll('[data-field-error]').forEach(el=>{
+   if(el.dataset.fieldError==='normAck'){el.textContent=normMissing?'Marque a ciência das normas institucionais.':'';return;}
+   el.textContent=fieldErrs[el.dataset.fieldError]||'';
+  });
+  if(Object.keys(fieldErrs).length||normMissing){
+   setStatus('DEFINITIVE_ERROR','Confira os campos e declarações indicados. Seus dados foram preservados.',false);
+   const firstName=Object.keys(fieldErrs)[0];
+   const focusEl=firstName?target.querySelector('[name="'+firstName+'"]'):normAckEl;
+   const details=focusEl?.closest('details');if(details)details.open=true;
+   focusEl?.focus();
+   return;
+  }
+  const ticket=auth.capture();let version=serial;busy=true;target.querySelectorAll('button').forEach(b=>b.disabled=true);
+  const reloadInFlight=opts=>{version=serial+1;return load(false,opts);};
+  const reloadAfterStep=async stepKind=>{
+   const ok=await reloadInFlight({preserveDraft:false});
+   if(!ok||!data||version!==serial)return false;
+   restoreSelections({normAck:stepKind==='SAVE'&&!normAlreadyAccepted&&normChecked,imageChoice:stepKind==='IMAGE'?'':imageChoice});
+   return true;
+  };
+  let activeKind=finish?'COMPLETE':'SAVE',inSubmit=false;
+  const runStep=async(kind,payload)=>{
+   activeKind=kind;inSubmit=true;
+   if(kind==='SAVE')pendingFormSnapshot=captureFormDraft();
+   setStatus('SENDING',kind==='COMPLETE'?'Enviando confirmação de ingresso…':'Salvando alterações…',false);
+   const answer=await client.submit(data.revision,kind,payload);auth.assert(ticket);if(version!==serial){inSubmit=false;return null;}
+   if(answer.receipt?.state==='FAILED'){const code=answer.receipt.code||'VALIDATION_ERROR';throw {code:code==='DOMAIN_STATE_INVALID'?'INVALID_STATE_TRANSITION':code};}
+   if(answer.receipt?.state!=='COMPLETED'){pendingAction=kind;setStatus('CONFIRMING','Confirmando processamento…',false);throw {code:'COMMAND_PENDING'};}
+   inSubmit=false;pendingAction=null;pendingFormSnapshot=null;
+   return answer;
+  };
+  setStatus('PREPARING','Preparando envio…',false);
+  try{
+   const needsSave=profileChanged(profile,data.profile);
+   const needsAck=(finish||normChecked)&&!normAlreadyAccepted&&!data.termsUnavailable&&normChecked;
+   const needsImage=Boolean(data.imageTerm&&imageChoice&&imageChoice!==(data.imageManifestation?.state||''));
+   if(needsSave||(!finish&&!needsAck&&!needsImage)){
+    const res=await runStep('SAVE',{profile});if(!res)return;
+    if(!(await reloadAfterStep('SAVE')))return;
+   }
+   if(needsAck){
+    const res=await runStep('ACKNOWLEDGE',{accepted:true,termVersion:data.normTermVersion,documents:(data.norms||[]).map(n=>({id:n.id,version:n.version}))});if(!res)return;
+    if(!(await reloadAfterStep('ACKNOWLEDGE')))return;
+   }
+   if(needsImage){
+    const res=await runStep('IMAGE',{choice:imageChoice,termVersion:data.imageTerm.version});if(!res)return;
+    if(!(await reloadAfterStep('IMAGE')))return;
+   }
+   if(!finish){setStatus('COMPLETED','Rascunho salvo.',false);return;}
+   const completeRes=await runStep('COMPLETE',{});if(!completeRes)return;
+   target.innerHTML='<h2 data-enrollment-state="COMPLETED">Cadastro concluído</h2><p>Seu cadastro foi concluído e o vínculo foi ativado.</p><button class="primary-button" data-enrollment-enter>Entrar no Portal</button>';data=null;await onActivated();return;
+  }catch(error){
+   if(version===serial){
+    const code=normalizeCode(error);
+    const state=classifyState(code);
+    if(!inSubmit){
+     const uiState=state==='DEFINITIVE_ERROR'?'DEFINITIVE_ERROR':'RECOVERABLE_ERROR';
+     setStatus(uiState,'Etapa registrada, mas não foi possível atualizar a tela ('+code+'). Clique em Atualizar situação antes de continuar.',false);
+     return;
+    }
+    if(state==='PENDING_CONFIRMATION')pendingAction=activeKind;
+    setStatus(state,errors[code]||('Não foi possível confirmar a operação ('+code+'). Os campos foram preservados.'),state==='PENDING_CONFIRMATION');
+    if(activeKind==='COMPLETE'&&code==='VALIDATION_ERROR'){
+     for(const name of data?.missing||[]){const el=target.querySelector('[data-field-error="'+name+'"]');if(el)el.textContent='Preencha este campo obrigatório.';}
+    }
+   }
+  }finally{busy=false;if(version===serial)target.querySelectorAll('button').forEach(b=>b.disabled=b.dataset.enrollmentAction==='COMPLETE'&&!!(data?.termsUnavailable||data?.admissionApprovalPending));}
+ }
  target.addEventListener('input',e=>{if(e.target.closest('form')){dirty=true;adaptOrigin();}});
- target.addEventListener('submit',e=>{const form=e.target.closest('[data-enrollment-form]');if(!form)return;e.preventDefault();const profile=enrollmentProfile([...new FormData(form)],data.profile,form.elements.optionalCommunications.checked);void action('SAVE',{profile});});
+ target.addEventListener('change',e=>{if(e.target.closest('form')||e.target.matches('[data-norm-ack],[name="imageChoice"]')){dirty=true;adaptOrigin();}});
+ target.addEventListener('submit',e=>{const form=e.target.closest('[data-enrollment-form]');if(!form)return;e.preventDefault();void submitPipeline({finish:false});});
  target.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||busy)return;if(b.hasAttribute('data-enrollment-enter')){clear();void onActivated();return;}if(b.hasAttribute('data-enrollment-recover')){void verifyPending();return;}if(b.hasAttribute('data-decline-back')){target.querySelector('[data-decline-confirm]').hidden=true;return;}if(b.hasAttribute('data-enrollment-decline')){target.querySelector('[data-decline-confirm]').hidden=false;return;}if(b.hasAttribute('data-enrollment-reload')){void load(false,{preserveDraft:dirty}).catch(err=>{const code=normalizeCode(err);const state=classifyState(code);setStatus(state,errors[code]||'Não foi possível atualizar.',Boolean(pendingAction)&&(state==='PENDING_CONFIRMATION'||state==='RECOVERABLE_ERROR'));});return;}
-  let kind=b.dataset.enrollmentAction,payload={};if(b.dataset.imageChoice){kind='IMAGE';if(b.dataset.imageChoice==='GRANTED'&&!target.querySelector('[data-image-ack]').checked){setStatus('DEFINITIVE_ERROR','Confirme expressamente a autorização antes de registrá-la.',false);return;}payload={choice:b.dataset.imageChoice,termVersion:data.imageTerm.version};}
-  if(kind==='ACKNOWLEDGE'){if(!target.querySelector('[data-norm-ack]').checked){setStatus('DEFINITIVE_ERROR','Marque a declaração de ciência das normas.',false);return;}payload={accepted:true,termVersion:data.normTermVersion,documents:data.norms.map(n=>({id:n.id,version:n.version}))};}
-  if(kind)void action(kind,payload);
+  if(b.hasAttribute('data-enrollment-submit-all')||b.dataset.enrollmentAction==='COMPLETE'){void submitPipeline({finish:true});return;}
+  const kind=b.dataset.enrollmentAction;
+  if(kind)void action(kind,{});
  });
  return {open:()=>load(true),load:()=>load(false),verifyPending,clear,get active(){return active;},get busy(){return busy;}};
 }

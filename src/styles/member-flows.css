@@ -422,6 +422,51 @@
   font-size: var(--geapa-text-sm);
 }
 
+.enrollment-required-mark {
+  color: var(--geapa-status-danger-fg);
+  font-weight: 700;
+  margin-left: 2px;
+}
+
+.enrollment-legend,
+.enrollment-submit-hint {
+  font-size: var(--geapa-text-sm);
+  color: var(--geapa-text-secondary);
+}
+
+.member-registration-modality {
+  min-height: 44px;
+}
+
+.enrollment-status-banner:not(:empty) {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border-radius: var(--geapa-radius-sm);
+  border-left: 4px solid var(--geapa-status-info-border);
+  background: var(--geapa-status-info-bg);
+  color: var(--geapa-status-info-fg);
+  font-size: var(--geapa-text-sm);
+}
+
+.enrollment-status-banner[data-enrollment-state="COMPLETED"]:not(:empty) {
+  border-left-color: var(--geapa-status-success-border);
+  background: var(--geapa-status-success-bg);
+  color: var(--geapa-status-success-fg);
+}
+
+.enrollment-status-banner[data-enrollment-state="PENDING_CONFIRMATION"]:not(:empty),
+.enrollment-status-banner[data-enrollment-state="RECOVERABLE_ERROR"]:not(:empty) {
+  border-left-color: var(--geapa-status-warning-border);
+  background: var(--geapa-status-warning-bg);
+  color: var(--geapa-status-warning-fg);
+}
+
+.enrollment-status-banner[data-enrollment-state="DEFINITIVE_ERROR"]:not(:empty) {
+  border-left-color: var(--geapa-status-danger-border);
+  background: var(--geapa-status-danger-bg);
+  color: var(--geapa-status-danger-fg);
+}
+
 @media(max-width:640px) {
   .member-registration-grid {
     grid-template-columns: 1fr;
