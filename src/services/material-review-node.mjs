@@ -21,17 +21,19 @@ export function createMaterialReviewNode({auth,db,storage,fetchImpl,clientFactor
    const persist=()=>{auth.assert(ticket);try{storage.setItem(key,JSON.stringify(saved))}catch{fail('COMMAND_NOT_ADMITTED')}};
    const clear=()=>{auth.assert(ticket);storage.removeItem(key)};
    let priorSelector,answer;
-   for(const stage of saved.stages){
-    const input=saved.inputs[stage]||{idApresentacao:payload.idApresentacao,basis:saved.basis,decision:payload.decisao,publicReason:payload.observacaoPublica,internalReason:payload.observacaoInterna,stage,...(payload.decisao==='SOLICITAR_AJUSTE'?{dueCivilDate:payload.prazoCorrecao,...(saved.termsRevision?{opportunityRevision:saved.termsRevision}:{})}:{}),...(priorSelector?{priorSelector}:{})};
-    saved.inputs[stage]=input;persist();
-    const stageStorage={getItem:k=>saved.journals[stage]?.[k]||null,setItem:(k,v)=>{saved.journals[stage]={[k]:v};persist()},removeItem:()=>{}};
-    const client=clientFactory({auth,db,storage:stageStorage,fetchImpl,flowOperations:actFlowContracts});
-    answer=await client.execute(route,input);auth.assert(ticket);
-    if(answer===null){if(Object.keys(saved.journals).length)fail('COMMAND_RECONCILIATION_REQUIRED');clear();return null;}
-    if(answer.businessState!=='COMMIT_APPLIED'){if(answer.businessState||['COMPLETED','FAILED'].includes(answer.receipt?.state))clear();return answer;}
-    const journals=Object.values(saved.journals[stage]||{});need(journals.length===1);priorSelector=JSON.parse(journals[0]).key;need(priorSelector?.operationId===answer.operationId);
-   }
-   clear();return answer;
+   try{
+    for(const stage of saved.stages){
+     const input=saved.inputs[stage]||{idApresentacao:payload.idApresentacao,basis:saved.basis,decision:payload.decisao,publicReason:payload.observacaoPublica,internalReason:payload.observacaoInterna,stage,...(payload.decisao==='SOLICITAR_AJUSTE'?{dueCivilDate:payload.prazoCorrecao,...(saved.termsRevision?{opportunityRevision:saved.termsRevision}:{})}:{}),...(priorSelector?{priorSelector}:{})};
+     saved.inputs[stage]=input;persist();
+     const stageStorage={getItem:k=>saved.journals[stage]?.[k]||null,setItem:(k,v)=>{saved.journals[stage]={[k]:v};persist()},removeItem:()=>{}};
+     const client=clientFactory({auth,db,storage:stageStorage,fetchImpl,flowOperations:actFlowContracts});
+     answer=await client.execute(route,input);auth.assert(ticket);
+     if(answer===null){if(Object.keys(saved.journals).length)fail('COMMAND_RECONCILIATION_REQUIRED');clear();return null;}
+     if(answer.businessState!=='COMMIT_APPLIED'){if(answer.businessState||['COMPLETED','FAILED'].includes(answer.receipt?.state))clear();return answer;}
+     const journals=Object.values(saved.journals[stage]||{});need(journals.length===1);priorSelector=JSON.parse(journals[0]).key;need(priorSelector?.operationId===answer.operationId);
+    }
+    clear();return answer;
+   }catch(err){if(Object.keys(saved.journals).length===0)try{storage.removeItem(key);}catch{}throw err;}
   }finally{busy=false}
  }};
 }

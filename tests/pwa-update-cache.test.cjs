@@ -440,3 +440,271 @@ test('prefers-reduced-motion never hides or translates desktop sidebar out of vi
   const mobileBlock = dsCss.slice(mobileIdx, dsCss.indexOf('@media(max-width:599px)', mobileIdx));
   assert(/\.portal-frame\.sidebar-open\s+\.portal-sidebar\s*\{[\s\S]*?visibility:\s*visible;[\s\S]*?pointer-events:\s*auto;/.test(mobileBlock));
 });
+
+test('Frente C: PWA updater 12 mandatory scenarios + orphan journal filtering + sessionStorage protection', async () => {
+  const updater = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-ui/pwa-updater.mjs')).href);
+  const createMemStorage = (seed = {}) => {
+    const map = new Map(Object.entries(seed));
+    return {
+      get length() { return map.size; },
+      key(i) { return [...map.keys()][i] ?? null; },
+      getItem(k) { return map.has(k) ? map.get(k) : null; },
+      setItem(k, v) { map.set(k, String(v)); },
+      removeItem(k) { map.delete(k); }
+    };
+  };
+
+  // Orphan, expired, UID-mismatched, terminal and pre-admission journals never block; active & sessionStorage journals do
+  {
+    const dom = new JSDOM('<!doctype html><html><body data-boot="READY"><ul aria-busy="true"><li>Notificações</li></ul></body></html>');
+    dom.window.PortalDevContext = { authenticated: true, identityScope: 'geapa-convergencia-dev:U1:1' };
+    const staleLocal = createMemStorage({
+      'geapa.members.node.v1.U1': JSON.stringify({ key: null, operationId: 'op-prep-mem', request: null, updatedAt: Date.now() }),
+      'geapa.act.pending.v1.U1.sel': JSON.stringify({ selector: null, operationId: 'op-prep-act', updatedAt: Date.now() }),
+      'geapa.storage.flow.v1.U1.flow': JSON.stringify({ journals: {}, updatedAt: Date.now() }),
+      'geapa.cf.material-review.v1.U1.mat': JSON.stringify({ journals: {}, updatedAt: Date.now() }),
+      'geapa.cf.pending.v1.old': JSON.stringify({ operationId: 'op-old', updatedAt: Date.now() - (3 * 60 * 60 * 1000) }),
+      'geapa.cf.pending.v1.other': JSON.stringify({ uid: 'U2', operationId: 'op-u2', updatedAt: Date.now() }),
+      'geapa.cf.pending.v1.done': JSON.stringify({ operationId: 'op-done', receipt: { state: 'COMPLETED' }, updatedAt: Date.now() }),
+      'geapa.projection.pending.v1.U1': 'PENDING'
+    });
+    assert.deepEqual(updater.inspectManualBlockers(dom.window.document, staleLocal, createMemStorage(), dom.window), []);
+    assert.equal(updater.inspectManualBlockers(dom.window.document, createMemStorage(), createMemStorage({ 'geapa.editorial.media.v1.draft1': JSON.stringify({ fileName: 'foto.png', startedAt: Date.now() }) }), dom.window)[0].label, 'envio de mídia editorial');
+    assert.equal(updater.canSafelyAutoReload(dom.window.document, staleLocal, createMemStorage({ 'geapa.editorial.media.v1.draft1': JSON.stringify({ startedAt: Date.now() }) }), dom.window).reasons.includes('active_operation'), true);
+    dom.window.close();
+  }
+
+  // Scenarios 1, 2, 3, 8, 9, 10, 11, 12: SW waiting/installing lifecycle, controllerchange reload, Depois policy, absent update, reload failure recovery, guard cleanup
+  {
+    const dom = new JSDOM('<!doctype html><html><head><meta name="geapa-release" content="rel-old"></head><body data-boot="READY"></body></html>', { url: 'https://geapa-convergencia-dev.web.app/' });
+    dom.window.PortalDevContext = { authenticated: true, uid: 'U1' };
+    const doc = dom.window.document;
+    const local = createMemStorage();
+    const session = createMemStorage({ [updater.RELOAD_GUARD_KEY]: 'rel-old' });
+    const swListeners = new Map();
+    const installListeners = new Map();
+    let installingWorker = null;
+    let skipMsgs = 0;
+    const reg = {
+      waiting: null,
+      get installing() { return installingWorker; },
+      addEventListener() {},
+      async update() {}
+    };
+    const nav = {
+      onLine: true,
+      serviceWorker: {
+        controller: {},
+        addEventListener(ev, fn) { if (!swListeners.has(ev)) swListeners.set(ev, new Set()); swListeners.get(ev).add(fn); },
+        removeEventListener(ev, fn) { swListeners.get(ev)?.delete(fn); },
+        async register() { return reg; }
+      }
+    };
+    let manifest = { schemaVersion: 1, releaseId: 'rel-old' };
+    let failReloadOnce = true;
+    let reloads = 0;
+    const ctrl = updater.createPwaUpdateController({
+      windowRef: dom.window,
+      documentRef: doc,
+      navigatorRef: nav,
+      fetchImpl: async () => ({ ok: true, async json() { return manifest; } }),
+      localStorageRef: local,
+      sessionStorageRef: session,
+      periodicIntervalMs: 0,
+      minCheckIntervalMs: 0,
+      skipWaitingTimeoutMs: 800,
+      installingTimeoutMs: 500,
+      onReload: () => {
+        if (failReloadOnce) { failReloadOnce = false; throw new Error('Reload failed'); }
+        reloads++;
+      }
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 25));
+      // Scenario 12: guard cleaned on matching release boot
+      assert.equal(session.getItem(updater.RELOAD_GUARD_KEY), null);
+      // Scenario 10: no pending update -> applyUpdate hides banner / does nothing harmful
+      assert.equal(ctrl.isBannerVisible(), false);
+      ctrl.applyUpdate();
+      assert.equal(reloads, 0);
+
+      // Scenario 1 & 3: new release without blockers shows clean banner (not "Aguarde..."), Depois dismisses until newer/critical release
+      manifest = { schemaVersion: 1, releaseId: 'rel-2' };
+      await ctrl.checkForUpdates(true);
+      assert.equal(ctrl.isBannerVisible(), true);
+      const banner = doc.getElementById(updater.UPDATE_BANNER_ID);
+      assert(!/Aguarde a conclusão/.test(banner.textContent));
+      doc.querySelector('[data-pwa-dismiss-update]').click();
+      assert.equal(ctrl.isBannerVisible(), false);
+      Object.defineProperty(doc, 'hidden', { configurable: true, value: false });
+      doc.dispatchEvent(new dom.window.Event('visibilitychange'));
+      assert.equal(ctrl.isBannerVisible(), false);
+
+      // Newer critical release resurfaces despite prior Depois
+      manifest = { schemaVersion: 1, releaseId: 'rel-3', critical: false };
+      reg.waiting = { postMessage(m) { if (m?.type === 'SKIP_WAITING') skipMsgs++; } };
+      await ctrl.checkForUpdates(true);
+      assert.equal(ctrl.isBannerVisible(), true);
+
+      // Scenario 11: reload throw recovers cleanly, re-enables button and clears guard
+      doc.querySelector('[data-pwa-apply-update]').click();
+      assert.equal(skipMsgs, 1);
+      for (const fn of [...(swListeners.get('controllerchange') || [])]) fn();
+      assert.equal(reloads, 0);
+      assert.equal(session.getItem(updater.RELOAD_GUARD_KEY), null);
+      assert.equal(doc.querySelector('[data-pwa-apply-update]').disabled, false);
+      assert.match(banner.textContent, /Não foi possível recarregar/);
+
+      // Scenario 2: retry after failure succeeds once on controllerchange
+      doc.querySelector('[data-pwa-apply-update]').click();
+      assert.equal(skipMsgs, 2);
+      for (const fn of [...(swListeners.get('controllerchange') || [])]) fn();
+      assert.equal(reloads, 1);
+      assert.equal(session.getItem(updater.RELOAD_GUARD_KEY), 'rel-3');
+    } finally {
+      ctrl.dispose();
+    }
+
+    // Scenario 9: installing SW transitions to installed before SKIP_WAITING + controllerchange
+    const dom9 = new JSDOM('<!doctype html><html><head><meta name="geapa-release" content="rel-old"></head><body data-boot="READY"></body></html>', { url: 'https://geapa-convergencia-dev.web.app/' });
+    dom9.window.PortalDevContext = { authenticated: true, uid: 'U1' };
+    let sw9Msgs = 0, sw9Reloads = 0;
+    const sw9Listeners = new Map();
+    installingWorker = {
+      state: 'installing',
+      addEventListener(ev, fn) { if (!installListeners.has(ev)) installListeners.set(ev, new Set()); installListeners.get(ev).add(fn); },
+      removeEventListener(ev, fn) { installListeners.get(ev)?.delete(fn); },
+      postMessage(m) { if (m?.type === 'SKIP_WAITING') sw9Msgs++; }
+    };
+    const reg9 = { waiting: null, installing: installingWorker, addEventListener() {}, async update() {} };
+    const ctrl9 = updater.createPwaUpdateController({
+      windowRef: dom9.window,
+      documentRef: dom9.window.document,
+      navigatorRef: {
+        onLine: true,
+        serviceWorker: {
+          controller: {},
+          addEventListener(ev, fn) { if (!sw9Listeners.has(ev)) sw9Listeners.set(ev, new Set()); sw9Listeners.get(ev).add(fn); },
+          removeEventListener(ev, fn) { sw9Listeners.get(ev)?.delete(fn); },
+          async register() { return reg9; }
+        }
+      },
+      fetchImpl: async () => ({ ok: true, async json() { return { schemaVersion: 1, releaseId: 'rel-9' }; } }),
+      localStorageRef: createMemStorage(),
+      sessionStorageRef: createMemStorage(),
+      periodicIntervalMs: 0,
+      skipWaitingTimeoutMs: 500,
+      installingTimeoutMs: 500,
+      onReload: () => { sw9Reloads++; }
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 25));
+      const btn = dom9.window.document.querySelector('[data-pwa-apply-update]');
+      btn.click();
+      assert.equal(btn.disabled, true);
+      assert.equal(btn.textContent, 'Atualizando…');
+      // External controllerchange while waitingInstall must not re-enable button prematurely
+      for (const fn of [...(sw9Listeners.get('controllerchange') || [])]) fn();
+      assert.equal(btn.disabled, true);
+      installingWorker.state = 'installed';
+      reg9.waiting = installingWorker;
+      for (const fn of [...(installListeners.get('statechange') || [])]) fn();
+      assert.equal(sw9Msgs, 1);
+      for (const fn of [...(sw9Listeners.get('controllerchange') || [])]) fn();
+      assert.equal(sw9Reloads, 1);
+    } finally {
+      ctrl9.dispose();
+      dom9.window.close();
+    }
+    dom.window.close();
+  }
+
+  // Scenarios 4, 5, 6, 7: Upload & admin ops block manual update with sanitized labels; after completion + visibility return, banner clears warning and applies update
+  {
+    const dom = new JSDOM('<!doctype html><html><head><meta name="geapa-release" content="rel-old"></head><body data-boot="READY"><form><input id="draft" value="abc"></form><div data-uploading="true">Enviando</div></body></html>', { url: 'https://geapa-convergencia-dev.web.app/' });
+    dom.window.PortalDevContext = { authenticated: true, uid: 'U1' };
+    const doc = dom.window.document;
+    const local = createMemStorage({ 'geapa.institutional.pending.v1.SECRET_ID': JSON.stringify({ operationId: 'op1', updatedAt: Date.now() }) });
+    const session = createMemStorage({ 'geapa.editorial.media.v1.secret.doc': JSON.stringify({ startedAt: Date.now() }) });
+    let reloads = 0;
+    const ctrl = updater.createPwaUpdateController({
+      windowRef: dom.window,
+      documentRef: doc,
+      navigatorRef: { onLine: true },
+      fetchImpl: async () => ({ ok: true, async json() { return { schemaVersion: 1, releaseId: 'rel-10' }; } }),
+      localStorageRef: local,
+      sessionStorageRef: session,
+      periodicIntervalMs: 0,
+      skipWaitingTimeoutMs: 0,
+      onReload: () => { reloads++; }
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 25));
+      doc.getElementById('draft').value = 'Texto não salvo';
+      doc.querySelector('[data-pwa-apply-update]').click();
+      assert.equal(reloads, 0);
+      const bannerText = doc.getElementById(updater.UPDATE_BANNER_ID).textContent;
+      assert.match(bannerText, /Aguarde a conclusão da operação em andamento/);
+      assert(!bannerText.includes('SECRET_ID') && !bannerText.includes('secret.doc'));
+
+      // Operations finish, user returns from minimized tab -> warning clears and update applies cleanly
+      let tabHidden = true;
+      Object.defineProperty(doc, 'hidden', { configurable: true, get: () => tabHidden });
+      doc.dispatchEvent(new dom.window.Event('visibilitychange'));
+      doc.querySelector('[data-uploading]').removeAttribute('data-uploading');
+      local.removeItem('geapa.institutional.pending.v1.SECRET_ID');
+      session.removeItem('geapa.editorial.media.v1.secret.doc');
+      tabHidden = false;
+      doc.dispatchEvent(new dom.window.Event('visibilitychange'));
+      assert(!/Aguarde a conclusão/.test(doc.getElementById(updater.UPDATE_BANNER_ID).textContent));
+      doc.querySelector('[data-pwa-apply-update]').click();
+      assert.equal(reloads, 1);
+      assert.equal(doc.getElementById('draft').value, 'Texto não salvo');
+    } finally {
+      ctrl.dispose();
+      dom.window.close();
+    }
+  }
+});
+
+test('Service journal cleanup: projection-recovery, storage-flow and material-review-node remove orphan journals on failures', async () => {
+  const projMod = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-command/projection-recovery.mjs')).href);
+  const storeMap = new Map();
+  const storage = { getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null), setItem: (k, v) => storeMap.set(k, String(v)), removeItem: (k) => storeMap.delete(k) };
+  const auth = { uid: 'U1', generation: 1, capture: () => ({ uid: 'U1', generation: 1 }), assert: () => {}, token: async () => 'tok' };
+  const rec = projMod.createProjectionRecovery({
+    auth,
+    db: { app: { options: { projectId: 'geapa-convergencia-dev' } } },
+    storage,
+    config: { enabled: true, projectId: 'geapa-convergencia-dev', endpoint: 'https://geapacommanddevpilot-fkat4fslbq-rj.a.run.app', siteKey: 'site' },
+    attest: async () => 'app',
+    fetchImpl: async () => ({ ok: false, status: 500, async json() { return { error: { code: 'PROJECTION_UNAVAILABLE' } }; } })
+  });
+  await assert.rejects(() => rec.recover('activities'), /PROJECTION_UNAVAILABLE/);
+  assert.equal(storeMap.size, 0, 'projection-recovery must clean pending key on HTTP failure');
+
+  const flowMod = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-command/storage-flow.mjs')).href);
+  const flowStore = new Map();
+  const fStorage = { getItem: (k) => (flowStore.has(k) ? flowStore.get(k) : null), setItem: (k, v) => flowStore.set(k, String(v)), removeItem: (k) => flowStore.delete(k) };
+  const flow = flowMod.createStorageFlow({
+    auth,
+    db: { app: { options: { projectId: 'geapa-convergencia-dev' } } },
+    storage: fStorage,
+    clientFactory: () => ({ execute: async () => { throw Object.assign(new Error('VALIDATION_ERROR'), { code: 'VALIDATION_ERROR' }); } }),
+    files: { scope: () => true }
+  });
+  await assert.rejects(() => flow.execute({ kind: 'proof', resourceId: 'act1', descriptor: {}, bytes: new Uint8Array(), begin: { route: '/r', payload: {} }, submit: { route: '/s', payload: {} }, uploadFile: async () => ({ state: 'CONFIRMED' }) }), /VALIDATION_ERROR/);
+  assert.equal(flowStore.size, 0, 'storage-flow must remove empty begin journal on error');
+
+  const matMod = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-command/material-review-node.mjs')).href);
+  const matStore = new Map();
+  const mStorage = { getItem: (k) => (matStore.has(k) ? matStore.get(k) : null), setItem: (k, v) => matStore.set(k, String(v)), removeItem: (k) => matStore.delete(k) };
+  const matNode = matMod.createMaterialReviewNode({
+    auth,
+    db: { app: { options: { projectId: 'geapa-convergencia-dev' } } },
+    storage: mStorage,
+    clientFactory: () => ({ execute: async () => { throw Object.assign(new Error('ACCESS_REVOKED'), { code: 'ACCESS_REVOKED' }); } })
+  });
+  await assert.rejects(() => matNode.execute({ idApresentacao: 'APR-1', decisao: 'DISPENSAR' }, { basis: {} }), /ACCESS_REVOKED/);
+  assert.equal(matStore.size, 0, 'material-review-node must remove empty journal on error');
+});

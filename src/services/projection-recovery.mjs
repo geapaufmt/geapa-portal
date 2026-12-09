@@ -26,8 +26,14 @@ export function createProjectionRecovery({auth,db,storage,config,fetchImpl=fetch
      if(v.viewId!==viewId||!['CURRENT','MISSING','STALE','REBUILDING'].includes(v.state))fail('PROJECTION_UNAVAILABLE');record({view:viewId==='frequency'?'frequency':viewId==='cycles_catalog'?'cycles_catalog':viewId==='activities_unclassified'?'activities_unclassified':viewId.startsWith('activities_cycle_')?'activities_cycle':viewId==='activities'?'list':'detail',action,state:v.state,priorState:v.priorState||null,httpMs:Date.now()-callStarted,metrics:Object.fromEntries(Object.entries(v.metrics||{}).filter(([k,n])=>['reads','sdkCalls','writes','attempts','transactionMs','authCalls','authMs','appCheckMs','controlReads','controlSdkCalls','totalMs'].includes(k)&&Number.isFinite(n)))});return v;
     }finally{clearTimeout(timer);controllers.delete(c);auth.pending?.delete(c);}
    }
-   let v=await call(prior?'projectionStatus':'projectionRecover');
-   for(let n=0;v.state==='REBUILDING'&&n<3;n++){await wait(2000);assert();v=await call('projectionStatus');}
+   let v;
+   try{
+    v=await call(prior?'projectionStatus':'projectionRecover');
+    for(let n=0;v.state==='REBUILDING'&&n<3;n++){await wait(2000);assert();v=await call('projectionStatus');}
+   }catch(err){
+    try{storage.removeItem(journal);}catch{}
+    throw err;
+   }
    assert();if(v.state==='CURRENT'){storage.removeItem(journal);return v;}
    if(v.state!=='REBUILDING')storage.removeItem(journal); // Next explicit user attempt may claim an expired/failed build.
    fail('PROJECTION_REBUILDING');
