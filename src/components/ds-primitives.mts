@@ -71,6 +71,7 @@ export interface CursorPaginationOptions {
   totalPages?: number | null;
   hasPrev: boolean;
   hasMore: boolean;
+  loading?: boolean;
   ariaLabel?: string;
   attr: string;
   prevValue?: string;
@@ -83,13 +84,14 @@ export function cursorPagination(opts: CursorPaginationOptions): string {
   if (!/^data-[a-z0-9-]+$/.test(opts.attr)) throw Error('INVALID_PAGINATION_ATTRIBUTE');
   const prevVal = esc(opts.prevValue ?? 'prev');
   const nextVal = esc(opts.nextValue ?? 'next');
+  const busy = Boolean(opts.loading);
   const resetBtn = opts.resetValue
-    ? ` <button type="button" class="secondary-button" ${opts.attr}="${esc(opts.resetValue)}">${esc(opts.resetLabel || 'Atualizar lista')}</button>`
+    ? ` <button type="button" class="secondary-button" ${opts.attr}="${esc(opts.resetValue)}"${busy ? ' disabled' : ''}>${esc(opts.resetLabel || 'Atualizar lista')}</button>`
     : '';
   const pageText = Number.isInteger(opts.totalPages) && (opts.totalPages as number) > 0
     ? `Página ${opts.page} de ${opts.totalPages}`
     : `Página ${opts.page}`;
-  return `<nav class="geapa-pagination" aria-label="${esc(opts.ariaLabel || 'Páginas dos resultados')}"><button type="button" class="secondary-button" ${opts.attr}="${prevVal}"${!opts.hasPrev ? ' disabled' : ''}>${icon('chevronLeft', 16)} Anterior</button><span>${pageText}</span><button type="button" class="secondary-button" ${opts.attr}="${nextVal}"${!opts.hasMore ? ' disabled' : ''}>Próxima ${icon('chevronRight', 16)}</button>${resetBtn}</nav>`;
+  return `<nav class="geapa-pagination" aria-label="${esc(opts.ariaLabel || 'Páginas dos resultados')}"><button type="button" class="secondary-button" ${opts.attr}="${prevVal}"${!opts.hasPrev || busy ? ' disabled' : ''}>${icon('chevronLeft', 16)} Anterior</button><span>${pageText}</span><button type="button" class="secondary-button" ${opts.attr}="${nextVal}"${!opts.hasMore || busy ? ' disabled' : ''}>Próxima ${icon('chevronRight', 16)}</button>${resetBtn}</nav>`;
 }
 
 export interface CursorPaginationEnvelope {
@@ -153,7 +155,7 @@ export function createCursorPaginationState<TFilters extends Record<string, unkn
       };
     },
     goNext(): boolean {
-      if (!state.hasMore || !state.nextCursor) return false;
+      if (state.loading || !state.hasMore || !state.nextCursor) return false;
       state = {
         ...state,
         prevCursors: [...state.prevCursors, state.currentCursor],
@@ -164,7 +166,7 @@ export function createCursorPaginationState<TFilters extends Record<string, unkn
       return true;
     },
     goPrev(): boolean {
-      if (!state.prevCursors.length) return false;
+      if (state.loading || !state.prevCursors.length) return false;
       const prev = [...state.prevCursors];
       const priorCursor = prev.pop() ?? null;
       state = {

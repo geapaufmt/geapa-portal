@@ -20,6 +20,11 @@ test('createCursorPaginationState manages cursor stack, filters, selection, and 
   a.equal(pager.snapshot().hasMore, true);
   a.equal(pager.snapshot().hasPrev, false);
 
+  // Pending loading blocks overlapping transitions
+  pager.setLoading(true);
+  a.equal(pager.goNext(), false);
+  pager.setLoading(false);
+
   a.equal(pager.goNext(), true);
   a.deepEqual(pager.queryParams(), { order: 'canonical', cursor: { afterId: 'CYC_15', page: 2 } });
   a.equal(Object.hasOwn(pager.queryParams(), 'pageSize'), false);
@@ -194,12 +199,32 @@ test('functional-governance UI paginates on demand without prefetching or sendin
     document.dispatchEvent(new window.CustomEvent('portal:institutional-parameter-updated'));
     await new Promise(r => setTimeout(r, 30));
     a.equal(calls.length, 6);
+
+    // Focus preservation & focus restoration on details modal
+    const detailBtn = host.querySelector('[data-cycle-detail="CYC_1"]');
+    a.ok(detailBtn);
+    detailBtn.focus();
+    a.equal(document.activeElement, detailBtn);
+    detailBtn.click();
+    await new Promise(r => setTimeout(r, 10));
+    a.equal(detailBtn.isConnected, true);
+    a.equal(host.querySelector('[data-selected="true"]')?.dataset.cycleId, 'CYC_1');
   } finally {
     delete globalThis.__panels;
     delete globalThis.window;
     delete globalThis.document;
     delete globalThis.FormData;
   }
+});
+
+test('cursorPagination disables buttons while loading', async () => {
+  const ds = await import(pathToFileURL(path.join(root, 'dist/prod/assets/act-ui/design-system.mjs')).href);
+  const html = ds.cursorPagination({ page: 2, hasPrev: true, hasMore: true, loading: true, attr: 'data-cycles-page', resetValue: 'refresh' });
+  a(!html.includes('data-cycles-page="prev">'));
+  a(!html.includes('data-cycles-page="next">'));
+  a(html.includes('data-cycles-page="prev" disabled'));
+  a(html.includes('data-cycles-page="next" disabled'));
+  a(html.includes('data-cycles-page="refresh" disabled'));
 });
 
 test('atividades.js forwards selected cycleId to /atividades/modelo/membros-apresentadores', () => {

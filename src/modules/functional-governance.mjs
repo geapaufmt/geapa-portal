@@ -12,8 +12,8 @@ const createPager=()=>{
   snapshot:()=>({page,pageSize,currentCursor,prevCursors:[...prevCursors],nextCursor,hasMore,hasPrev:prevCursors.length>0,filters:{...filters},selectedId,loading,notice}),
   queryParams:()=>({...filters,...(currentCursor?{cursor:currentCursor}:{})}),
   applyPage(p,sz){page=p?.page||prevCursors.length+1;pageSize=p?.pageSize??sz??pageSize;nextCursor=p?.hasMore&&p?.nextCursor?p.nextCursor:null;hasMore=!!nextCursor;loading=false;},
-  goNext(){if(!hasMore||!nextCursor)return false;prevCursors.push(currentCursor);currentCursor=nextCursor;page++;notice='';return true;},
-  goPrev(){if(!prevCursors.length)return false;currentCursor=prevCursors.pop()??null;page=Math.max(1,prevCursors.length+1);notice='';return true;},
+  goNext(){if(loading||!hasMore||!nextCursor)return false;prevCursors.push(currentCursor);currentCursor=nextCursor;page++;notice='';return true;},
+  goPrev(){if(loading||!prevCursors.length)return false;currentCursor=prevCursors.pop()??null;page=Math.max(1,prevCursors.length+1);notice='';return true;},
   setFilters(nf){filters={...filters,...nf};currentCursor=null;prevCursors=[];nextCursor=null;hasMore=false;page=1;notice='';},
   reset(n=''){currentCursor=null;prevCursors=[];nextCursor=null;hasMore=false;page=1;loading=false;notice=n;},
   select(id){selectedId=id||null;},
@@ -30,7 +30,25 @@ async function get(route,params={}){const r=await api().apiGet(route,params);if(
 async function send(route,payload){const r=await api().apiPost(route,{payload:JSON.stringify(payload)});if(!r.ok){const err=Error(r.message||'Não foi possível confirmar. Tente novamente para recuperar o mesmo envio.');err.code=r.errorCode;err.reasonCode=r.reasonCode;throw err;}return r.data;}
 function panel(){return document.getElementById('functional-governance-content');}
 function findCycle(id){return shown?.cycles.find(x=>x.id===id)||(selectedCycleSnapshot?.id===id?selectedCycleSnapshot:null);}
-function rememberCycle(id){pager.select(id);const c=shown?.cycles.find(x=>x.id===id);if(c)selectedCycleSnapshot=c;return findCycle(id);}
+function syncCycleSelection(id){
+ const root=panel();if(!root)return;
+ root.querySelectorAll('article[data-cycle-id]').forEach(card=>{
+  const match=Boolean(id&&card.dataset.cycleId===id);
+  if(match){
+   card.setAttribute('data-selected','true');card.setAttribute('aria-current','true');
+   const st=card.querySelector('.geapa-record-status');
+   if(st&&!st.querySelector('[data-cycle-selected-badge]')){
+    const s=document.createElement('span');s.setAttribute('data-cycle-selected-badge','true');
+    const inner=window.PortalDesign?.statusBadge?window.PortalDesign.statusBadge('Selecionado','info'):'<span class="geapa-status geapa-status-info">Selecionado</span>';
+    s.innerHTML=inner;st.querySelector('small')?.before(s)||st.append(s);
+   }
+  }else{
+   card.removeAttribute('data-selected');card.removeAttribute('aria-current');
+   card.querySelector('[data-cycle-selected-badge]')?.remove();
+  }
+ });
+}
+function rememberCycle(id){pager.select(id);syncCycleSelection(id);const c=shown?.cycles.find(x=>x.id===id);if(c)selectedCycleSnapshot=c;return findCycle(id);}
 function cycleQueryParams(){
  const raw=pager.queryParams(),out={};
  if(raw.cursor)out.cursor=raw.cursor;
@@ -52,6 +70,7 @@ async function loadCycles(retried=false){
  pager.setLoading(true);
  if(shown){
   el.setAttribute('aria-busy','true');
+  el.querySelectorAll('[data-cycles-page]').forEach(b=>{b.disabled=true;});
   const statusEl=el.querySelector('[data-cycle-loading-status]');
   if(statusEl)statusEl.hidden=false;
  }else{
@@ -92,7 +111,7 @@ async function parameters(id,cursor){
  }catch(e){if(g===generation)box.textContent=e.message;}
 }
 document.addEventListener('portal:cycle-parameters',e=>void parameters(e.detail.cycleId));
-function detailsCycle(id){const c=rememberCycle(id);if(c){paintDashboard(false);editor(c.label,cycleDetail(c,shown)+frequencySummary(c));}}
+function detailsCycle(id){const c=rememberCycle(id);if(c){editor(c.label,cycleDetail(c,shown)+frequencySummary(c));}}
 function detailsSemester(id){const s=shown?.semesters.find(x=>x.id===id);if(!s)return;const c=shown.cycles.find(x=>x.id===s.cycleId);const cycleLabel=c?.label||s.cycleLabel||(s.cycleId?'Vínculo informado; ciclo em outra página ('+s.cycleId+')':'Sem associação');editor('Semestre '+s.label,window.PortalDesign.detailFacts([['Identificação',s.label],['Período',interval(s)],['Status',statusLabel(s.status)],['Revisão',s.revision],['Ciclo',cycleLabel],['ID',s.id]])+(c&&cycleEditable(c,shown)?'<button type="button" data-cycle-associate="'+esc(c.id)+'">Editar associação no ciclo</button>':''));}
 function associationPicker(){if(!shown)return;editor('Associar semestres a ciclo','<p>Selecione o ciclo desta página para revisar seus semestres vinculados.</p><div class="geapa-choice-list">'+shown.cycles.filter(c=>cycleEditable(c,shown)).map(c=>'<button type="button" data-cycle-associate="'+esc(c.id)+'">'+esc(c.label)+' · '+dates(c)+'</button>').join('')+'</div>');}
 
@@ -100,7 +119,6 @@ function editCycle(id,association=false){
  if(!shown||(!id&&!shown.canCreateCycle))return;
  const c=(id?rememberCycle(id):null)||{id:'',revision:0,label:'',civilStart:'',civilEnd:'',status:'DRAFT'};
  if(id&&!cycleEditable(c,shown))return;
- if(id)paintDashboard(false);
  const form=editor(association?'Associar semestres':id?'Editar ciclo':'Novo ciclo de atividades','');
  form.innerHTML=`<form data-cycle-form class="readonly-form"><input name="id" type="hidden" value="${esc(c.id)}"><input name="revision" type="hidden" value="${c.revision}">${field('label','Identificação / nome','text',c.label)}${field('civilStart','Data inicial','date',c.civilStart)}${field('civilEnd','Data final','date',c.civilEnd)}${!id?'<label>Configuração institucional de referência<select name="policyId" required><option value="">Selecione</option>'+shown.policies.map(p=>`<option value="${esc(p.id)}">${esc(p.label)}</option>`).join('')+'</select></label>':''}<fieldset><legend>Semestres associados</legend><p class="geapa-detail-note">Marque para associar; desmarque para desassociar. O Core revalida as datas e os vínculos ao salvar.</p><div data-semester-choices></div></fieldset>${!id?'<p>Após salvar, defina os parâmetros neste mesmo fluxo. O ciclo permanece em rascunho até validação, aprovação e abertura.</p>':''}${reason()}<button type="submit">${association?'Salvar associação':'Salvar ciclo'}</button><p data-feedback role="status"></p></form>`;
  const f=form.querySelector('form');if(association)f.elements.label.readOnly=true;if(association||(id&&c.status!=='DRAFT')){f.elements.civilStart.readOnly=true;f.elements.civilEnd.readOnly=true;}
