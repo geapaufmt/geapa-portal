@@ -290,12 +290,59 @@ test('actBrowserClient enrollment.recover keeps operationId across non-terminal 
    const rec1=await client.enrollment.recover('COMPLETE');
    assert.equal(rec1.status,'NOT_PERSISTED');
    assert.equal((await client.enrollment.pending('COMPLETE'))?.operationId,firstOp);
-   // Delayed admission commits on server before retry -> retry recovers the same operationId without preparing a second op
+  // Delayed admission commits on server before retry -> retry recovers the same operationId without preparing a second op
    delayedCommitted=true;
    const retryRes=await client.enrollment.submit(3,'COMPLETE',{});
    assert.equal(retryRes.receipt.state,'COMPLETED');
    assert.equal(seenOpIds.length,1,'Must not prepare a second operationId when original selector was preserved');
-   assert.equal(await client.enrollment.pending('COMPLETE'),null);
+   assert.equal(await client.enrollment.pending(),null);
+
+   // Pending scan without action parameter discovers SAVE too
+   delayedCommitted=false;
+   await assert.rejects(client.enrollment.submit(3,'SAVE',{profile:{city:'Sinop'}}),e=>e.code==='REQUEST_TIMEOUT');
+   const foundAny=await client.enrollment.pending();
+   assert.equal(foundAny?.action,'SAVE');
   }
  }finally{hook.deregister();}
+});
+
+test('enrollment view recovers buttons when load() fails inside verifyPending/action and keeps recovery button on RECOVERABLE_ERROR',async t=>{
+ const {createEnrollmentView}=await import('../src/session/enrollment.mjs');
+ const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main');
+ const origFd=global.FormData;global.FormData=dom.window.FormData;
+ t.after(()=>{global.FormData=origFd;dom.window.close();});
+ let readFail=false,recoverMode='ERR_UNAVAIL';
+ const client={
+  open:async()=>({ok:true,data:full}),
+  read:async()=>{if(readFail)throw {code:'SERVICE_UNAVAILABLE'};return {ok:true,data:full};},
+  pending:async()=>({action:'SAVE',operationId:'a'.repeat(32)}),
+  recover:async()=>{
+   if(recoverMode==='ERR_UNAVAIL')throw {code:'SERVICE_UNAVAILABLE'};
+   return {status:'COMPLETED',dto:{receipt:{state:'COMPLETED'}}};
+  },
+  submit:async()=>({receipt:{state:'COMPLETED'}})
+ };
+ const view=createEnrollmentView({target,client,auth:{capture:()=>1,assert:()=>{}},onActivated:async()=>{}});
+ await view.open();
+ // 1) verifyPending failing with SERVICE_UNAVAILABLE keeps recovery button visible and re-enables buttons
+ target.querySelector('[data-enrollment-recover]').click();
+ await new Promise(setImmediate);
+ assert.equal(target.querySelector('[data-enrollment-feedback]').dataset.enrollmentState,'RECOVERABLE_ERROR');
+ assert.equal(target.querySelector('[data-enrollment-recovery-actions]').hidden,false);
+ assert.equal(target.querySelector('[data-enrollment-reload]').disabled,false);
+
+ // 2) verifyPending succeeds but subsequent read() inside load() throws -> buttons must NOT stay permanently disabled
+ recoverMode='OK';
+ readFail=true;
+ target.querySelector('[data-enrollment-recover]').click();
+ await new Promise(setImmediate);
+ assert.equal(target.querySelector('[data-enrollment-feedback]').dataset.enrollmentState,'RECOVERABLE_ERROR');
+ assert.equal(target.querySelector('[data-enrollment-reload]').disabled,false);
+
+ // 3) reload while dirty preserves draft
+ readFail=false;
+ const city=target.querySelector('[name=city]');city.value='Lucas do Rio Verde';city.dispatchEvent(new dom.window.Event('input',{bubbles:true}));
+ target.querySelector('[data-enrollment-reload]').click();
+ await new Promise(setImmediate);
+ assert.equal(target.querySelector('[name=city]').value,'Lucas do Rio Verde');
 });

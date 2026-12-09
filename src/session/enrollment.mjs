@@ -136,7 +136,8 @@ export function enrollmentHtml(v){
  async function verifyPending(){
   if(busy)return;
   const actionKind=pendingAction||'COMPLETE';
-  const ticket=auth.capture(),version=serial;busy=true;
+  const ticket=auth.capture();let version=serial;busy=true;
+  const reloadInFlight=opts=>{version=serial+1;return load(false,opts);};
   target.querySelectorAll('button').forEach(b=>b.disabled=true);
   setStatus('CONFIRMING','Confirmando processamento no Core…',false);
   try{
@@ -162,19 +163,19 @@ export function enrollmentHtml(v){
      target.innerHTML='<h2 data-enrollment-state="COMPLETED">Convite recusado</h2><p>Sua decisão foi registrada. Nenhum vínculo foi ativado.</p>';
      data=null;return;
     }
-    await load(false,{preserveDraft:hasNewerEdits});setStatus('COMPLETED','Registro anterior confirmado e salvo.',false);return;
+    await reloadInFlight({preserveDraft:hasNewerEdits});setStatus('COMPLETED','Registro anterior confirmado e salvo.',false);return;
    }
    if(result?.status==='FAILED'||result?.dto?.receipt?.state==='FAILED'){
     const code=result?.dto?.receipt?.code||'VALIDATION_ERROR';
     const normCode=code==='DOMAIN_STATE_INVALID'?'INVALID_STATE_TRANSITION':code;
     pendingAction=null;pendingFormSnapshot=null;
-    await load(false,{preserveDraft:true});
+    await reloadInFlight({preserveDraft:true});
     setStatus(classifyState(normCode),errors[normCode]||('Não foi possível concluir o envio ('+normCode+').'),false);
     return;
    }
    if(result?.status==='NOT_PERSISTED'){
     if(result.data){const draft=captureFormDraft();data=result.data;active=true;render();restoreFormDraft(draft);}
-    else await load(false,{preserveDraft:true});
+    else await reloadInFlight({preserveDraft:true});
     setStatus('RECOVERABLE_ERROR','O envio anterior ainda não foi confirmado no Core. Os campos preenchidos e a mesma operação foram preservados; envie novamente ou verifique a confirmação em instantes.',true);
     return;
    }
@@ -183,7 +184,8 @@ export function enrollmentHtml(v){
    if(version===serial){
     const code=normalizeCode(error);
     const state=classifyState(code);
-    setStatus(state,errors[code]||('Não foi possível consultar a confirmação ('+code+').'),state==='PENDING_CONFIRMATION');
+    const keepRecover=Boolean(pendingAction)&&(state==='PENDING_CONFIRMATION'||state==='RECOVERABLE_ERROR');
+    setStatus(state,errors[code]||('Não foi possível consultar a confirmação ('+code+').'),keepRecover);
    }
   }finally{
    busy=false;
@@ -198,7 +200,8 @@ export function enrollmentHtml(v){
    if(Object.keys(fieldErrs).length){setStatus('DEFINITIVE_ERROR','Confira os campos indicados. Seus dados foram preservados.',false);target.querySelector('[name="'+Object.keys(fieldErrs)[0]+'"]')?.focus();return;}
   }
   if(dirty&&kind!=='SAVE'){setStatus('DEFINITIVE_ERROR','Salve os dados preenchidos antes de continuar.',false);return;}
-  const ticket=auth.capture(),version=serial;busy=true;target.querySelectorAll('button').forEach(b=>b.disabled=true);
+  const ticket=auth.capture();let version=serial;busy=true;target.querySelectorAll('button').forEach(b=>b.disabled=true);
+  const reloadInFlight=opts=>{version=serial+1;return load(false,opts);};
   if(kind==='SAVE')pendingFormSnapshot=captureFormDraft();
   setStatus('PREPARING','Preparando envio…',false);
   try{
@@ -213,7 +216,7 @@ export function enrollmentHtml(v){
    pendingAction=null;pendingFormSnapshot=null;
    if(kind==='DECLINE'){target.innerHTML='<h2 data-enrollment-state="COMPLETED">Convite recusado</h2><p>Sua decisão foi registrada. Nenhum vínculo foi ativado.</p>';data=null;return;}
    if(kind==='COMPLETE'){target.innerHTML='<h2 data-enrollment-state="COMPLETED">Cadastro concluído</h2><p>Seu cadastro foi concluído e o vínculo foi ativado.</p><button class="primary-button" data-enrollment-enter>Entrar no Portal</button>';data=null;await onActivated();return;}
-   await load();setStatus('COMPLETED','Registro salvo.',false);
+   await reloadInFlight();setStatus('COMPLETED','Registro salvo.',false);
   }catch(error){
    if(version===serial){
     const code=normalizeCode(error);
@@ -229,7 +232,7 @@ export function enrollmentHtml(v){
  }
  target.addEventListener('input',e=>{if(e.target.closest('form')){dirty=true;adaptOrigin();}});
  target.addEventListener('submit',e=>{const form=e.target.closest('[data-enrollment-form]');if(!form)return;e.preventDefault();const profile=enrollmentProfile([...new FormData(form)],data.profile,form.elements.optionalCommunications.checked);void action('SAVE',{profile});});
- target.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||busy)return;if(b.hasAttribute('data-enrollment-enter')){clear();void onActivated();return;}if(b.hasAttribute('data-enrollment-recover')){void verifyPending();return;}if(b.hasAttribute('data-decline-back')){target.querySelector('[data-decline-confirm]').hidden=true;return;}if(b.hasAttribute('data-enrollment-decline')){target.querySelector('[data-decline-confirm]').hidden=false;return;}if(b.hasAttribute('data-enrollment-reload')){if(dirty){feedback('Salve os campos antes de atualizar.');return;}void load().catch(err=>{const code=normalizeCode(err);setStatus(classifyState(code),errors[code]||'Não foi possível atualizar.',false);});return;}
+ target.addEventListener('click',e=>{const b=e.target.closest('button');if(!b||busy)return;if(b.hasAttribute('data-enrollment-enter')){clear();void onActivated();return;}if(b.hasAttribute('data-enrollment-recover')){void verifyPending();return;}if(b.hasAttribute('data-decline-back')){target.querySelector('[data-decline-confirm]').hidden=true;return;}if(b.hasAttribute('data-enrollment-decline')){target.querySelector('[data-decline-confirm]').hidden=false;return;}if(b.hasAttribute('data-enrollment-reload')){void load(false,{preserveDraft:dirty}).catch(err=>{const code=normalizeCode(err);const state=classifyState(code);setStatus(state,errors[code]||'Não foi possível atualizar.',Boolean(pendingAction)&&(state==='PENDING_CONFIRMATION'||state==='RECOVERABLE_ERROR'));});return;}
   let kind=b.dataset.enrollmentAction,payload={};if(b.dataset.imageChoice){kind='IMAGE';if(b.dataset.imageChoice==='GRANTED'&&!target.querySelector('[data-image-ack]').checked){setStatus('DEFINITIVE_ERROR','Confirme expressamente a autorização antes de registrá-la.',false);return;}payload={choice:b.dataset.imageChoice,termVersion:data.imageTerm.version};}
   if(kind==='ACKNOWLEDGE'){if(!target.querySelector('[data-norm-ack]').checked){setStatus('DEFINITIVE_ERROR','Marque a declaração de ciência das normas.',false);return;}payload={accepted:true,termVersion:data.normTermVersion,documents:data.norms.map(n=>({id:n.id,version:n.version}))};}
   if(kind)void action(kind,payload);
