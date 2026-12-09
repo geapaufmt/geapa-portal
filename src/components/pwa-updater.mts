@@ -169,8 +169,13 @@ function isPendingJournalKey(key: string | null): boolean {
 }
 
 function extractCurrentUid(win?: Window | null): string | null {
-  const ctx = (win as (Window & { PortalDevContext?: { uid?: unknown } }) | undefined)?.PortalDevContext;
-  return typeof ctx?.uid === 'string' && ctx.uid.trim() ? ctx.uid.trim() : null;
+  const ctx = (win as (Window & { PortalDevContext?: { uid?: unknown; identityScope?: unknown } }) | undefined)?.PortalDevContext;
+  if (typeof ctx?.uid === 'string' && ctx.uid.trim()) return ctx.uid.trim();
+  if (typeof ctx?.identityScope === 'string' && ctx.identityScope.includes(':')) {
+    const parts = ctx.identityScope.split(':');
+    if (parts.length >= 2 && parts[1]?.trim()) return parts[1].trim();
+  }
+  return null;
 }
 
 function parseJournalEntry(
@@ -213,10 +218,10 @@ function parseJournalEntry(
     return null;
   }
 
-  if (key.startsWith('geapa.members.node.v1.') && Object.prototype.hasOwnProperty.call(parsed, 'key') && parsed.key === null && !parsed.operationId) {
+  if (key.startsWith('geapa.members.node.v1.') && Object.prototype.hasOwnProperty.call(parsed, 'key') && parsed.key === null) {
     return null;
   }
-  if (key.startsWith('geapa.act.pending.v1.') && Object.prototype.hasOwnProperty.call(parsed, 'selector') && parsed.selector === null && !parsed.operationId) {
+  if (key.startsWith('geapa.act.pending.v1.') && Object.prototype.hasOwnProperty.call(parsed, 'selector') && parsed.selector === null) {
     return null;
   }
   if ((key.startsWith('geapa.storage.flow.v1.') || key.startsWith('geapa.cf.material-review.v1.')) &&
@@ -470,8 +475,17 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
   let registrationRef: ServiceWorkerRegistration | null = null;
   let waitingWorkerRef: ServiceWorker | null = null;
   let periodicTimer: ReturnType<typeof setInterval> | null = null;
+  let cleanupPendingHandles: (() => void) | null = null;
   let channel: BroadcastChannel | null = null;
   let hadController = Boolean(nav?.serviceWorker?.controller);
+  const activeWaitingWorker = (): ServiceWorker | null => {
+    const w = registrationRef?.waiting ?? waitingWorkerRef;
+    if (w && (w as ServiceWorker & { state?: string }).state === 'activated' && !registrationRef?.waiting) {
+      waitingWorkerRef = null;
+      return null;
+    }
+    return w;
+  };
   const isDismissedForCurrent = () => {
     const target = pendingReleaseId || 'waiting-sw';
     return Boolean(!pendingCriticalUpdate && dismissedReleaseId && dismissedReleaseId === target);
@@ -559,19 +573,27 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       }
     };
     const waitMs = options.skipWaitingTimeoutMs ?? 1200;
-    const worker = registrationRef?.waiting ?? waitingWorkerRef;
+    const worker = activeWaitingWorker();
     if (worker) waitingWorkerRef = worker;
     if (worker && typeof worker.postMessage === 'function') {
       let settled = false;
       let timer: ReturnType<typeof setTimeout> | null = null;
+      const cleanup = () => {
+        if (timer !== null) {
+          clearTimeout(timer);
+          timer = null;
+        }
+        nav?.serviceWorker?.removeEventListener?.('controllerchange', finish);
+        cleanupPendingHandles = null;
+      };
       const finish = () => {
         if (settled) return;
         settled = true;
-        if (timer !== null) clearTimeout(timer);
-        nav?.serviceWorker?.removeEventListener?.('controllerchange', finish);
+        cleanup();
         if (!disposed) safeTriggerReload();
       };
       if (waitMs > 0 && typeof nav?.serviceWorker?.addEventListener === 'function') {
+        cleanupPendingHandles = cleanup;
         nav.serviceWorker.addEventListener('controllerchange', finish);
         timer = setTimeout(finish, waitMs);
         (timer as unknown as { unref?: () => void }).unref?.();
@@ -593,7 +615,7 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
 
   const applyUpdate = () => {
     if (disposed || reloading || waitingInstall) return;
-    if (registrationRef?.waiting) waitingWorkerRef = registrationRef.waiting;
+    waitingWorkerRef = activeWaitingWorker();
     const installingWorker = registrationRef?.installing ?? null;
     if (!pendingReleaseId && !waitingWorkerRef && !installingWorker) {
       pendingReleaseId = null;
@@ -621,13 +643,14 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
         waitingInstall = false;
         installingWorker.removeEventListener?.('statechange', onState);
         if (installTimer !== null) clearTimeout(installTimer);
+        cleanupPendingHandles = null;
       };
       const onState = () => {
         if (settled || disposed) return;
         if (installingWorker.state === 'installed' || installingWorker.state === 'activated' || registrationRef?.waiting) {
           settled = true;
           cleanup();
-          waitingWorkerRef = registrationRef?.waiting ?? installingWorker;
+          waitingWorkerRef = registrationRef?.waiting ?? (installingWorker.state === 'activated' ? null : installingWorker);
           dismissedReleaseId = null;
           executeReload(pendingReleaseId || 'waiting-sw');
           return;
@@ -647,13 +670,13 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
         setBannerState(retryBanner, 'A preparação da nova versão demorou mais que o esperado. Tente Atualizar agora novamente.', false);
       }, installTimeoutMs);
       (installTimer as unknown as { unref?: () => void }).unref?.();
+      cleanupPendingHandles = cleanup;
       installingWorker.addEventListener?.('statechange', onState);
-      if (installingWorker.state === 'installed') onState();
+      if (['installed', 'activated', 'redundant'].includes(installingWorker.state) || registrationRef?.waiting) onState();
       return;
     }
 
-    const workerTarget = (waitingWorkerRef as (ServiceWorker & { scriptURL?: string }) | null)?.scriptURL || 'waiting-sw';
-    const target = pendingReleaseId || workerTarget;
+    const target = pendingReleaseId || 'waiting-sw';
     dismissedReleaseId = null;
     executeReload(target);
   };
@@ -778,11 +801,12 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     }
 
     const foundByManifest = await checkVersionManifest();
-    if (!foundByManifest && (registrationRef?.waiting || waitingWorkerRef)) {
-      markUpdateAvailable(pendingReleaseId || 'waiting-sw', registrationRef?.waiting || waitingWorkerRef);
+    const activeWaiting = activeWaitingWorker();
+    if (!foundByManifest && activeWaiting) {
+      markUpdateAvailable(pendingReleaseId || 'waiting-sw', activeWaiting);
       return true;
     }
-    if (pendingReleaseId || waitingWorkerRef) {
+    if (pendingReleaseId || activeWaiting) {
       evaluatePendingUpdate();
       return true;
     }
@@ -817,11 +841,11 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       hadController = true;
       return;
     }
-    if (reloading) return;
+    if (reloading || waitingInstall) return;
+    waitingWorkerRef = registrationRef?.waiting ?? null;
     const safety = canSafelyAutoReload(doc, localStore, sessionStore, win);
     const authenticated = isSessionAuthenticated();
-    const workerTarget = (waitingWorkerRef as (ServiceWorker & { scriptURL?: string }) | null)?.scriptURL || 'waiting-sw';
-    const target = pendingReleaseId || workerTarget;
+    const target = pendingReleaseId || 'waiting-sw';
     if (safety.safe && readSessionValue(sessionStore, RELOAD_GUARD_KEY) !== target && (!authenticated || pendingCriticalUpdate)) {
       executeReload(target);
     } else if (!isDismissedForCurrent()) {
@@ -897,6 +921,7 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     },
     dispose: () => {
       disposed = true;
+      cleanupPendingHandles?.();
       doc.removeEventListener('visibilitychange', onVisibilityOrFocus);
       win?.removeEventListener?.('focus', onVisibilityOrFocus);
       win?.removeEventListener?.('hashchange', onHashChange);

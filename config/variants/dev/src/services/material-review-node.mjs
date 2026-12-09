@@ -32,7 +32,7 @@ export function createMaterialReviewNode({auth,db,storage,fetchImpl,clientFactor
      const journals=Object.values(saved.journals[stage]||{});need(journals.length===1);priorSelector=JSON.parse(journals[0]).key;need(priorSelector?.operationId===answer.operationId);
     }
     clear();return answer;
-   }catch(err){if(Object.keys(saved.journals).length===0)try{clear();}catch{}throw err;}
+   }catch(err){if(Object.keys(saved.journals).length===0)try{storage.removeItem(key);}catch{}throw err;}
   }finally{busy=false}
  }};
 }

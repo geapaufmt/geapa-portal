@@ -27,7 +27,6 @@ export function createStorageFlow({auth,db,storage,fetchImpl,files,clientFactory
    }
    if(!saved)saved={version:1,uid:t.uid,intent,begin,submit,context,notice:notice||null,journals:{},effectRef:null,submitted:false};
    const persist=()=>{auth.assert(t);storage.setItem(key,JSON.stringify(saved));};persist();
-   if(saved.notice&&!saved.noticeDone){const value=await files.notice(saved.notice);need(value.ok);saved.begin.payload.basis=value.basis;saved.noticeDone=true;persist();}
    const step=async(name,input)=>{
     const stageStorage={getItem:k=>saved.journals[name]?.[k]||null,setItem:(k,v)=>{saved.journals[name]={[k]:v};persist();},removeItem:()=>{}};
     const client=clientFactory({auth,db,storage:stageStorage,fetchImpl,flowOperations:actFlowContracts});
@@ -40,6 +39,7 @@ export function createStorageFlow({auth,db,storage,fetchImpl,files,clientFactory
     return result;
    };
    try{
+    if(saved.notice&&!saved.noticeDone){const value=await files.notice(saved.notice);need(value.ok);saved.begin.payload.basis=value.basis;saved.noticeDone=true;persist();}
     if(!saved.effectRef){const started=await step('begin',saved.begin);if(started.businessState!=='COMMIT_APPLIED'){if(!saved.effectRef&&!saved.noticeDone&&Object.keys(saved.journals).length===0)storage.removeItem(key);return started;}need(started.result?.effectRef?.kind==='outbox');saved.effectRef=started.result.effectRef;if(uploadFile)saved.provider=started.result.provider;persist();}
     // A final command may already have committed while its response was lost.
     // Its preserved journal is reconciled before touching the file again.

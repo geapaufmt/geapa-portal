@@ -457,10 +457,10 @@ test('Frente C: PWA updater 12 mandatory scenarios + orphan journal filtering + 
   // Orphan, expired, UID-mismatched, terminal and pre-admission journals never block; active & sessionStorage journals do
   {
     const dom = new JSDOM('<!doctype html><html><body data-boot="READY"><ul aria-busy="true"><li>Notificações</li></ul></body></html>');
-    dom.window.PortalDevContext = { authenticated: true, uid: 'U1' };
+    dom.window.PortalDevContext = { authenticated: true, identityScope: 'geapa-convergencia-dev:U1:1' };
     const staleLocal = createMemStorage({
-      'geapa.members.node.v1.U1': JSON.stringify({ key: null, request: null, updatedAt: Date.now() }),
-      'geapa.act.pending.v1.U1.sel': JSON.stringify({ selector: null, updatedAt: Date.now() }),
+      'geapa.members.node.v1.U1': JSON.stringify({ key: null, operationId: 'op-prep-mem', request: null, updatedAt: Date.now() }),
+      'geapa.act.pending.v1.U1.sel': JSON.stringify({ selector: null, operationId: 'op-prep-act', updatedAt: Date.now() }),
       'geapa.storage.flow.v1.U1.flow': JSON.stringify({ journals: {}, updatedAt: Date.now() }),
       'geapa.cf.material-review.v1.U1.mat': JSON.stringify({ journals: {}, updatedAt: Date.now() }),
       'geapa.cf.pending.v1.old': JSON.stringify({ operationId: 'op-old', updatedAt: Date.now() - (3 * 60 * 60 * 1000) }),
@@ -603,6 +603,9 @@ test('Frente C: PWA updater 12 mandatory scenarios + orphan journal filtering + 
       btn.click();
       assert.equal(btn.disabled, true);
       assert.equal(btn.textContent, 'Atualizando…');
+      // External controllerchange while waitingInstall must not re-enable button prematurely
+      for (const fn of [...(sw9Listeners.get('controllerchange') || [])]) fn();
+      assert.equal(btn.disabled, true);
       installingWorker.state = 'installed';
       reg9.waiting = installingWorker;
       for (const fn of [...(installListeners.get('statechange') || [])]) fn();
