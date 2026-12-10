@@ -1848,24 +1848,37 @@
       panel.innerHTML=rows.length?'<ol>'+rows.map(function(v){var date=v.data?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba',dateStyle:'short',timeStyle:'short'}).format(new Date(v.data)):'Data não informada',extra=[outcomes[v.resultado]||outcomes[v.estado]||outcomes[v.fundamento]||'',v.descricao||'',v.prazo?'Prazo: '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(new Date(v.prazo)):''].filter(Boolean).join(' — ');return '<li><strong>'+ui.escaparHtml(labels[v.tipo]||'Registro de material')+'</strong> · '+ui.escaparHtml(date)+(extra?'<p>'+ui.escaparHtml(extra)+'</p>':'')+'</li>';}).join('')+'</ol>':'<p>Nenhum registro de material.</p>';if(answer.data.proximos)panel.innerHTML+='<button type="button" class="secondary-button" data-material-history-more>Carregar mais</button>';
     }).catch(function(error){if(gen===historicoMaterialGeneration&&holder.isConnected)panel.textContent=error.message||'Não foi possível carregar o histórico.';}).finally(function(){holder.dataset.loading='0';});
   }
-  function linkMaterialCanonico(item) {return '<span class="muted-inline">' + ui.escaparHtml([montarEstadoEntregavel('slide',item.statusMaterial),item.mensagemMaterial||'',item.prazoCorrecao?'Prazo autorizado: '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(new Date(item.prazoCorrecao)):'' ].filter(Boolean).join(' ')) + '</span><a class="secondary-button compact-button presentation-material-link" href="#" data-portal-v2-action="abrir-material-canonico" data-id-apresentacao="' + ui.escaparHtml(item.idApresentacao) + '" target="_blank" rel="noopener noreferrer">Abrir slide</a>';}
+  function linkMaterialCanonico(item) {return '<span class="muted-inline">' + ui.escaparHtml([montarEstadoEntregavel('slide',item.statusMaterial),item.mensagemMaterial||'',item.prazoCorrecao?'Prazo autorizado: '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(new Date(item.prazoCorrecao)):'' ].filter(Boolean).join(' ')) + '</span><button type="button" class="secondary-button compact-button presentation-material-link" data-portal-v2-action="abrir-material-canonico" data-id-apresentacao="' + ui.escaparHtml(item.idApresentacao) + '">Abrir slide</button>';}
   var arquivosAbertos=[];
   function clearArquivosAbertos(evento){if(ehSuspensaoTransitoria(evento))return;arquivosAbertos.forEach(function(url){URL.revokeObjectURL(url)});arquivosAbertos=[];}
   document.addEventListener('portal:act-session-cleared',clearArquivosAbertos);
   document.addEventListener('portal:act-session-suspended',clearArquivosAbertos);
-  function linkComprovanteCanonico(item){return '<a class="secondary-button compact-button presentation-material-link" href="#" data-portal-v2-action="abrir-comprovante-canonico" data-id-apresentacao="'+ui.escaparHtml(item.idJustificativa)+'" target="_blank" rel="noopener noreferrer">Abrir comprovante</a>';}
-  function abrirComprovanteCanonico(id){var janela=global.open('about:blank','_blank');if(!janela){ui.mostrarToast({type:'error',title:'Abrir comprovante',message:'Permita abrir a nova aba para visualizar o comprovante.'});return;}janela.opener=null;janela.document.title='Abrir comprovante';janela.document.body.textContent='Carregando comprovante...';api.apiGet('/v2/justificativas/documento/arquivo',{idJustificativa:id}).then(function(answer){if(!answer.ok)throw Error(answer.message||'Não foi possível consultar o comprovante.');var d=answer.data,bytes=Uint8Array.from(atob(d.contentBase64),function(c){return c.charCodeAt(0)}),url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));arquivosAbertos.push(url);janela.location.replace(url);}).catch(function(e){janela.close();ui.mostrarToast({type:'error',title:'Abrir comprovante',message:e.message});});}
-  function linkFotoCanonica(item){return '<a class="secondary-button compact-button presentation-material-link" href="#" data-portal-v2-action="abrir-foto-canonica" data-id-apresentacao="'+ui.escaparHtml(item.idApresentacao)+'" target="_blank" rel="noopener noreferrer">Abrir foto</a>';}
-  function abrirFotoCanonica(id,idArquivo){var janela=global.open('about:blank','_blank');if(!janela){ui.mostrarToast({type:'error',title:'Abrir foto',message:'Permita abrir a nova aba para visualizar a foto.'});return;}janela.opener=null;janela.document.title='Foto da reunião';janela.document.body.textContent='Carregando foto...';api.apiGet('/v2/apresentacoes/foto/arquivo',Object.assign({idApresentacao:id},idArquivo?{idArquivo:idArquivo}:{})).then(function(answer){if(!answer.ok)throw Error(answer.message||'Não foi possível consultar a foto.');var d=answer.data,bytes=Uint8Array.from(atob(d.contentBase64),function(c){return c.charCodeAt(0)}),url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));arquivosAbertos.push(url);janela.location.replace(url);}).catch(function(e){janela.close();ui.mostrarToast({type:'error',title:'Abrir foto',message:e.message});});}
-  function abrirMaterialCanonico(id,idArquivo) {
-    var janela=global.open('about:blank','_blank'),generation=geracaoModal_;
-    if(!janela){ui.mostrarToast({type:'error',title:'Abrir slide',message:'Permita abrir a nova aba para visualizar o slide.'});return;}
-    janela.opener=null;janela.document.title='Abrir slide';janela.document.body.textContent='Carregando slide...';
-    api.apiGet('/v2/apresentacoes/material/arquivo',Object.assign({idApresentacao:id},idArquivo?{idArquivo:idArquivo}:{})).then(function(answer){
-      if(generation!==geracaoModal_||!answer.ok)throw Error(answer.message||'O acesso mudou. Atualize antes de abrir o slide.');
-      var d=answer.data,bytes=Uint8Array.from(atob(d.contentBase64),function(c){return c.charCodeAt(0)}),url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));arquivosAbertos.push(url);janela.location.replace(url);
-    }).catch(function(error){janela.close();ui.mostrarToast({type:'error',title:'Abrir slide',message:error.message||'Não foi possível abrir o arquivo.'});});
+  function triggerArquivoDownload(url,nome){var link=document.createElement('a');link.href=url;link.download=nome||'arquivo';link.rel='noopener noreferrer';if(document.body){document.body.appendChild(link);link.click();link.remove();}else link.click();}
+  function abrirArquivoCanonico(opts){
+    var trigger=opts.triggerEl||null;
+    if(trigger&&trigger.disabled)return;
+    if(trigger){trigger.disabled=true;trigger.setAttribute('aria-busy','true');}
+    var janela=null;
+    try{janela=global.open('about:blank','_blank');}catch{}
+    if(janela){janela.opener=null;janela.document.title=opts.titulo;janela.document.body.textContent=opts.carregando;}
+    api.apiGet(opts.route,opts.params).then(function(answer){
+      if(!answer||!answer.ok||!answer.data)throw Error((answer&&answer.message)||opts.fallbackErro);
+      var d=answer.data,bytes=Uint8Array.from(atob(d.contentBase64),function(c){return c.charCodeAt(0)}),url=URL.createObjectURL(new Blob([bytes],{type:d.mime}));
+      arquivosAbertos.push(url);
+      if(janela&&!janela.closed){janela.location.replace(url);}
+      else{triggerArquivoDownload(url,d.name||opts.defaultName);ui.mostrarToast({type:'success',title:opts.titulo,message:'Arquivo pronto para download: '+(d.name||opts.defaultName)});}
+    }).catch(function(error){
+      if(janela&&!janela.closed)try{janela.close();}catch{}
+      ui.mostrarToast({type:'error',title:opts.titulo,message:(error&&error.message)||opts.fallbackErro});
+    }).finally(function(){
+      if(trigger){trigger.disabled=false;trigger.removeAttribute('aria-busy');}
+    });
   }
+  function linkComprovanteCanonico(item){return '<button type="button" class="secondary-button compact-button presentation-material-link" data-portal-v2-action="abrir-comprovante-canonico" data-id-apresentacao="'+ui.escaparHtml(item.idJustificativa)+'">Abrir comprovante</button>';}
+  function abrirComprovanteCanonico(id,triggerEl){abrirArquivoCanonico({route:'/v2/justificativas/documento/arquivo',params:{idJustificativa:id},titulo:'Abrir comprovante',carregando:'Carregando comprovante...',defaultName:'comprovante',fallbackErro:'Não foi possível consultar o comprovante.',triggerEl:triggerEl});}
+  function linkFotoCanonica(item){return '<button type="button" class="secondary-button compact-button presentation-material-link" data-portal-v2-action="abrir-foto-canonica" data-id-apresentacao="'+ui.escaparHtml(item.idApresentacao)+'">Abrir foto</button>';}
+  function abrirFotoCanonica(id,idArquivo,triggerEl){abrirArquivoCanonico({route:'/v2/apresentacoes/foto/arquivo',params:Object.assign({idApresentacao:id},idArquivo?{idArquivo:idArquivo}:{}),titulo:'Abrir foto',carregando:'Carregando foto...',defaultName:'foto-reuniao',fallbackErro:'Não foi possível consultar a foto.',triggerEl:triggerEl});}
+  function abrirMaterialCanonico(id,idArquivo,triggerEl){abrirArquivoCanonico({route:'/v2/apresentacoes/material/arquivo',params:Object.assign({idApresentacao:id},idArquivo?{idArquivo:idArquivo}:{}),titulo:'Abrir slide',carregando:'Carregando slide...',defaultName:'apresentacao',fallbackErro:'Não foi possível abrir o arquivo.',triggerEl:triggerEl});}
   function renderizarMaterialApresentacao(item, acoesMembro) {
     if(item.canonicalMaterialFile&&acoesMembro&&acoesMembro.podeAbrirMaterial)return linkMaterialCanonico(item);
     var acoes = acoesMembro || null;
@@ -2101,9 +2114,9 @@
       return;
     }
     if (acao === 'planejamento') {abrirPlanejamento();return;}
-    if (acao === 'abrir-comprovante-canonico') {evento.preventDefault();abrirComprovanteCanonico(id);return;}
-    if (acao === 'abrir-foto-canonica') {evento.preventDefault();abrirFotoCanonica(id,alvo.getAttribute('data-id-arquivo'));return;}
-    if (acao === 'abrir-material-canonico') {evento.preventDefault();abrirMaterialCanonico(id,alvo.getAttribute('data-id-arquivo'));return;}
+    if (acao === 'abrir-comprovante-canonico') {evento.preventDefault();abrirComprovanteCanonico(id,alvo);return;}
+    if (acao === 'abrir-foto-canonica') {evento.preventDefault();abrirFotoCanonica(id,alvo.getAttribute('data-id-arquivo'),alvo);return;}
+    if (acao === 'abrir-material-canonico') {evento.preventDefault();abrirMaterialCanonico(id,alvo.getAttribute('data-id-arquivo'),alvo);return;}
     if (acao === 'fechar-modal') {
       fecharModal();
       return;

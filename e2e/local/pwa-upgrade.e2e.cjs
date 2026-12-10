@@ -228,7 +228,7 @@ test('Real Chromium E2E: V1 -> V2 PWA upgrade works with dormant recovery journa
   assert.equal(checkFailed, false);
   await page.unrouteAll({ behavior: 'ignoreErrors' });
 
-  // 5. Draft preservation + Depois dismissal + BroadcastChannel sibling tab notification
+  // 5. Draft preservation + manual unsaved form warning (1st click warns, 2nd click upgrades) + cross-tab active op in page2 + BroadcastChannel
   const page2 = await context.newPage();
   await page2.goto(baseUrl, { waitUntil: 'networkidle' });
   await page2.waitForFunction(() => Boolean(window.__geapaPwaController));
@@ -237,9 +237,34 @@ test('Real Chromium E2E: V1 -> V2 PWA upgrade works with dormant recovery journa
   await page.waitForSelector('#geapa-pwa-update-banner:not([hidden])');
   await page2.waitForSelector('#geapa-pwa-update-banner:not([hidden])');
   assert.equal(await page.inputValue('#e2e-draft'), 'Rascunho importante não enviado');
+
+  // Active operation in Tab 2 blocks manual update in Tab 1 across real browser BroadcastChannel
+  await page2.evaluate(() => {
+    window.__e2eResolveTab2Op = null;
+    window.__geapaTrackInFlight('envio de arquivo', () => new Promise((res) => { window.__e2eResolveTab2Op = res; }));
+  });
+  await page.waitForTimeout(100);
+  await page.click('[data-pwa-apply-update]');
+  assert.match(await page.textContent('#geapa-pwa-update-banner'), /envio de arquivo \(em outra aba\)/);
+  assert.equal(await page.getAttribute('meta[name="geapa-release"]', 'content'), 'rel-e2e-v3');
+  await page2.evaluate(() => { window.__e2eResolveTab2Op(); });
+  await page2.waitForFunction(() => (window.__geapaInFlightOps?.size ?? 0) === 0);
+  await page.waitForTimeout(100);
+
+  // Manual click on Tab 1 while form has unsaved edits executes explicitly (no false in-flight lock); Depois preserves draft without reload
+  state.releaseId = 'rel-e2e-v4';
+  await page.evaluate(async () => { await window.__geapaPwaController.checkForUpdates(true); });
   await page.click('[data-pwa-dismiss-update]');
   await page.waitForSelector('#geapa-pwa-update-banner', { state: 'hidden' });
-  assert.equal(await page.getAttribute('meta[name="geapa-release"]', 'content'), 'rel-e2e-v3');
+  assert.equal(await page.inputValue('#e2e-draft'), 'Rascunho importante não enviado');
+
+  // Confirm manual 1-click update on Tab 2 with an unsaved form (no false block) transitions cleanly to rel-e2e-v4
+  await page2.fill('#e2e-draft', 'Rascunho page2');
+  await Promise.all([
+    page2.waitForNavigation({ waitUntil: 'networkidle' }),
+    page2.click('[data-pwa-apply-update]')
+  ]);
+  assert.equal(await page2.getAttribute('meta[name="geapa-release"]', 'content'), 'rel-e2e-v4');
   await page2.close();
 
   assert.deepEqual(pageErrors, []);
