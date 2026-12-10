@@ -2,7 +2,7 @@ import {deploymentProfile as deployment} from '../deployment-profile.mjs';
 import {createControlledSave} from './controlled-save.mjs';
 import {actFlowContracts} from './act-flow-contracts.mjs';
 import {canonical,need} from './command-contract.mjs';
-import {fail} from './errors.mjs';
+import {fail,trackInFlight} from './errors.mjs';
 const route='/v2/apresentacoes/material/revisar',project=deployment.projectId;
 const hash=async value=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value)))].map(b=>b.toString(16).padStart(2,'0')).join('');
 // Reuse the shared command client. Retain each terminal stage journal until the
@@ -13,7 +13,7 @@ export function createMaterialReviewNode({auth,db,storage,fetchImpl,clientFactor
   const ticket=auth.capture(),key='geapa.cf.material-review.v1.'+await hash(project+'|'+ticket.uid+'|'+payload.idApresentacao),intent=await hash(canonical(payload));auth.assert(ticket);
   if(busy)fail('COMMAND_PENDING');busy=true;
   let saved;
-  try{
+  try{return await trackInFlight('revisão de material',async()=>{
    try{saved=JSON.parse(storage.getItem(key)||'null')}catch{fail('COMMAND_RECONCILIATION_REQUIRED')}
    if(saved&&saved.version===1&&saved.uid===ticket.uid&&saved.journals&&Object.keys(saved.journals).length===0&&(saved.intent!==intent||(saved.basis==null?null:canonical(saved.basis))!==(shown.basis==null?null:canonical(shown.basis))||(saved.termsRevision||null)!==(shown.termsRevision||null)))saved=null;
    if(saved)need(saved.version===1&&saved.intent===intent&&saved.uid===ticket.uid&&Array.isArray(saved.stages)&&saved.journals&&saved.inputs);
@@ -34,6 +34,6 @@ export function createMaterialReviewNode({auth,db,storage,fetchImpl,clientFactor
     }
     clear();return answer;
    }catch(err){if(Object.keys(saved.journals).length===0)try{storage.removeItem(key);}catch{}throw err;}
-  }finally{busy=false}
+  });}finally{busy=false}
  }};
 }

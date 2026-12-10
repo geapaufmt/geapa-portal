@@ -1,7 +1,7 @@
 import {createControlledSave} from './controlled-save.mjs';
 import {actFlowContracts} from './act-flow-contracts.mjs';
 import {canonical,need} from './command-contract.mjs';
-import {fail} from './errors.mjs';
+import {fail,trackInFlight} from './errors.mjs';
 const hash=async v=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)))].map(x=>x.toString(16).padStart(2,'0')).join('');
 // Retain the existing Core journals for each step. The only file state kept in
 // session storage is an effect/receipt reference, never bytes or session URLs.
@@ -11,7 +11,7 @@ export function createStorageFlow({auth,db,storage,fetchImpl,files,clientFactory
   if(!uploadFile&&!files.scope(kind==='proof'?'activityIds':'presentationIds',resourceId))return null;
   const t=auth.capture(),key='geapa.storage.flow.v1.'+await hash(t.uid+'|'+kind+'|'+resourceId),intent=await hash(canonical({kind,resourceId,descriptor,submit,notice:notice||null}));auth.assert(t);
   if(busy)fail('COMMAND_PENDING');busy=true;
-  try{
+  try{return await trackInFlight('envio de arquivo',async()=>{
    let saved;try{saved=JSON.parse(storage.getItem(key)||'null')}catch{fail('COMMAND_RECONCILIATION_REQUIRED');}
    if(saved&&(saved.version!==1||saved.uid!==t.uid)){storage.removeItem(key);saved=null;}
    // Preparation cannot admit a command: controlled-save persists its journal
@@ -51,6 +51,6 @@ export function createStorageFlow({auth,db,storage,fetchImpl,files,clientFactory
     if(!saved.effectRef&&!saved.noticeDone&&Object.keys(saved.journals).length===0)try{storage.removeItem(key);}catch{}
     throw err;
    }
-  }finally{busy=false;}
+  });}finally{busy=false;}
  }};
 }

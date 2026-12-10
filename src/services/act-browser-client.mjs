@@ -1,4 +1,5 @@
 import {createInstitutionalEditor} from '../act-ui/institutional-editor-client.mjs';
+import {trackInFlight} from './errors.mjs';
 import {devAppCheck as institutionalAppCheck} from './dev-app-check.mjs';
 import {deploymentProfile as deployment} from '../deployment-profile.mjs';
 import {historicalFileRoutes} from './historical-files.mjs';
@@ -83,7 +84,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
  }
  async function execute(slot,intent,prepare,retain=false){
   if(!enabled)fail('CONTRACT_NOT_AVAILABLE');const {name,t}=await journalName(slot);if(active.has(name))fail('COMMAND_PENDING');active.add(name);
-  try{const mark=await hash(canonical(intent));auth.assert(t);let entry=load(name);
+  try{return await trackInFlight(slot.startsWith('enrollment:')?'cadastro de membro':'operação de atividade',async()=>{const mark=await hash(canonical(intent));auth.assert(t);let entry=load(name);
    if(!entry&&(slot.startsWith('members:')||slot.startsWith('enrollment:'))){const routed=await memberNode.execute(slot,intent,retain);if(routed!==null)return routed;}
    if(entry&&entry.intentHash!==mark){if(!entry.selector){storage.removeItem(name);entry=null;}else{const prior=await recover(entry);auth.assert(t);if(!terminal(prior))fail('COMMAND_PENDING');storage.removeItem(name);fail('COMMAND_NOT_ADMITTED');}}
    if(entry?.selector){
@@ -106,7 +107,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
    const wrapped={submit:(v,prepared)=>originalSubmit(v,key=>{auth.assert(t);entry.selector=key;save(name,entry);prepared(key)}),status:key=>transport.status(key),process:key=>transport.process(key)};
    const single=new CommandService(auth,wrapped);
    try{const answer=await single.execute(raw);auth.assert(t);if(terminal(answer)&&!retain)storage.removeItem(name);return answer;}catch(e){if(!entry.selector)storage.removeItem(name);throw e;}finally{single.dispose();}
-  }finally{active.delete(name)}
+  });}finally{active.delete(name)}
  }
  async function readChamada(activityId,readOnly=false){const query={route:'/atividades/chamada',activityId,...(readOnly?{readOnly:true}:{})};let result=await portalRead(query);if(result.needsRoster){need(!readOnly,'READ_ONLY_ROSTER_UNAVAILABLE');need(result.activityId===activityId&&Number.isInteger(result.membersEpoch));const applied=await flowCommands.execute('/atividades/chamada/preparar',{activityRef:{kind:'activity',id:activityId}})||await execute('roster:'+activityId,{activityId,membersEpoch:result.membersEpoch},operationId=>request('core.act.roster-prepare.v13',{operationId,activityRef:{kind:'activity',id:activityId}}));if(applied.businessState!=='COMMIT_APPLIED')fail('COMMAND_PENDING');result=await portalRead(query);}need(result.ok&&Number.isInteger(result.canonical?.collectionRevision));const t=auth.capture();generations.set(activityId,{revision:result.canonical.collectionRevision,uid:t.uid,generation:t.generation});return result;}
  async function saveChamada(payload){const t=auth.capture(),v=generations.get(payload.idAtividade);if(!v||v.uid!==t.uid||v.generation!==t.generation)fail('STALE_AUTHORIZATION');const answer=await flowCommands.execute('/atividades/chamada/salvar',payload,{collectionRevision:v.revision})||await execute('chamada:'+payload.idAtividade,payload,operationId=>request('core.act.portal-prepare.v13',{operationId,payload,collectionRevision:v.revision}));auth.assert(t);if(answer.businessState==='COMMIT_APPLIED'&&Number.isInteger(answer.result?.collectionRevision))generations.set(payload.idAtividade,{...v,revision:answer.result.collectionRevision});return answer;}
@@ -286,7 +287,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
    }
    return null;
   },
-  recover:async(action='COMPLETE')=>{
+  recover:(action='COMPLETE')=>trackInFlight('recuperação de cadastro',async()=>{
    const nodeRec=await memberNode.recoverEnrollment(action);
    if(nodeRec?.found)return {status:nodeRec.dto.receipt?.state==='COMPLETED'?'COMPLETED':nodeRec.dto.receipt?.state==='FAILED'?'FAILED':'PENDING',dto:nodeRec.dto};
    if(nodeRec?.notFound){
@@ -304,7 +305,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
    const current=await enrollmentClient.read();
    if(current?.ok&&current.data?.terminal)return {status:current.data.status,data:current.data};
    return {status:'NOT_PERSISTED',data:current?.data||null};
-  }
+  })
  };
  return frozen({isBlockedReadRoute:route=>Boolean(specializedReadersConfig?.blockedRoutes?.includes(route)),readAttendanceCase:(cycleId,personId)=>readAttendanceCase(specializedReaders,cycleId,personId),memberTracking:()=>request('core.members.portal-read.v13',{route:'/meu-vinculo/acompanhamento',params:{}}),enrollment:enrollmentClient,invalidateReads:()=>{directReaders.clear();specializedReaders.clearCache?specializedReaders.clearCache():specializedReaders.clear()},memberOwn:async view=>{if(fixtureUid(auth.uid))return decodeOwnRead(await request('core.members.own-read.v13',{view}),view);try{return decodeOwnRead((await directReaders.read('self'))[view],view)}catch(e){if(['permission-denied','not-found','SCHEMA_UNSUPPORTED'].includes(e.code))return decodeOwnRead(await ownRecovery.recover(view),view);throw e;}},context:async force=>{if(fixtureUid(auth.uid))return contextRead();try{return await directReaders.read('context',force,null,true)}catch(e){if(['permission-denied','not-found','SCHEMA_UNSUPPORTED'].includes(e.code))return contextRead();throw e;}},apiGet,apiPost:(...args)=>invalidateAfter(()=>apiPost(...args)),read:input=>request('core.act.read.v13',input),command:input=>invalidateAfter(()=>execute(input.commandType+':'+canonical(input.payload),input,operationId=>request('core.act.prepare.v13',{...input,operationId}))),readChamada,saveChamada:payload=>invalidateAfter(()=>saveChamada(payload)),clear,dispose:()=>{clear();specializedReaders.dispose();workspaceReaders.dispose();storageFiles.dispose();memberNode.dispose();memberOperations.dispose();ownRecovery.dispose();directReaders.dispose();projectionRecovery.dispose();commands.dispose();}});
 }

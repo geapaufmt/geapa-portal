@@ -2,7 +2,7 @@ import {deploymentProfile as deployment} from '../deployment-profile.mjs';
 import {canonical,input,need} from './command-contract.mjs';
 import {result} from './result-dtos.mjs';
 import {sanitized} from './admission-transport.mjs';
-import {fail} from './errors.mjs';
+import {fail,trackInFlight} from './errors.mjs';
 import {devAppCheck} from './dev-app-check.mjs';
 const PROJECT=deployment.projectId,EXECUTOR=deployment.executor,LEGACY=deployment.legacyExecutor,ID='CF_DEV_EDIT_ACTIVITY_V2';
 const OPERATIONS={'/atividades/modelo/criar':'CREATE','/admin/atividades/salvar':'EDIT','/admin/atividades/publicar':'PUBLISH','/admin/atividades/ocultar':'HIDE','/admin/atividades/cancelar':'CANCEL','/admin/atividades/reabrir':'REOPEN','/admin/atividades/realizacao':'REALIZE'};
@@ -41,7 +41,7 @@ export function createControlledSave({auth,db,storage,fetchImpl=fetch,attest,act
   need(db.app.options.projectId===PROJECT);const t=auth.capture(),resource=flowOperations&&route==='/admin/eixos-tematicos/salvar'?'axis-directory':flowOperations?'flow|'+(route.startsWith('/v2/apresentacoes/')?'presentation':route.startsWith('/v2/justificativas/')?'justification':route.includes('/janelas/')?'window':'activity')+'|'+(payload.idAtividade||payload.activityId||payload.idApresentacao||payload.idJustificativa||payload.activityRef?.id||payload.id||'new'):activityOperations?(payload.idAtividade||'new'):ID,key='geapa.cf.pending.v1.'+await hash(PROJECT+'|'+t.uid+'|'+resource);auth.assert(t);
   let old;try{old=JSON.parse(storage.getItem(key)||'null');}catch{fail('COMMAND_RECONCILIATION_REQUIRED');}
   if(busy)fail('COMMAND_PENDING');busy=true;
-  try{
+  try{return await trackInFlight('operação institucional',async()=>{
    let config=await readExecutorRoute(fetchImpl,flowOperations?'/assets/act-command/act-flow-executor-routes.json':activityOperations?'/assets/act-command/activity-executor-routes.json':'/assets/act-command/executor-route.json',auth,t);
    if(flowOperations){need(config.projectId===PROJECT&&config.endpoint===ENDPOINT&&config.schemaVersion==='act-flow-executor-client-v1'&&typeof config.enabled==='boolean'&&Array.isArray(config.routes)&&typeof config.siteKey==='string');config={...config,executor:LEGACY};if(!old&&config.enabled&&config.routes.includes(route)){const routing=await call('flowRoute',{route,payload},config,t);need([EXECUTOR,LEGACY].includes(routing.executor));config={...config,executor:routing.executor};}}
    let routedLane=null;
@@ -84,7 +84,7 @@ export function createControlledSave({auth,db,storage,fetchImpl=fetch,attest,act
     }else storage.removeItem(key);
    }
    if(old.intentHash!==mark)fail('COMMAND_NOT_ADMITTED');return final;
-  }catch(e){
+  });}catch(e){
    if(['EXECUTOR_FENCE_CONFLICT','PILOT_DISABLED','PILOT_DRAINING'].includes(e?.code))fail('COMMAND_NOT_ADMITTED');
    throw sanitized(e);
   }finally{busy=false;}

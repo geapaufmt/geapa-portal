@@ -21,7 +21,7 @@ export interface AutoReloadSafety {
 }
 
 export interface BlockingOperation {
-  kind: 'dom' | 'journal';
+  kind: 'dom' | 'journal' | 'inflight';
   key?: string;
   label: string;
 }
@@ -133,6 +133,7 @@ export function installDirtyTracking(doc: Document = document): void {
 
 const JOURNAL_TTL_MS = 2 * 60 * 60 * 1000;
 const DEFAULT_BANNER_DESC = 'Atualize quando finalizar esta edição para carregar os recursos mais recentes.';
+const RECOVERY_PRESERVED_DESC = 'Há registros pendentes de recuperação que serão preservados após a atualização.';
 
 const PENDING_JOURNAL_PREFIXES = [
   'geapa.cf.pending.v1.',
@@ -254,16 +255,30 @@ function collectStorageBlockers(
   }
 }
 
-/** Lista operações realmente ativas no DOM e nos storages locais que impedem atualização imediata. */
-export function inspectBlockingOperations(
+function collectInFlightRegistry(win: Window | null | undefined, out: BlockingOperation[]): void {
+  const globalOps = (globalThis as unknown as { __geapaInFlightOps?: unknown }).__geapaInFlightOps;
+  const winOps = (win as unknown as { __geapaInFlightOps?: unknown } | null | undefined)?.__geapaInFlightOps;
+  const maps = new Set<Map<unknown, unknown>>();
+  if (globalOps instanceof Map) maps.add(globalOps);
+  if (winOps instanceof Map) maps.add(winOps);
+  for (const map of maps) {
+    for (const val of map.values()) {
+      if (typeof val === 'string' && val.trim()) {
+        out.push({ kind: 'inflight', label: val.trim() });
+      }
+    }
+  }
+}
+
+/** Lista operações realmente em execução neste momento (DOM, registro em memória ou upload ativo na aba). */
+export function inspectInFlightOperations(
   doc: Document = document,
-  localStorageRef?: MinimalStorage | null,
   sessionStorageRef?: MinimalStorage | null,
-  win?: Window | null,
-  options: { manual?: boolean } = {}
+  win?: Window | null
 ): BlockingOperation[] {
   const blockers: BlockingOperation[] = [];
-  const manual = options.manual === true;
+  const resolvedWin = win ?? doc.defaultView;
+  collectInFlightRegistry(resolvedWin, blockers);
 
   const globalLoader = doc.getElementById('portal-global-loading');
   if (globalLoader && isElementVisible(globalLoader, doc)) {
@@ -282,27 +297,52 @@ export function inspectBlockingOperations(
     blockers.push({ kind: 'dom', label: 'inicialização do portal' });
   }
 
-  const resolvedLocal = localStorageRef === undefined ? (() => {
-    try { return globalThis.localStorage ?? null; } catch { return null; }
-  })() : localStorageRef;
   const resolvedSession = sessionStorageRef === undefined ? (() => {
     try { return globalThis.sessionStorage ?? null; } catch { return null; }
   })() : sessionStorageRef;
-  const currentUid = extractCurrentUid(win ?? doc.defaultView);
-
-  collectStorageBlockers(resolvedLocal, currentUid, manual, blockers);
-  collectStorageBlockers(resolvedSession, currentUid, manual, blockers);
+  const currentUid = extractCurrentUid(resolvedWin);
+  collectStorageBlockers(resolvedSession, currentUid, true, blockers);
   return blockers;
 }
 
-/** Lista bloqueios reais para atualização acionada manualmente pelo usuário. */
-export function inspectManualBlockers(
+/** Lista journals duráveis em localStorage elegíveis para recuperação pós-recarregamento. */
+export function inspectRecoverableJournals(
+  localStorageRef?: MinimalStorage | null,
+  win?: Window | null,
+  options: { manual?: boolean } = {}
+): BlockingOperation[] {
+  const journals: BlockingOperation[] = [];
+  const resolvedLocal = localStorageRef === undefined ? (() => {
+    try { return globalThis.localStorage ?? null; } catch { return null; }
+  })() : localStorageRef;
+  const currentUid = extractCurrentUid(win);
+  collectStorageBlockers(resolvedLocal, currentUid, options.manual === true, journals);
+  return journals;
+}
+
+/** Lista operações em andamento e journals recuperáveis para controle conservador de reload automático. */
+export function inspectBlockingOperations(
   doc: Document = document,
   localStorageRef?: MinimalStorage | null,
   sessionStorageRef?: MinimalStorage | null,
+  win?: Window | null,
+  options: { manual?: boolean } = {}
+): BlockingOperation[] {
+  const resolvedWin = win ?? doc.defaultView;
+  return [
+    ...inspectInFlightOperations(doc, sessionStorageRef, resolvedWin),
+    ...inspectRecoverableJournals(localStorageRef, resolvedWin, options)
+  ];
+}
+
+/** Lista bloqueios reais (somente em andamento) para atualização acionada manualmente pelo usuário. */
+export function inspectManualBlockers(
+  doc: Document = document,
+  _localStorageRef?: MinimalStorage | null,
+  sessionStorageRef?: MinimalStorage | null,
   win?: Window | null
 ): BlockingOperation[] {
-  return inspectBlockingOperations(doc, localStorageRef, sessionStorageRef, win, { manual: true });
+  return inspectInFlightOperations(doc, sessionStorageRef, win ?? doc.defaultView);
 }
 
 function detectAuthenticatedSession(win?: Window | null, doc?: Document | null): boolean {
@@ -711,7 +751,8 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       const banner = renderBanner(doc, applyUpdate, dismissBanner);
       if (banner) {
         if (!reloading && !waitingInstall && inspectManualBlockers(doc, localStore, sessionStore, win).length === 0) {
-          setBannerState(banner, DEFAULT_BANNER_DESC, false);
+          const hasRecoverable = inspectRecoverableJournals(localStore, win, { manual: true }).length > 0;
+          setBannerState(banner, hasRecoverable ? RECOVERY_PRESERVED_DESC : DEFAULT_BANNER_DESC, false);
         }
         renderWhatsNewSection(banner, pendingEditorialId);
       }
@@ -853,7 +894,8 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       const banner = renderBanner(doc, applyUpdate, dismissBanner);
       if (banner) {
         if (inspectManualBlockers(doc, localStore, sessionStore, win).length === 0) {
-          setBannerState(banner, DEFAULT_BANNER_DESC, false);
+          const hasRecoverable = inspectRecoverableJournals(localStore, win, { manual: true }).length > 0;
+          setBannerState(banner, hasRecoverable ? RECOVERY_PRESERVED_DESC : DEFAULT_BANNER_DESC, false);
         }
         renderWhatsNewSection(banner, pendingEditorialId);
       }

@@ -468,6 +468,14 @@ test('Frente C: PWA updater 12 mandatory scenarios + orphan journal filtering + 
       'geapa.cf.pending.v1.done': JSON.stringify({ operationId: 'op-done', receipt: { state: 'COMPLETED' }, updatedAt: Date.now() }),
       'geapa.projection.pending.v1.U1': 'PENDING'
     });
+    const activeOps = {
+      'geapa.cf.pending.v1.ACTIVE_CF': JSON.stringify({ operationId: 'op-cf' }),
+      'geapa.act.pending.v1.ACTIVE_ACT': JSON.stringify({ operationId: 'op-act', selector: { operationId: 'op-act', commandType: 'ACT.TEST', digest: 'a'.repeat(64) } })
+    };
+    const localWithDormant = createMemStorage({ ...JSON.parse('{}'), 'geapa.cf.pending.v1.ACTIVE_CF': activeOps['geapa.cf.pending.v1.ACTIVE_CF'], 'geapa.act.pending.v1.ACTIVE_ACT': activeOps['geapa.act.pending.v1.ACTIVE_ACT'] });
+    assert.deepEqual(updater.inspectManualBlockers(dom.window.document, localWithDormant, createMemStorage(), dom.window), []);
+    assert.equal(updater.inspectRecoverableJournals(localWithDormant, dom.window).length, 2);
+    assert.equal(updater.canSafelyAutoReload(dom.window.document, localWithDormant, createMemStorage(), dom.window).reasons.includes('active_operation'), true);
     assert.deepEqual(updater.inspectManualBlockers(dom.window.document, staleLocal, createMemStorage(), dom.window), []);
     assert.equal(updater.inspectManualBlockers(dom.window.document, createMemStorage(), createMemStorage({ 'geapa.editorial.media.v1.draft1': JSON.stringify({ fileName: 'foto.png', startedAt: Date.now() }) }), dom.window)[0].label, 'envio de mídia editorial');
     assert.equal(updater.canSafelyAutoReload(dom.window.document, staleLocal, createMemStorage({ 'geapa.editorial.media.v1.draft1': JSON.stringify({ startedAt: Date.now() }) }), dom.window).reasons.includes('active_operation'), true);
@@ -647,19 +655,63 @@ test('Frente C: PWA updater 12 mandatory scenarios + orphan journal filtering + 
       assert.match(bannerText, /Aguarde a conclusão da operação em andamento/);
       assert(!bannerText.includes('SECRET_ID') && !bannerText.includes('secret.doc'));
 
-      // Operations finish, user returns from minimized tab -> warning clears and update applies cleanly
+      // Operations finish (dormant recoverable journal remains!), user returns from minimized tab -> warning clears, preserves journal notice and applies update
       let tabHidden = true;
       Object.defineProperty(doc, 'hidden', { configurable: true, get: () => tabHidden });
       doc.dispatchEvent(new dom.window.Event('visibilitychange'));
       doc.querySelector('[data-uploading]').removeAttribute('data-uploading');
-      local.removeItem('geapa.institutional.pending.v1.SECRET_ID');
       session.removeItem('geapa.editorial.media.v1.secret.doc');
       tabHidden = false;
       doc.dispatchEvent(new dom.window.Event('visibilitychange'));
-      assert(!/Aguarde a conclusão/.test(doc.getElementById(updater.UPDATE_BANNER_ID).textContent));
+      const refreshedText = doc.getElementById(updater.UPDATE_BANNER_ID).textContent;
+      assert(!/Aguarde a conclusão/.test(refreshedText));
+      assert.match(refreshedText, /preservados após a atualização/);
       doc.querySelector('[data-pwa-apply-update]').click();
       assert.equal(reloads, 1);
+      assert.equal(local.getItem('geapa.institutional.pending.v1.SECRET_ID'), JSON.stringify({ operationId: 'op1', updatedAt: local.getItem('geapa.institutional.pending.v1.SECRET_ID') ? JSON.parse(local.getItem('geapa.institutional.pending.v1.SECRET_ID')).updatedAt : 0 }));
       assert.equal(doc.getElementById('draft').value, 'Texto não salvo');
+    } finally {
+      ctrl.dispose();
+      dom.window.close();
+    }
+  }
+
+  // trackInFlight + dormant localStorage recovery journals: live fetch blocks manual update with sanitized label, clears on finish, and dormant journals never lock manual click
+  {
+    const errorsMod = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-command/errors.mjs')).href);
+    const dom = new JSDOM('<!doctype html><html><head><meta name="geapa-release" content="rel-old"></head><body data-boot="READY"></body></html>', { url: 'https://geapa-convergencia-dev.web.app/' });
+    dom.window.PortalDevContext = { authenticated: true, identityScope: 'geapa-convergencia-dev:U1:1' };
+    const doc = dom.window.document;
+    const local = createMemStorage({
+      'geapa.cf.pending.v1.dormant1': JSON.stringify({ operationId: 'op-cf' }),
+      'geapa.act.pending.v1.dormant2': JSON.stringify({ operationId: 'op-act', selector: { operationId: 'op-act', commandType: 'ACT.X', digest: 'b'.repeat(64) } })
+    });
+    let reloads = 0;
+    const ctrl = updater.createPwaUpdateController({
+      windowRef: dom.window,
+      documentRef: doc,
+      navigatorRef: { onLine: true },
+      fetchImpl: async () => ({ ok: true, async json() { return { schemaVersion: 1, releaseId: 'rel-11' }; } }),
+      localStorageRef: local,
+      sessionStorageRef: createMemStorage(),
+      periodicIntervalMs: 0,
+      skipWaitingTimeoutMs: 0,
+      onReload: () => { reloads++; }
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 25));
+      assert.match(doc.getElementById(updater.UPDATE_BANNER_ID).textContent, /preservados após a atualização/);
+      let releaseFlight;
+      const inFlightPromise = errorsMod.trackInFlight('operação institucional', () => new Promise((res) => { releaseFlight = res; }));
+      doc.querySelector('[data-pwa-apply-update]').click();
+      assert.equal(reloads, 0);
+      assert.match(doc.getElementById(updater.UPDATE_BANNER_ID).textContent, /Aguarde a conclusão da operação em andamento \(operação institucional\)/);
+      releaseFlight();
+      await inFlightPromise;
+      doc.querySelector('[data-pwa-apply-update]').click();
+      assert.equal(reloads, 1);
+      assert.ok(local.getItem('geapa.cf.pending.v1.dormant1'));
+      assert.ok(local.getItem('geapa.act.pending.v1.dormant2'));
     } finally {
       ctrl.dispose();
       dom.window.close();
