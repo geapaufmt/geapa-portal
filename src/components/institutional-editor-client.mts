@@ -7,6 +7,7 @@ type Key={operationId:string;digest:string};
 type Request=Key&{input:unknown;documentHash:string;epoch:number;controlRevision:number;validUntil:number};
 type Result={state?:string;preview?:unknown;request?:Request;operationId?:string;revision?:number};
 const locks=new Map<string,Promise<unknown>>();
+const trackInstitutionalInFlight=async<T,>(label:string,work:()=>Promise<T>):Promise<T>=>{const g=globalThis as unknown as {__geapaInFlightOps?:Map<symbol,string>};const store=g.__geapaInFlightOps||(g.__geapaInFlightOps=new Map());const token=Symbol();store.set(token,label);try{return await work();}finally{store.delete(token);}};
 async function journalLock<T>(name:string,work:()=>Promise<T>):Promise<T>{if(typeof navigator!=='undefined'&&navigator.locks)return navigator.locks.request(name,work);const prior=locks.get(name)||Promise.resolve();const task=prior.catch(()=>{}).then(work);locks.set(name,task);try{return await task;}finally{if(locks.get(name)===task)locks.delete(name);}}
 export function createInstitutionalEditor({auth,storage,config,projectId,endpoint,attest,fetchImpl=fetch,mode='contact'}:{auth:Auth;storage:Storage;config:Config;projectId:string;endpoint:string;attest:()=>Promise<string>;fetchImpl?:typeof fetch;mode?:'contact'|'visibility'|'parameter'|'governance'|'editorial'|'norm'}){
  let busy=false;const prefix=mode==='governance'?'institutionalGovernance':mode==='norm'?'institutionalNorm':mode==='parameter'?'institutionalParameter':mode==='visibility'?'institutionalVisibility':mode==='editorial'?'editorial':'institutional';
@@ -20,7 +21,8 @@ export function createInstitutionalEditor({auth,storage,config,projectId,endpoin
  }
  async function run(phase:'preview'|'execute'|'status'|'document'|'attachment',payload:unknown):Promise<Result>{
   if(busy)fail('COMMAND_PENDING');busy=true;
-  try{
+  const label=mode==='editorial'?'publicação editorial':'operação institucional';
+  const body=async():Promise<Result>=>{
    const t=auth.capture();if(phase==='document'||phase==='attachment'){if(mode!=='governance'&&!(mode==='norm'&&phase==='attachment'))fail('COMMAND_TYPE_INVALID');return call(prefix+(phase==='document'?'Document':'Attachment'),payload,t);}
    const encoded=new TextEncoder().encode(projectId+'|'+t.uid),digest=await crypto.subtle.digest('SHA-256',encoded),name=(mode==='governance'?'geapa.institutional.governance.pending.v1.':mode==='norm'?'geapa.institutional.norm.pending.v1.':mode==='contact'?'geapa.institutional.pending.v1.':mode==='parameter'?'geapa.institutional.parameter.pending.v1.':mode==='editorial'?'geapa.editorial.pending.v1.':'geapa.institutional.visibility.pending.v1.')+[...new Uint8Array(digest)].map(x=>x.toString(16).padStart(2,'0')).join('');auth.assert(t);
    return await journalLock(name,async()=>{auth.assert(t);let pending:Key|null=null;try{pending=JSON.parse(storage.getItem(name)||'null');}catch{fail('COMMAND_RECONCILIATION_REQUIRED');}
@@ -38,7 +40,8 @@ export function createInstitutionalEditor({auth,storage,config,projectId,endpoin
     if(e?.code==='REVISION_CONFLICT'){const s=await call(prefix+'Status',{operationId:r.operationId,digest:r.digest},t).catch(()=>null);if(s?.state==='NOT_ADMITTED')storage.removeItem(name);}
     throw e;
    }});
-  }finally{busy=false;}
+  };
+  try{return phase==='status'||phase==='preview'?await body():await trackInstitutionalInFlight(label,body);}finally{busy=false;}
  }
  return {run};
 }

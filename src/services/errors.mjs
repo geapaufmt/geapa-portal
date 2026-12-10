@@ -3,4 +3,6 @@ class PortalError extends Error { constructor(code){super(CODES.includes(code)?c
 const fail=code=>{throw new PortalError(code)};
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(v);
 const operation=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
-export {CODES,PortalError,fail,id,operation};
+const IN_FLIGHT_KEY='__geapaInFlightOps';
+const trackInFlight=async(label,work)=>{const g=globalThis;const store=g[IN_FLIGHT_KEY]||(g[IN_FLIGHT_KEY]=new Map());const token=Symbol();store.set(token,label);try{return await work();}finally{store.delete(token);}};
+export {CODES,PortalError,fail,id,operation,trackInFlight};

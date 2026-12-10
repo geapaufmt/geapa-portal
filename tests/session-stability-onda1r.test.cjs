@@ -917,14 +917,20 @@ test('[8] Authenticated PWA never auto-reloads (even without dirty form), respec
       assert.equal(reloads, 0);
       assert.equal(ctrl.isBannerVisible(), true);
       assert.equal(dom.window.document.getElementById('obs').value, 'Rascunho');
+      assert.match(dom.window.document.getElementById(updater.UPDATE_BANNER_ID).textContent, /preservados após a atualização/);
 
+      // A truly in-flight operation (form submitting or in-memory tracker) blocks manual click until settled
+      const form = dom.window.document.querySelector('form');
+      form.setAttribute('data-submitting', 'true');
       dom.window.document.querySelector('[data-pwa-apply-update]').click();
-      assert.equal(reloads, 0, 'Pending recovery journal must defer reload even on manual click until settled');
+      assert.equal(reloads, 0, 'Live in-flight operation must defer reload even on manual click until settled');
+      assert.match(dom.window.document.getElementById(updater.UPDATE_BANNER_ID).textContent, /Aguarde a conclusão da operação em andamento/);
 
-      localStore.removeItem('geapa.act.pending.v1.abc123');
-      localStore.setItem('geapa.act.pending.v1.abc123.last', '{"operationId":"op1"}');
+      // Once in-flight work stops, dormant localStorage recovery journal allows manual click AND survives intact
+      form.removeAttribute('data-submitting');
       dom.window.document.querySelector('[data-pwa-apply-update]').click();
       assert.equal(reloads, 1);
+      assert.equal(localStore.getItem('geapa.act.pending.v1.abc123'), '{"operationId":"op1"}');
     } finally {
       ctrl.dispose();
     }

@@ -1,6 +1,6 @@
 import {devAppCheck} from './dev-app-check.mjs';
 import {canonical,need} from './command-contract.mjs';
-import {fail} from './errors.mjs';
+import {fail,trackInFlight} from './errors.mjs';
 const PROJECT='geapa-convergencia-dev',ENDPOINT='https://geapacommanddevpilot-fkat4fslbq-rj.a.run.app';
 const hash=async v=>[...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(v)))].map(x=>x.toString(16).padStart(2,'0')).join('');
 const terminal=v=>['COMPLETED','FAILED'].includes(v?.receipt?.state);
@@ -30,7 +30,7 @@ export function createMemberNode({auth,db,storage,config,fetchImpl=fetch,attest}
   if(!entry&&!(candidate?config.enabled&&config.admissionsEnabled!==false:scope(intent)))return null;
   if(active.has(name))fail('COMMAND_PENDING');active.add(name);
   const persist=()=>{auth.assert(t);try{storage.setItem(name,JSON.stringify(entry))}catch{fail('COMMAND_RECONCILIATION_REQUIRED')}};
-  try{
+  try{return await trackInFlight('cadastro de membro',async()=>{
    const mark=await hash(canonical(intent));auth.assert(t);
    if(entry){need(entry.uid===t.uid&&entry.version===1&&/^[a-f0-9]{32}$/.test(entry.operationId)&&/^[a-f0-9]{64}$/.test(entry.intentHash));
     if(entry.key){let prior;try{prior=await request('memberRecover',entry.key,t,candidate)}catch(e){if(e.code!=='NOT_FOUND')throw e;}
@@ -62,7 +62,7 @@ export function createMemberNode({auth,db,storage,config,fetchImpl=fetch,attest}
    }
    need(result.dto?.operationId===entry.operationId);
    if(terminal(result.dto)&&!retain)storage.removeItem(name);return result.dto;
-  }finally{active.delete(name)}
+  });}finally{active.delete(name)}
  }
  async function binding(phase,payload){
   const t=auth.capture(),name='geapa.binding.v1.'+await hash(PROJECT+'|'+t.uid+'|'+payload.personId);auth.assert(t);
