@@ -7,14 +7,13 @@ const DEV_ORIGIN = process.env.GEAPA_DEV_ORIGIN || 'https://geapa-convergencia-d
 
 test('DEV real browser smoke: release match, active Service Worker, changelog and no false PWA lock on public portal', async (t) => {
   const browser = await launchBrowser();
+  t.after(async () => {
+    await browser.close().catch(() => {});
+  });
   const context = await browser.newContext();
   const page = await context.newPage();
   const pageErrors = [];
   const failedAssets = [];
-
-  t.after(async () => {
-    await browser.close().catch(() => {});
-  });
 
   page.on('pageerror', (err) => pageErrors.push(err.message));
   page.on('response', (res) => {

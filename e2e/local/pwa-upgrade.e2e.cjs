@@ -125,16 +125,16 @@ function createVersionedDevServer() {
 
 test('Real Chromium E2E: V1 -> V2 PWA upgrade works with dormant recovery journals, blocks real in-flight ops, protects drafts and supports BroadcastChannel', async (t) => {
   const { server, state } = createVersionedDevServer();
+  let browser = null;
+  t.after(async () => {
+    await browser?.close().catch(() => {});
+    await new Promise((resolve) => server.close(resolve));
+  });
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address();
   const baseUrl = `http://127.0.0.1:${port}/`;
-  const browser = await launchBrowser();
+  browser = await launchBrowser();
   const pageErrors = [];
-
-  t.after(async () => {
-    await browser.close().catch(() => {});
-    await new Promise((resolve) => server.close(resolve));
-  });
 
   const context = await browser.newContext();
   const page = await context.newPage();

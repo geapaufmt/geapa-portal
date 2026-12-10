@@ -68,13 +68,13 @@ export function createMemberNode({auth,db,storage,config,fetchImpl=fetch,attest}
   if(phase==='pending')return saved||{};
   const names={context:'memberBindingContext',verify:'memberBindingVerify',proposal:'memberBindingProposal',confirm:'memberBindingConfirm',recover:'memberBindingRecover',status:'memberBindingStatus'};need(names[phase]);
   if(active.has(name))fail('COMMAND_PENDING');active.add(name);
-  try{
+  try{const runBinding=async()=>{
    if(phase==='verify'&&!saved){saved={operationId:crypto.randomUUID().replaceAll('-','')};storage.setItem(name,JSON.stringify(saved));}
    const input=phase==='context'?{personId:payload.personId}:{...payload,operationId:saved?.operationId};need(phase==='context'||saved);
    const v=(await request(names[phase],input,t)).result;auth.assert(t);
    if(v.state==='EXPIRED'||['COMPLETED','FAILED'].includes(v.receiptState))storage.removeItem(name);
    return v;
-  }finally{active.delete(name)}
+  };return ['context','status'].includes(phase)?await runBinding():await trackInFlight('vinculação de conta',runBinding);}finally{active.delete(name)}
  }
  async function pendingEnrollment(action='COMPLETE'){
   if(!config.enabled||config.admissionsEnabled===false)return null;
@@ -89,12 +89,12 @@ export function createMemberNode({auth,db,storage,config,fetchImpl=fetch,attest}
   let entry;try{entry=JSON.parse(storage.getItem(name)||'null');}catch{fail('COMMAND_RECONCILIATION_REQUIRED');}
   if(!entry||entry.uid!==t.uid||!entry.key)return {found:false,dto:null};
   if(active.has(name))fail('COMMAND_PENDING');active.add(name);
-  try{
+  try{return await trackInFlight('recuperação de cadastro',async()=>{
    const prior=await request('memberRecover',entry.key,t,true);
    need(prior.dto?.operationId===entry.operationId);
    if(terminal(prior.dto))storage.removeItem(name);
    return {found:true,dto:prior.dto};
-  }catch(e){
+  });}catch(e){
    if(e?.code==='NOT_FOUND')return {found:false,notFound:true,clear:()=>{auth.assert(t);storage.removeItem(name);}};
    throw e;
   }finally{active.delete(name);}

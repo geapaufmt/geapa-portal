@@ -287,7 +287,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
    }
    return null;
   },
-  recover:async(action='COMPLETE')=>{
+  recover:(action='COMPLETE')=>trackInFlight('recuperação de cadastro',async()=>{
    const nodeRec=await memberNode.recoverEnrollment(action);
    if(nodeRec?.found)return {status:nodeRec.dto.receipt?.state==='COMPLETED'?'COMPLETED':nodeRec.dto.receipt?.state==='FAILED'?'FAILED':'PENDING',dto:nodeRec.dto};
    if(nodeRec?.notFound){
@@ -305,7 +305,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
    const current=await enrollmentClient.read();
    if(current?.ok&&current.data?.terminal)return {status:current.data.status,data:current.data};
    return {status:'NOT_PERSISTED',data:current?.data||null};
-  }
+  })
  };
  return frozen({isBlockedReadRoute:route=>Boolean(specializedReadersConfig?.blockedRoutes?.includes(route)),readAttendanceCase:(cycleId,personId)=>readAttendanceCase(specializedReaders,cycleId,personId),memberTracking:()=>request('core.members.portal-read.v13',{route:'/meu-vinculo/acompanhamento',params:{}}),enrollment:enrollmentClient,invalidateReads:()=>{directReaders.clear();specializedReaders.clearCache?specializedReaders.clearCache():specializedReaders.clear()},memberOwn:async view=>{if(fixtureUid(auth.uid))return decodeOwnRead(await request('core.members.own-read.v13',{view}),view);try{return decodeOwnRead((await directReaders.read('self'))[view],view)}catch(e){if(['permission-denied','not-found','SCHEMA_UNSUPPORTED'].includes(e.code))return decodeOwnRead(await ownRecovery.recover(view),view);throw e;}},context:async force=>{if(fixtureUid(auth.uid))return contextRead();try{return await directReaders.read('context',force,null,true)}catch(e){if(['permission-denied','not-found','SCHEMA_UNSUPPORTED'].includes(e.code))return contextRead();throw e;}},apiGet,apiPost:(...args)=>invalidateAfter(()=>apiPost(...args)),read:input=>request('core.act.read.v13',input),command:input=>invalidateAfter(()=>execute(input.commandType+':'+canonical(input.payload),input,operationId=>request('core.act.prepare.v13',{...input,operationId}))),readChamada,saveChamada:payload=>invalidateAfter(()=>saveChamada(payload)),clear,dispose:()=>{clear();specializedReaders.dispose();workspaceReaders.dispose();storageFiles.dispose();memberNode.dispose();memberOperations.dispose();ownRecovery.dispose();directReaders.dispose();projectionRecovery.dispose();commands.dispose();}});
 }
