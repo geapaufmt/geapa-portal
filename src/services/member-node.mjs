@@ -8,11 +8,11 @@ const terminal=v=>['COMPLETED','FAILED'].includes(v?.receipt?.state);
 const TRANSIENT_CODES=new Set(['REQUEST_TIMEOUT','SERVICE_UNAVAILABLE','RECONCILIATION_REQUIRED','COMMAND_RECONCILIATION_REQUIRED']);
 export function createMemberNode({auth,db,storage,config,fetchImpl=fetch,attest}){
  const active=new Set(),controllers=new Set();
- const scope=intent=>config.enabled&&config.admissionsEnabled!==false&&config.actorUids.includes(auth.uid)&&(!config.portalRoutes||config.portalRoutes.includes(intent.route))&&(intent.route?.startsWith('/admin/')||config.selfUids.includes(auth.uid));
+ const scope=intent=>{const defer=config.deferActorAuthzToCore===true,uid=auth.uid;return Boolean(uid)&&config.enabled&&config.admissionsEnabled!==false&&(defer||config.actorUids.includes(uid))&&(!config.portalRoutes||config.portalRoutes.includes(intent.route))&&(defer||intent.route?.startsWith('/admin/')||config.selfUids.includes(uid));};
  function clear(){for(const c of controllers)c.abort();controllers.clear();}
  auth.listeners?.add(clear);
  async function request(action,value,t=auth.capture(),candidate=false){
-  need(config.enabled&&db.app.options.projectId===PROJECT&&config.projectId===PROJECT&&config.endpoint===ENDPOINT&&(candidate||config.actorUids.includes(t.uid))&&config.siteKey);
+  need(config.enabled&&db.app.options.projectId===PROJECT&&config.projectId===PROJECT&&config.endpoint===ENDPOINT&&(candidate||(Boolean(t.uid)&&(config.deferActorAuthzToCore===true||config.actorUids.includes(t.uid))))&&config.siteKey);
   const token=await auth.token(t),app=await(attest?attest():devAppCheck(db.app,config.siteKey));auth.assert(t);
   const started=performance.now(),c=new AbortController(),timer=setTimeout(()=>c.abort(),110000);controllers.add(c);auth.pending?.add(c);
   try{const r=await fetchImpl(ENDPOINT,{method:'POST',headers:{'Content-Type':'application/json',Authorization:'Bearer '+token,'X-Firebase-AppCheck':app},body:JSON.stringify({action,request:value}),credentials:'omit',redirect:'error',cache:'no-store',signal:c.signal});
