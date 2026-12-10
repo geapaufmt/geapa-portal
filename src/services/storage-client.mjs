@@ -60,8 +60,9 @@ export function createStorageClient({auth,db,config,editorialConfig=null,fetchIm
   if(bytes.length!==d.size||hex(await crypto.subtle.digest('SHA-256',bytes))!==d.sha256)fail('UNRESOLVED_DEPENDENCY');
   return {mediaId:d.mediaId,kind:d.kind,name:d.name,mime:d.mime,size:d.size,sha256:d.sha256,contentBase64:d.contentBase64,bytes};
  }
- const scope=(kind,id)=>enabled()&&(config[kind]?.includes(id)||config.resourceScope==='CANONICAL_CYCLE'&&['activityIds','presentationIds'].includes(kind)&&typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id)&&config.actorUids?.includes(auth.capture().uid));
- function scopeDownload(route,params){return enabled()&&config.actorUids?.includes(auth.capture().uid)&&['/v2/justificativas/documento/arquivo','/v2/apresentacoes/material/arquivo','/v2/apresentacoes/foto/arquivo'].includes(route);}
+ const actorAllowed=uid=>Boolean(uid)&&(config.deferActorAuthzToCore===true||config.actorUids?.includes(uid));
+ const scope=(kind,id)=>enabled()&&(config[kind]?.includes(id)||config.resourceScope==='CANONICAL_CYCLE'&&['activityIds','presentationIds'].includes(kind)&&typeof id==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(id)&&actorAllowed(auth.capture().uid));
+ function scopeDownload(route,params){return enabled()&&actorAllowed(auth.capture().uid)&&['/v2/justificativas/documento/arquivo','/v2/apresentacoes/material/arquivo','/v2/apresentacoes/foto/arquivo'].includes(route);}
  async function download(route,params){
   if(!scopeDownload(route,params))fail('CONTRACT_NOT_AVAILABLE');const t=auth.capture(),first=await call('storageDownload',{route,params,offset:0,length:0},t),d=first.data;
   if(first.state==='LEGACY_DRIVE')return {legacyDrive:true};

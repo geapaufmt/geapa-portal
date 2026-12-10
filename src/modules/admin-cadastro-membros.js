@@ -607,7 +607,11 @@
 
   function registrationError(error) {
     var code=error?.errorCode||error?.code;
-    if(['ADMISSION_APPROVAL_REQUIRED','HUMAN_DECISION_REQUIRED','ADMISSION_APPROVAL_INACTIVE','ADMISSION_APPROVAL_AMBIGUOUS','ADMISSION_CATEGORY_INVALID'].includes(code))return 'Não foi possível confirmar este pré-cadastro. Seus dados foram preservados; atualize o acesso e tente novamente.';
+    if(code==='ADMISSION_APPROVAL_REQUIRED')return 'Este pré-cadastro exige uma aprovação de admissão vinculada ou seleção do fluxo sem aprovação prévia. Seus dados foram preservados; confira os dados de admissão antes de tentar novamente.';
+    if(code==='HUMAN_DECISION_REQUIRED')return 'É necessário registrar e confirmar expressamente a decisão humana de admissão (categoria, data, justificativa e confirmação). Seus dados foram preservados.';
+    if(code==='ADMISSION_APPROVAL_INACTIVE')return 'A aprovação de admissão informada está inativa ou revogada. Seus dados foram preservados; verifique a aprovação vigente com o RH antes de tentar novamente.';
+    if(code==='ADMISSION_APPROVAL_AMBIGUOUS')return 'Foram encontradas múltiplas aprovações compatíveis para este candidato. Seus dados foram preservados; verifique a referência de aprovação no Acompanhamento de ingressos antes de prosseguir.';
+    if(code==='ADMISSION_CATEGORY_INVALID')return 'A categoria de ingresso informada não corresponde à aprovação de admissão ou não é permitida para este cadastro. Seus dados foram preservados; ajuste a categoria e tente novamente.';
     if(code==='REGISTRATION_IDENTITY_CONFLICT')return 'O e-mail e o RGA apresentam uma divergência de identidade cadastral. Confira os dados; nenhum novo cadastro será criado enquanto a divergência persistir.';
     if(['RECONCILIATION_REQUIRED','COMMAND_RECONCILIATION_REQUIRED','REQUEST_TIMEOUT','COMMAND_PENDING'].includes(code))return 'Operação anterior pendente de confirmação. Seus dados foram preservados. Tente salvar novamente para recuperar o mesmo envio, sem criar outro cadastro.';
     if(['SERVICE_UNAVAILABLE','OFFLINE_NOT_ALLOWED','APP_CHECK_UNAVAILABLE'].includes(code))return 'Serviço temporariamente indisponível. Seus dados foram preservados. Tente novamente em instantes.';
