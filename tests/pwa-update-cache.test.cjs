@@ -666,6 +666,7 @@ test('Frente C: PWA updater 12 mandatory scenarios + orphan journal filtering + 
       const refreshedText = doc.getElementById(updater.UPDATE_BANNER_ID).textContent;
       assert(!/Aguarde a conclusão/.test(refreshedText));
       assert.match(refreshedText, /preservados após a atualização/);
+      // Unsaved form defers auto-reload until explicit click, which reloads cleanly while preserving dormant journal & draft
       doc.querySelector('[data-pwa-apply-update]').click();
       assert.equal(reloads, 1);
       assert.equal(local.getItem('geapa.institutional.pending.v1.SECRET_ID'), JSON.stringify({ operationId: 'op1', updatedAt: local.getItem('geapa.institutional.pending.v1.SECRET_ID') ? JSON.parse(local.getItem('geapa.institutional.pending.v1.SECRET_ID')).updatedAt : 0 }));
@@ -712,6 +713,71 @@ test('Frente C: PWA updater 12 mandatory scenarios + orphan journal filtering + 
       assert.equal(reloads, 1);
       assert.ok(local.getItem('geapa.cf.pending.v1.dormant1'));
       assert.ok(local.getItem('geapa.act.pending.v1.dormant2'));
+    } finally {
+      ctrl.dispose();
+      dom.window.close();
+    }
+  }
+
+  // Regression guards: (1) cross-tab in-flight via BroadcastChannel; (2) operation started mid-SW-activation; (3) remote TTL expiry
+  {
+    const remoteMap = new Map([
+      ['tab-active', { labels: ['envio de arquivo'], expiresAt: Date.now() + 10_000 }],
+      ['tab-stale', { labels: ['expirado'], expiresAt: Date.now() - 1 }]
+    ]);
+    const remoteBlockers = updater.collectRemoteInFlight(remoteMap, Date.now());
+    assert.deepEqual(remoteBlockers, [{ kind: 'remote', key: 'tab-active', label: 'envio de arquivo (em outra aba)' }]);
+    assert.equal(remoteMap.has('tab-stale'), false);
+
+    const errorsMod = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-command/errors.mjs')).href);
+    const dom = new JSDOM('<!doctype html><html><head><meta name="geapa-release" content="rel-old"></head><body data-boot="READY"></body></html>', { url: 'https://geapa-convergencia-dev.web.app/' });
+    dom.window.PortalDevContext = { authenticated: true, uid: 'U1' };
+    const doc = dom.window.document;
+    const swListeners = new Map();
+    const reg = {
+      waiting: { postMessage() {} },
+      installing: null,
+      addEventListener() {},
+      async update() {}
+    };
+    let reloads = 0;
+    const session = createMemStorage();
+    const ctrl = updater.createPwaUpdateController({
+      windowRef: dom.window,
+      documentRef: doc,
+      navigatorRef: {
+        onLine: true,
+        serviceWorker: {
+          controller: {},
+          addEventListener(ev, fn) { if (!swListeners.has(ev)) swListeners.set(ev, new Set()); swListeners.get(ev).add(fn); },
+          removeEventListener(ev, fn) { swListeners.get(ev)?.delete(fn); },
+          async register() { return reg; }
+        }
+      },
+      fetchImpl: async () => ({ ok: true, async json() { return { schemaVersion: 1, releaseId: 'rel-mid-12' }; } }),
+      localStorageRef: createMemStorage(),
+      sessionStorageRef: session,
+      periodicIntervalMs: 0,
+      skipWaitingTimeoutMs: 500,
+      onReload: () => { reloads++; }
+    });
+    try {
+      await new Promise((r) => setTimeout(r, 25));
+      doc.querySelector('[data-pwa-apply-update]').click();
+      // Start an in-flight operation BEFORE controllerchange fires -> reload must abort safely!
+      let finishMidOp;
+      const midPromise = errorsMod.trackInFlight('cadastro de membro', () => new Promise((r) => { finishMidOp = r; }));
+      for (const fn of [...(swListeners.get('controllerchange') || [])]) fn();
+      assert.equal(reloads, 0);
+      assert.equal(session.getItem(updater.RELOAD_GUARD_KEY), null);
+      assert.equal(doc.querySelector('[data-pwa-apply-update]').disabled, false);
+      assert.match(doc.getElementById(updater.UPDATE_BANNER_ID).textContent, /Aguarde a conclusão da operação em andamento \(cadastro de membro\)/);
+
+      finishMidOp();
+      await midPromise;
+      doc.querySelector('[data-pwa-apply-update]').click();
+      for (const fn of [...(swListeners.get('controllerchange') || [])]) fn();
+      assert.equal(reloads, 1);
     } finally {
       ctrl.dispose();
       dom.window.close();

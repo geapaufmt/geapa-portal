@@ -5004,7 +5004,7 @@
           return '<a href="' + ui.escaparHtml(d.href) + '" target="_blank" rel="noopener noreferrer">' + ui.escaparHtml(text) + '</a>';
         }
         if (['PRIVATE_STORAGE','CANONICAL'].indexOf(d.delivery) >= 0 && /^[A-Za-z0-9_-]{1,128}$/.test(d.idApresentacao || '')) {
-          return '<a href="#" data-portal-v2-action="' + (kind === 'FOTO_REUNIAO' ? 'abrir-foto-canonica' : 'abrir-material-canonico') + '" data-id-apresentacao="' + ui.escaparHtml(d.idApresentacao) + '"' + (d.idArquivo ? ' data-id-arquivo="' + ui.escaparHtml(d.idArquivo) + '"' : '') + '>' + ui.escaparHtml(text) + '</a>';
+          return '<button type="button" class="secondary-button compact-button" data-portal-v2-action="' + (kind === 'FOTO_REUNIAO' ? 'abrir-foto-canonica' : 'abrir-material-canonico') + '" data-id-apresentacao="' + ui.escaparHtml(d.idApresentacao) + '"' + (d.idArquivo ? ' data-id-arquivo="' + ui.escaparHtml(d.idArquivo) + '"' : '') + '>' + ui.escaparHtml(text) + '</button>';
         }
         return '<small>' + ui.escaparHtml(text) + ' indisponível</small>';
       }).join('');

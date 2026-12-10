@@ -4,5 +4,7 @@ const fail=code=>{throw new PortalError(code)};
 const id=v=>typeof v==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(v);
 const operation=v=>typeof v==='string'&&/^[a-f0-9]{32}$/.test(v);
 const IN_FLIGHT_KEY='__geapaInFlightOps';
-const trackInFlight=async(label,work)=>{const g=globalThis;const store=g[IN_FLIGHT_KEY]||(g[IN_FLIGHT_KEY]=new Map());const token=Symbol();store.set(token,label);try{return await work();}finally{store.delete(token);}};
+const IN_FLIGHT_LISTENERS_KEY='__geapaInFlightListeners';
+const notifyInFlightListeners=()=>{const listeners=globalThis[IN_FLIGHT_LISTENERS_KEY];if(!(listeners instanceof Set))return;for(const listener of [...listeners]){try{listener();}catch{}}};
+const trackInFlight=async(label,work)=>{const g=globalThis;const store=g[IN_FLIGHT_KEY]||(g[IN_FLIGHT_KEY]=new Map());const token=Symbol();store.set(token,label);notifyInFlightListeners();try{return await work();}finally{store.delete(token);notifyInFlightListeners();}};
 export {CODES,PortalError,fail,id,operation,trackInFlight};

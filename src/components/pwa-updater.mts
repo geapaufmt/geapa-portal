@@ -12,6 +12,8 @@ export const UPDATE_CHANNEL_NAME = 'geapa-pwa-update';
 export const VERSION_ENDPOINT = '/release-version.json';
 export const MIN_CHECK_INTERVAL_MS = 60_000;
 export const PERIODIC_CHECK_INTERVAL_MS = 15 * 60_000;
+export const REMOTE_IN_FLIGHT_TTL_MS = 15_000;
+export const IN_FLIGHT_HEARTBEAT_MS = 5_000;
 
 export type UnsafeReason = 'dirty_form' | 'open_dialog' | 'active_operation';
 
@@ -21,9 +23,14 @@ export interface AutoReloadSafety {
 }
 
 export interface BlockingOperation {
-  kind: 'dom' | 'journal' | 'inflight';
+  kind: 'dom' | 'journal' | 'inflight' | 'remote';
   key?: string;
   label: string;
+}
+
+export interface RemoteInFlightEntry {
+  labels: string[];
+  expiresAt: number;
 }
 
 export type MinimalStorage = Pick<Storage, 'length' | 'key'> & Partial<Pick<Storage, 'getItem'>>;
@@ -132,6 +139,7 @@ export function installDirtyTracking(doc: Document = document): void {
 }
 
 const JOURNAL_TTL_MS = 2 * 60 * 60 * 1000;
+const IN_FLIGHT_LISTENERS_KEY = '__geapaInFlightListeners';
 const DEFAULT_BANNER_DESC = 'Atualize quando finalizar esta edição para carregar os recursos mais recentes.';
 const RECOVERY_PRESERVED_DESC = 'Há registros pendentes de recuperação que serão preservados após a atualização.';
 
@@ -345,6 +353,43 @@ export function inspectManualBlockers(
   return inspectInFlightOperations(doc, sessionStorageRef, win ?? doc.defaultView);
 }
 
+/** Lista operações ativas reportadas recentemente por outras abas via BroadcastChannel. */
+export function collectRemoteInFlight(
+  remoteMap: Map<string, RemoteInFlightEntry>,
+  now = Date.now()
+): BlockingOperation[] {
+  const out: BlockingOperation[] = [];
+  for (const [remoteTabId, entry] of remoteMap.entries()) {
+    if (!entry || entry.expiresAt <= now || !Array.isArray(entry.labels) || entry.labels.length === 0) {
+      remoteMap.delete(remoteTabId);
+      continue;
+    }
+    for (const rawLabel of entry.labels) {
+      if (typeof rawLabel === 'string' && rawLabel.trim()) {
+        out.push({ kind: 'remote', key: remoteTabId, label: `${rawLabel.trim()} (em outra aba)` });
+      }
+    }
+  }
+  return out;
+}
+
+/** Indica se há campos ou contêineres visíveis com alterações não salvas no formulário. */
+export function hasDirtyForm(doc: Document = document): boolean {
+  for (const dirtyContainer of doc.querySelectorAll('[data-editing="true"], [data-geapa-dirty="true"], [data-geapa-protect-draft]')) {
+    if (isElementVisible(dirtyContainer, doc)) {
+      return true;
+    }
+  }
+
+  for (const field of doc.querySelectorAll('input, textarea, select')) {
+    if (isElementVisible(field, doc) && isControlModified(field)) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
 function detectAuthenticatedSession(win?: Window | null, doc?: Document | null): boolean {
   const ctx = (win as (Window & { PortalDevContext?: { authenticated?: boolean; enrollment?: boolean } }) | undefined)?.PortalDevContext;
   if (ctx?.authenticated === true || ctx?.enrollment === true) return true;
@@ -367,18 +412,8 @@ export function canSafelyAutoReload(
     if (!reasons.includes(reason)) reasons.push(reason);
   };
 
-  for (const dirtyContainer of doc.querySelectorAll('[data-editing="true"], [data-geapa-dirty="true"], [data-geapa-protect-draft]')) {
-    if (isElementVisible(dirtyContainer, doc)) {
-      pushReason('dirty_form');
-      break;
-    }
-  }
-
-  for (const field of doc.querySelectorAll('input, textarea, select')) {
-    if (isElementVisible(field, doc) && isControlModified(field)) {
-      pushReason('dirty_form');
-      break;
-    }
+  if (hasDirtyForm(doc)) {
+    pushReason('dirty_form');
   }
 
   for (const modal of doc.querySelectorAll('[role="dialog"]:not([hidden]), [role="alertdialog"]:not([hidden]), .modal-backdrop:not([hidden]), dialog[open]')) {
@@ -515,9 +550,23 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
   let registrationRef: ServiceWorkerRegistration | null = null;
   let waitingWorkerRef: ServiceWorker | null = null;
   let periodicTimer: ReturnType<typeof setInterval> | null = null;
+  let inFlightHeartbeatTimer: ReturnType<typeof setInterval> | null = null;
   let cleanupPendingHandles: (() => void) | null = null;
   let channel: BroadcastChannel | null = null;
   let hadController = Boolean(nav?.serviceWorker?.controller);
+  const tabId = typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID()
+    : `tab-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const remoteInFlightByTab = new Map<string, RemoteInFlightEntry>();
+  const readLocalInFlightLabels = (): string[] => {
+    const ops: BlockingOperation[] = [];
+    collectInFlightRegistry(win ?? doc.defaultView, ops);
+    return Array.from(new Set(ops.map((o) => o.label)));
+  };
+  const getAllManualBlockers = (): BlockingOperation[] => [
+    ...inspectManualBlockers(doc, localStore, sessionStore, win),
+    ...collectRemoteInFlight(remoteInFlightByTab)
+  ];
   const activeWaitingWorker = (): ServiceWorker | null => {
     const w = registrationRef?.waiting ?? waitingWorkerRef;
     if (w && (w as ServiceWorker & { state?: string }).state === 'activated' && !registrationRef?.waiting) {
@@ -600,6 +649,17 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       setBannerState(activeBanner, 'Aplicando atualização do Portal…', true);
     }
     const safeTriggerReload = () => {
+      const midBlockers = getAllManualBlockers();
+      if (midBlockers.length > 0) {
+        reloading = false;
+        removeSessionValue(sessionStore, RELOAD_GUARD_KEY);
+        if (!disposed) {
+          const labels = Array.from(new Set(midBlockers.map((b) => b.label))).join(', ');
+          const waitBanner = renderBanner(doc, applyUpdate, dismissBanner);
+          setBannerState(waitBanner, `Aguarde a conclusão da operação em andamento (${labels}) para atualizar com segurança.`, false);
+        }
+        return;
+      }
       hideBanner();
       try {
         triggerReload();
@@ -665,7 +725,7 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
       return;
     }
 
-    const blockers = inspectManualBlockers(doc, localStore, sessionStore, win);
+    const blockers = getAllManualBlockers();
     if (blockers.length > 0) {
       const labels = Array.from(new Set(blockers.map((b) => b.label))).join(', ');
       const banner = renderBanner(doc, applyUpdate, dismissBanner);
@@ -690,6 +750,13 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
         if (installingWorker.state === 'installed' || installingWorker.state === 'activated' || registrationRef?.waiting) {
           settled = true;
           cleanup();
+          const midBlockers = getAllManualBlockers();
+          if (midBlockers.length > 0) {
+            const labels = Array.from(new Set(midBlockers.map((b) => b.label))).join(', ');
+            const waitBanner = renderBanner(doc, applyUpdate, dismissBanner);
+            setBannerState(waitBanner, `Aguarde a conclusão da operação em andamento (${labels}) para atualizar com segurança.`, false);
+            return;
+          }
           waitingWorkerRef = registrationRef?.waiting ?? (installingWorker.state === 'activated' ? null : installingWorker);
           dismissedReleaseId = null;
           executeReload(pendingReleaseId || 'waiting-sw');
@@ -740,9 +807,10 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
 
     const guardHit = readSessionValue(sessionStore, RELOAD_GUARD_KEY) === target;
     const safety = canSafelyAutoReload(doc, localStore, sessionStore, win);
+    const remoteBusy = collectRemoteInFlight(remoteInFlightByTab).length > 0;
     const authenticated = isSessionAuthenticated();
 
-    if (safety.safe && !guardHit && (!authenticated || pendingCriticalUpdate)) {
+    if (safety.safe && !remoteBusy && !guardHit && (!authenticated || pendingCriticalUpdate)) {
       executeReload(target);
       return;
     }
@@ -750,7 +818,7 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     if (!isDismissedForCurrent() || forceBanner) {
       const banner = renderBanner(doc, applyUpdate, dismissBanner);
       if (banner) {
-        if (!reloading && !waitingInstall && inspectManualBlockers(doc, localStore, sessionStore, win).length === 0) {
+        if (!reloading && !waitingInstall && getAllManualBlockers().length === 0) {
           const hasRecoverable = inspectRecoverableJournals(localStore, win, { manual: true }).length > 0;
           setBannerState(banner, hasRecoverable ? RECOVERY_PRESERVED_DESC : DEFAULT_BANNER_DESC, false);
         }
@@ -885,15 +953,16 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     if (reloading || waitingInstall) return;
     waitingWorkerRef = registrationRef?.waiting ?? null;
     const safety = canSafelyAutoReload(doc, localStore, sessionStore, win);
+    const remoteBusy = collectRemoteInFlight(remoteInFlightByTab).length > 0;
     const authenticated = isSessionAuthenticated();
     const target = pendingReleaseId || 'waiting-sw';
-    if (safety.safe && readSessionValue(sessionStore, RELOAD_GUARD_KEY) !== target && (!authenticated || pendingCriticalUpdate)) {
+    if (safety.safe && !remoteBusy && readSessionValue(sessionStore, RELOAD_GUARD_KEY) !== target && (!authenticated || pendingCriticalUpdate)) {
       executeReload(target);
     } else if (!isDismissedForCurrent()) {
       pendingReleaseId = target;
       const banner = renderBanner(doc, applyUpdate, dismissBanner);
       if (banner) {
-        if (inspectManualBlockers(doc, localStore, sessionStore, win).length === 0) {
+        if (getAllManualBlockers().length === 0) {
           const hasRecoverable = inspectRecoverableJournals(localStore, win, { manual: true }).length > 0;
           setBannerState(banner, hasRecoverable ? RECOVERY_PRESERVED_DESC : DEFAULT_BANNER_DESC, false);
         }
@@ -902,23 +971,100 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     }
   };
 
+  let lastBroadcastLabelsJson = '[]';
+  const broadcastInFlight = (labels: string[], force = false) => {
+    if (!channel) return;
+    const json = JSON.stringify(labels);
+    if (!force && json === lastBroadcastLabelsJson) return;
+    lastBroadcastLabelsJson = json;
+    try {
+      channel.postMessage({ type: 'IN_FLIGHT_STATE', tabId, labels });
+    } catch {
+      // BroadcastChannel opcional.
+    }
+  };
+  const stopInFlightHeartbeat = () => {
+    if (inFlightHeartbeatTimer !== null) {
+      clearInterval(inFlightHeartbeatTimer);
+      inFlightHeartbeatTimer = null;
+    }
+  };
+  const onLocalInFlightChange = () => {
+    if (disposed) return;
+    const labels = readLocalInFlightLabels();
+    broadcastInFlight(labels, false);
+    if (labels.length > 0 && inFlightHeartbeatTimer === null && win && typeof win.setInterval === 'function') {
+      inFlightHeartbeatTimer = win.setInterval(() => {
+        if (disposed) {
+          stopInFlightHeartbeat();
+          return;
+        }
+        const currentLabels = readLocalInFlightLabels();
+        if (currentLabels.length === 0) {
+          broadcastInFlight([], true);
+          stopInFlightHeartbeat();
+        } else {
+          broadcastInFlight(currentLabels, true);
+        }
+      }, IN_FLIGHT_HEARTBEAT_MS);
+      (inFlightHeartbeatTimer as unknown as { unref?: () => void }).unref?.();
+    } else if (labels.length === 0) {
+      stopInFlightHeartbeat();
+    }
+  };
+  const onPageUnload = () => {
+    stopInFlightHeartbeat();
+    if (lastBroadcastLabelsJson !== '[]') broadcastInFlight([], true);
+  };
+
+  const listenerStore = (globalThis as unknown as { [IN_FLIGHT_LISTENERS_KEY]?: Set<() => void> });
+  const listenerSet = listenerStore[IN_FLIGHT_LISTENERS_KEY] || (listenerStore[IN_FLIGHT_LISTENERS_KEY] = new Set());
+  listenerSet.add(onLocalInFlightChange);
+
   if (typeof globalThis.BroadcastChannel === 'function') {
     try {
       channel = new globalThis.BroadcastChannel(UPDATE_CHANNEL_NAME);
       (channel as unknown as { unref?: () => void }).unref?.();
-      channel.addEventListener('message', (event: MessageEvent<{ type?: string; releaseId?: string; editorialReleaseId?: string | null }>) => {
-        if (event?.data?.type === 'UPDATE_AVAILABLE' && typeof event.data.releaseId === 'string') {
-          if (!currentRelease || event.data.releaseId !== currentRelease) {
-            pendingReleaseId = event.data.releaseId;
-            if (event.data.editorialReleaseId !== undefined) {
-              pendingEditorialId = event.data.editorialReleaseId && event.data.editorialReleaseId.trim()
-                ? event.data.editorialReleaseId.trim()
+      channel.addEventListener('message', (event: MessageEvent<{ type?: string; releaseId?: string; editorialReleaseId?: string | null; tabId?: string; labels?: unknown }>) => {
+        const data = event?.data;
+        if (!data) return;
+        if (data.type === 'IN_FLIGHT_STATE' && typeof data.tabId === 'string' && data.tabId && data.tabId !== tabId) {
+          const labels = Array.isArray(data.labels)
+            ? data.labels.filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+            : [];
+          if (labels.length > 0) {
+            remoteInFlightByTab.set(data.tabId, { labels, expiresAt: Date.now() + REMOTE_IN_FLIGHT_TTL_MS });
+          } else {
+            remoteInFlightByTab.delete(data.tabId);
+          }
+          if (!reloading && !waitingInstall && doc.getElementById(UPDATE_BANNER_ID) && !doc.getElementById(UPDATE_BANNER_ID)!.hidden) {
+            evaluatePendingUpdate();
+          }
+          return;
+        }
+        if (data.type === 'IN_FLIGHT_PING' && typeof data.tabId === 'string' && data.tabId !== tabId) {
+          const currentLabels = readLocalInFlightLabels();
+          if (currentLabels.length > 0) broadcastInFlight(currentLabels, true);
+          return;
+        }
+        if (data.type === 'UPDATE_AVAILABLE' && typeof data.releaseId === 'string') {
+          if (!currentRelease || data.releaseId !== currentRelease) {
+            pendingReleaseId = data.releaseId;
+            if (data.editorialReleaseId !== undefined) {
+              pendingEditorialId = data.editorialReleaseId && data.editorialReleaseId.trim()
+                ? data.editorialReleaseId.trim()
                 : null;
             }
             evaluatePendingUpdate();
           }
         }
       });
+      try {
+        channel.postMessage({ type: 'IN_FLIGHT_PING', tabId });
+      } catch {
+        // BroadcastChannel opcional.
+      }
+      if (readLocalInFlightLabels().length > 0) onLocalInFlightChange();
     } catch {
       channel = null;
     }
@@ -928,6 +1074,8 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
   win?.addEventListener?.('focus', onVisibilityOrFocus);
   win?.addEventListener?.('hashchange', onHashChange);
   win?.addEventListener?.('online', onOnline);
+  win?.addEventListener?.('pagehide', onPageUnload);
+  win?.addEventListener?.('beforeunload', onPageUnload);
   nav?.serviceWorker?.addEventListener?.('controllerchange', onControllerChange);
 
   if (periodicInterval > 0 && win && typeof win.setInterval === 'function') {
@@ -963,11 +1111,15 @@ export function createPwaUpdateController(options: PwaUpdateControllerOptions = 
     },
     dispose: () => {
       disposed = true;
+      listenerSet.delete(onLocalInFlightChange);
+      onPageUnload();
       cleanupPendingHandles?.();
       doc.removeEventListener('visibilitychange', onVisibilityOrFocus);
       win?.removeEventListener?.('focus', onVisibilityOrFocus);
       win?.removeEventListener?.('hashchange', onHashChange);
       win?.removeEventListener?.('online', onOnline);
+      win?.removeEventListener?.('pagehide', onPageUnload);
+      win?.removeEventListener?.('beforeunload', onPageUnload);
       nav?.serviceWorker?.removeEventListener?.('controllerchange', onControllerChange);
       if (periodicTimer !== null) {
         clearInterval(periodicTimer);
