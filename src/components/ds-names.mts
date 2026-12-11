@@ -206,3 +206,24 @@ export function adminOptionLabel(fullName: unknown, institutionalCode?: unknown)
   const code = formatInstitutionalCode(institutionalCode);
   return code ? `${name} · ${code}` : name;
 }
+
+export function disambiguateAdminOptions(items: readonly NameItem[]): string[] {
+  const base = items.map((item, idx) => ({
+    key: collapse(item.id) || '__row_' + idx,
+    id: collapse(item.id),
+    label: adminOptionLabel(item.name, item.institutionalCode)
+  }));
+  const groups = new Map<string, Set<string>>();
+  for (const row of base) {
+    const fk = fold(row.label);
+    if (!groups.has(fk)) groups.set(fk, new Set());
+    groups.get(fk)!.add(row.key);
+  }
+  return base.map((row) => {
+    const fk = fold(row.label);
+    if ((groups.get(fk)?.size || 0) > 1 && row.id) {
+      return `${row.label} · ${row.id}`;
+    }
+    return row.label;
+  });
+}

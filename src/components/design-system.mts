@@ -7,6 +7,7 @@ export {
   shortName,
   disambiguateShortNames,
   adminOptionLabel,
+  disambiguateAdminOptions,
   type NameItem
 } from './ds-names.mjs';
 export { stateLabel, statusBadge, statusToneFor, formatCivilDatePt, formatInstitutionalTimestamp, formatDatePtBr, formatDateTimePtBr, type StatusTone } from './ds-status.mjs';
@@ -74,7 +75,8 @@ import {
   greetingName,
   shortName,
   disambiguateShortNames,
-  adminOptionLabel
+  adminOptionLabel,
+  disambiguateAdminOptions
 } from './ds-names.mjs';
 import { stateLabel, statusBadge, statusToneFor, formatCivilDatePt, formatInstitutionalTimestamp, formatDatePtBr, formatDateTimePtBr } from './ds-status.mjs';
 import {
@@ -167,6 +169,7 @@ declare global {
       shortName: typeof shortName;
       disambiguateShortNames: typeof disambiguateShortNames;
       adminOptionLabel: typeof adminOptionLabel;
+      disambiguateAdminOptions: typeof disambiguateAdminOptions;
       stateLabel: typeof stateLabel;
       statusBadge: typeof statusBadge;
       statusToneFor: typeof statusToneFor;
@@ -230,6 +233,7 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     shortName,
     disambiguateShortNames,
     adminOptionLabel,
+    disambiguateAdminOptions,
     stateLabel,
     statusBadge,
     statusToneFor,

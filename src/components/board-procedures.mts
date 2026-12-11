@@ -1,6 +1,6 @@
 import {filesDetail,mountFileDownloads,type DocumentFile} from './institutional-document-files.mjs';
 import {emptyGovernanceQuery} from './institutional-governance-search.mjs';
-import {esc,adminOptionLabel,statusBadge,actionDisclosure,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
+import {esc,disambiguateAdminOptions,statusBadge,actionDisclosure,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
 export type ProcedureContext={type:string;personId?:string;functionId?:string;boardId:string};
 let pendingContext:ProcedureContext|undefined;
 export function queueProcedureContext(value:ProcedureContext):void{pendingContext={...value};}
@@ -87,7 +87,8 @@ function procedureDocumentsDetail(refs:DocumentReference[],v?:ProcedureCatalog):
 const field=(name:string,label:string,type='text')=>`<label>${esc(label)}<input name="${name}" type="${type}" required ${type==='text'?'maxlength="2000"':''}></label>`;
 export function procedureFields(type:string,people:Person[],options:ProcedureCatalog['procedureOptions']={roles:[],responsibleFunctions:[]},boardId=''):string{
  const filtered=eligiblePeopleFor(type,people,boardId);
- const person=`<label>Pessoa<select name="personId" required><option value="">${filtered.length?'Selecione':'Nenhum candidato elegível'}</option>${filtered.map(p=>`<option value="${esc(p.personId)}">${esc(adminOptionLabel(p.name,p.institutionalCode))}</option>`).join('')}</select></label>`;
+ const labels=disambiguateAdminOptions(filtered.map(p=>({id:p.personId,name:p.name,institutionalCode:p.institutionalCode??null})));
+ const person=`<label>Pessoa<select name="personId" required><option value="">${filtered.length?'Selecione':'Nenhum candidato elegível'}</option>${filtered.map((p,i)=>`<option value="${esc(p.personId)}">${esc(labels[i])}</option>`).join('')}</select></label>`;
  const select=(name:string,label:string,rows:{id:string;label:string}[])=>'<label>'+esc(label)+'<select name="'+name+'" required><option value="">Selecione</option>'+rows.map(r=>'<option value="'+esc(r.id)+'">'+esc(r.label)+'</option>').join('')+'</select></label>';
  const responsible=(options?.responsibleFunctions||[]).filter(r=>!boardId||r.boardId===boardId);
  const fn='<label>Função atual<select name="functionId" required></select></label>',link='<label>Vínculo institucional<select name="linkId" required></select></label>';

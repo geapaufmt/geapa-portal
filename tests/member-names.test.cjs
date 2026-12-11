@@ -104,6 +104,23 @@ test('adminOptionLabel and board-procedures selector: shows Nome completo · GEA
   assert.ok(html.includes('value="P_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa">Gabriel Henrique Almeida · GEAPA-000097</option>'));
   assert.ok(html.includes('value="PES-000002">Maria Clara Sem Código</option>'));
   assert.equal(html.includes('2026'), false);
+
+  const homonymHtml = proc.procedureFields(
+    'ADVISOR_APPOINTMENT',
+    ['PES-000010', 'PES-000011'].map(personId => ({
+      personId,
+      name: 'Maria Silva',
+      eligible: true,
+      state: 'MEMBRO_EFETIVO',
+      eligibleTypes: ['ADVISOR_APPOINTMENT'],
+      links: [{ id: 'V_' + personId, type: 'MEMBRO_EFETIVO' }],
+      functions: []
+    })),
+    { roles: [], responsibleFunctions: [{ id: 'F1', boardId: 'B1', personId: 'PES-000001', label: 'Dir · PRESIDENTE' }] },
+    'B1'
+  );
+  assert.ok(homonymHtml.includes('value="PES-000010">Maria Silva · PES-000010</option>'));
+  assert.ok(homonymHtml.includes('value="PES-000011">Maria Silva · PES-000011</option>'));
 });
 
 test('m12-dtos & profile-fields: accept optional institutionalCode and preferredName while rejecting invalid codes or unknown fields', async () => {
