@@ -1,7 +1,38 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.09.2",
+  "currentEditorialId": "2026.12.11.1",
   "updates": [
+    {
+      "id": "2026.12.11.1",
+      "releaseRef": "2026.12.11.1",
+      "publishedDate": "2026-12-11",
+      "title": "Gestão de pessoas, código institucional GEAPA, identificação e consulta cadastral administrativa",
+      "summary": "Adequação da nomeação de assessores, padronização da identificação dos membros com o código institucional GEAPA-XXXXXX e integração da consulta cadastral sob demanda no Diretório de Pessoas.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Listas cotidianas, chamadas, frequência e calendários passam a exibir primeiro nome e último sobrenome (ou nome de preferência), com diferenciação automática de homônimos.",
+            "Seletores administrativos e a página individual no Diretório de Pessoas passam a exibir o código institucional GEAPA de forma clara e pesquisável.",
+            "Os detalhes da pessoa no Diretório de Pessoas foram organizados em abas (Visão geral, Dados cadastrais quando autorizados e Histórico)."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Membros ingressantes ativos passam a ser elegíveis para nomeação como assessores sem alteração da sua categoria institucional nem elegibilidade para cargos diretivos.",
+            "Responsáveis autorizados pela Secretaria Administrativa e pelos Recursos Humanos passam a consultar dados cadastrais administrativos sob demanda com revelação específica e temporária de CPF."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Atribuição automática e transacional do código institucional GEAPA-XXXXXX para novos cadastros e compatibilidade ampliada de identificadores em consultas do Portal.",
+            "Consulta cadastral isolada sob demanda, sem retenção no armazenamento local do navegador ou no cache offline."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.09.2",
       "releaseRef": "2026.12.09.2",
