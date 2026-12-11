@@ -2392,7 +2392,8 @@ body:has([data-axis-public]) #session-retry { display: none; }
   transition: background var(--geapa-motion-fast), border-color var(--geapa-motion-fast), color var(--geapa-motion-fast);
 }
 
-.geapa-module-tabs > :is(a, button)[aria-current=page] {
+.geapa-module-tabs > :is(a, button)[aria-current=page],
+.geapa-module-tabs > :is(a, button)[aria-selected=true] {
   color: var(--geapa-brand-primary);
   font-weight: 600;
   background: var(--geapa-p-green-50);
@@ -3400,5 +3401,33 @@ body:has([data-axis-public]) #session-retry { display: none; }
   .geapa-changelog-entry {
     transition: none;
   }
+}
+
+.geapa-person-tabs {
+  margin-bottom: var(--geapa-space-4);
+  border-bottom: 1px solid var(--geapa-border-subtle);
+}
+
+.geapa-field-state {
+  color: var(--geapa-text-secondary);
+  font-style: italic;
+}
+
+.geapa-cadastral-cpf-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--geapa-space-3);
+  margin-top: var(--geapa-space-2);
+}
+
+.geapa-cadastral-cpf-row label {
+  display: grid;
+  gap: var(--geapa-space-1);
+  flex: 1 1 14rem;
+}
+
+.geapa-cadastral-cpf-row select {
+  min-height: var(--geapa-control-min-height);
 }
 }
