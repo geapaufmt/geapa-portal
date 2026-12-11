@@ -1463,6 +1463,14 @@
         "prod"
       ],
       "generated": "build/typescript/ds-dialogs.mjs"
+    },
+    {
+      "url": "/assets/act-ui/ds-names.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/ds-names.mjs"
     }
   ]
 }

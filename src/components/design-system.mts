@@ -1,5 +1,15 @@
 /** Fachada compartilhada do Design System V2. Preserva contratos e window.PortalDesign. */
 export { icon, iconButton, type IconName } from './ds-icons.mjs';
+export {
+  formatInstitutionalCode,
+  parseNameTokens,
+  greetingName,
+  shortName,
+  disambiguateShortNames,
+  adminOptionLabel,
+  disambiguateAdminOptions,
+  type NameItem
+} from './ds-names.mjs';
 export { stateLabel, statusBadge, statusToneFor, formatCivilDatePt, formatInstitutionalTimestamp, formatDatePtBr, formatDateTimePtBr, type StatusTone } from './ds-status.mjs';
 export {
   academicSemesterLabel,
@@ -59,6 +69,15 @@ export {
 } from './ds-dialogs.mjs';
 
 import { icon, iconButton } from './ds-icons.mjs';
+import {
+  formatInstitutionalCode,
+  parseNameTokens,
+  greetingName,
+  shortName,
+  disambiguateShortNames,
+  adminOptionLabel,
+  disambiguateAdminOptions
+} from './ds-names.mjs';
 import { stateLabel, statusBadge, statusToneFor, formatCivilDatePt, formatInstitutionalTimestamp, formatDatePtBr, formatDateTimePtBr } from './ds-status.mjs';
 import {
   academicSemesterLabel,
@@ -144,6 +163,13 @@ declare global {
       openPriorityNoticeDialog: typeof openPriorityNoticeDialog;
       icon: typeof icon;
       iconButton: typeof iconButton;
+      formatInstitutionalCode: typeof formatInstitutionalCode;
+      parseNameTokens: typeof parseNameTokens;
+      greetingName: typeof greetingName;
+      shortName: typeof shortName;
+      disambiguateShortNames: typeof disambiguateShortNames;
+      adminOptionLabel: typeof adminOptionLabel;
+      disambiguateAdminOptions: typeof disambiguateAdminOptions;
       stateLabel: typeof stateLabel;
       statusBadge: typeof statusBadge;
       statusToneFor: typeof statusToneFor;
@@ -201,6 +227,13 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     openPriorityNoticeDialog,
     icon,
     iconButton,
+    formatInstitutionalCode,
+    parseNameTokens,
+    greetingName,
+    shortName,
+    disambiguateShortNames,
+    adminOptionLabel,
+    disambiguateAdminOptions,
     stateLabel,
     statusBadge,
     statusToneFor,

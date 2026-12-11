@@ -1,5 +1,5 @@
 // Presentation only: routes remain resolved by the existing navigation contract.
-import { esc, icon, statusBadge, statusToneFor } from './design-system.mjs';
+import { esc, greetingName, icon, statusBadge, statusToneFor } from './design-system.mjs';
 import { openChangelogDialog } from './changelog-viewer.mjs';
 import { setupNotificationsBell } from './notifications-bell.mjs';
 
@@ -20,11 +20,12 @@ export function personalRoutes(routes: Route[], context: Context): Route[] {
   return routes.filter((r) => r.grupoMenu === 'meu-vinculo' && r.status === 'implementado');
 }
 
-export function greeting(name: string) {
-  const words = name.trim().split(/\s+/).filter(Boolean);
+export function greeting(name: string, preferredName?: string) {
+  const chosen = greetingName(name, preferredName);
+  const first = chosen.split(/\s+/).filter(Boolean)[0] || '';
   return {
-    label: words[0] ? 'Olá, ' + words[0] : 'Minha conta',
-    initial: words[0]?.charAt(0).toLocaleUpperCase('pt-BR') || 'G'
+    label: chosen ? 'Olá, ' + chosen : 'Minha conta',
+    initial: first.charAt(0).toLocaleUpperCase('pt-BR') || 'G'
   };
 }
 
@@ -240,8 +241,12 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
     if (host.hidden) {
       close();
       identity.textContent = '';
+      delete identity.dataset.preferredName;
     }
-    const name = greeting(identity.hidden ? '' : identity.textContent || '');
+    const name = greeting(
+      identity.hidden ? '' : identity.textContent || '',
+      identity.hidden ? '' : identity.dataset.preferredName || ''
+    );
     button.querySelector('.personal-greeting')!.textContent = name.label;
     button.querySelector('.personal-avatar')!.textContent = name.initial;
     const routes = personalRoutes(nav.getAllowedRoutes(), c);
