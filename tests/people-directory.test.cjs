@@ -78,14 +78,17 @@ test('admin-membros.js lazy-loads cadastral data only on tab click, supports rev
   dom.window.PortalGeapaAuth={hasPermissao:()=>false,getUsuarioAtual:()=>({idPessoa:'PES-000001'})};
   dom.window.PortalGeapaUi={escaparHtml:s=>ds.esc(s),formatarRotulo:s=>String(s),montarLoadingLocal:m=>`<p>${m}</p>`};
   dom.window.PortalGeapaNavigation={getRotaAtual:()=>'admin-membros'};
+  var holdReveal=null;
+  var expiryMs=Date.now()+60000;
   dom.window.PortalGeapaApi={
    apiGet:async(route,params)=>{
     apiCalls.push([route,params]);
     if(route==='/admin/pessoas')return {ok:true,data:{items:[{idPessoa:'PES-000099',displayLabel:'Mariana Duarte Nogueira',institutionalCode:'GEAPA-000099',state:'MEMBRO_EFETIVO',categories:['MEMBER'],functions:[]}],total:1,page:1,pages:1,snapshot:'s1',options:{}}};
     if(route==='/admin/pessoas/detalhe')return {ok:true,data:{idPessoa:params.personId,displayLabel:'Mariana Duarte Nogueira',institutionalCode:'GEAPA-000099',state:'MEMBRO_EFETIVO',categories:['MEMBER'],functions:[],relations:[],history:{links:[],functions:[]},privateFieldsAvailable:true}};
     if(route==='/admin/pessoas/dados-cadastrais'){
-     if(params.revealCpf)return {ok:true,validUntil:Date.now()+60000,data:{schemaVersion:'people-cadastral-detail-v1',idPessoa:params.personId,purpose:params.purpose,authorizedFields:['displayName','rga','contactEmail','cpfMasked'],canRevealCpf:true,cpfRevealed:true,fields:{displayName:'Mariana Duarte Nogueira',rga:'2024111222',contactEmail:'mariana.syn@example.invalid',cpf:'12345678901'}}};
-     return {ok:true,validUntil:Date.now()+60000,data:{schemaVersion:'people-cadastral-detail-v1',idPessoa:params.personId,authorizedFields:['displayName','rga','contactEmail','cpfMasked'],canRevealCpf:true,cpfRevealed:false,fields:{displayName:'Mariana Duarte Nogueira',rga:'2024111222',contactEmail:'mariana.syn@example.invalid',cpfMasked:'***.***.***-01'}}};
+     if(params.revealCpf&&holdReveal)return new Promise(r=>{holdReveal=r;});
+     if(params.revealCpf)return {ok:true,validUntil:expiryMs,data:{schemaVersion:'people-cadastral-detail-v1',idPessoa:params.personId,purpose:params.purpose,authorizedFields:['displayName','rga','contactEmail','cpfMasked'],canRevealCpf:true,cpfRevealed:true,fields:{displayName:'Mariana Duarte Nogueira',rga:'2024111222',contactEmail:'mariana.syn@example.invalid',cpf:'12345678901'}}};
+     return {ok:true,validUntil:expiryMs,data:{schemaVersion:'people-cadastral-detail-v1',idPessoa:params.personId,authorizedFields:['displayName','rga','contactEmail','cpfMasked'],canRevealCpf:true,cpfRevealed:false,fields:{displayName:'Mariana Duarte Nogueira',rga:'2024111222',contactEmail:'mariana.syn@example.invalid',cpfMasked:'***.***.***-01'}}};
     }
     return {ok:false};
    },
@@ -106,8 +109,34 @@ test('admin-membros.js lazy-loads cadastral data only on tab click, supports rev
   dom.window.document.querySelector('[data-cadastral-reveal-cpf]').click();
   await new Promise(r=>setTimeout(r,20));
   a(dom.window.document.getElementById('membro-admin-modal-content').textContent.includes('12345678901'));
+  // Ocultar CPF removes full CPF AND restores masked CPF instead of "Não disponível"
   dom.window.document.querySelector('[data-cadastral-hide-cpf]').click();
   a(!dom.window.document.getElementById('membro-admin-modal-content').textContent.includes('12345678901'));
+  a(dom.window.document.getElementById('membro-admin-modal-content').textContent.includes('***.***.***-01'));
+  // Suspension immediately clears sensitive data even when dialog remains mounted
+  dom.window.document.querySelector('[data-cadastral-reveal-cpf]').click();
+  await new Promise(r=>setTimeout(r,20));
+  a(dom.window.document.getElementById('membro-admin-modal-content').textContent.includes('12345678901'));
+  dom.window.document.dispatchEvent(new dom.window.CustomEvent('portal:act-session-suspended'));
+  a(!dom.window.document.getElementById('membro-admin-modal-content').textContent.includes('12345678901'));
+  // Late async reveal response after cleanup/unavailable is discarded
+  holdReveal=true;
+  dom.window.document.querySelector('[data-person-tab="cadastral"]').click();
+  await new Promise(r=>setTimeout(r,20));
+  dom.window.document.querySelector('[data-cadastral-reveal-cpf]').click();
+  await new Promise(r=>setTimeout(r,10));
+  const resolveLate=holdReveal;holdReveal=null;
+  dom.window.document.dispatchEvent(new dom.window.CustomEvent('portal:members-session-unavailable'));
+  if(typeof resolveLate==='function')resolveLate({ok:true,validUntil:Date.now()+60000,data:{schemaVersion:'people-cadastral-detail-v1',idPessoa:'PES-000099',authorizedFields:['cpfMasked'],canRevealCpf:true,cpfRevealed:true,fields:{cpf:'12345678901'}}});
+  await new Promise(r=>setTimeout(r,20));
+  a(!dom.window.document.getElementById('membro-admin-modal-content').textContent.includes('12345678901'));
+  // Short validUntil still clears after a background list refresh (portal:members-session-ready)
+  expiryMs=Date.now()+60;
+  dom.window.document.querySelector('[data-person-tab="cadastral"]').click();
+  await new Promise(r=>setTimeout(r,20));
+  dom.window.document.dispatchEvent(new dom.window.CustomEvent('portal:members-session-ready'));
+  await new Promise(r=>setTimeout(r,90));
+  a(dom.window.document.getElementById('membro-admin-modal-content').textContent.includes('expirou'));
   dom.window.document.dispatchEvent(new dom.window.CustomEvent('portal:act-session-cleared'));
   a.equal(dom.window.document.getElementById('membro-admin-modal-content').textContent,'');
   a.equal(storageWrites.length,0);
