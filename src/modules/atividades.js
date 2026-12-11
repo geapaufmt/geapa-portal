@@ -2242,8 +2242,18 @@
     return valor ? montarFato(rotulo, valor) : '';
   }
 
+  function formatarNomeCotidiano(nome, nomePreferencia) {
+    var dsRoot = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null;
+    if (dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.shortName === 'function') {
+      return dsRoot.PortalDesign.shortName(nome, nomePreferencia);
+    }
+    return String(nomePreferencia || nome || '').trim();
+  }
+
   function montarPessoaPrincipalCard(atividade) {
-    var nome = obterCampoTextoAtividade(atividade, ['nomePessoaPrincipalPublico', 'pessoaPrincipalPublica']);
+    var nomeBruto = obterCampoTextoAtividade(atividade, ['nomePessoaPrincipalPublico', 'pessoaPrincipalPublica']);
+    var pref = obterCampoTextoAtividade(atividade, ['nomePreferencia', 'nomePreferenciaApresentador']);
+    var nome = formatarNomeCotidiano(nomeBruto, pref);
     var papel = obterCampoTextoAtividade(atividade, ['papelPessoaPrincipal', 'papelApresentador']);
     var tipo = obterCampoTextoAtividade(atividade, ['tipoPessoaPrincipal', 'tipoApresentador']);
     var complemento = [papel, tipo]
@@ -2307,7 +2317,9 @@
   }
 
   function montarPessoaPrincipalApresentacao(apresentacao) {
-    var nome = obterCampoTextoAtividade(apresentacao, ['nomeApresentador', 'apresentadorPublico', 'nomePessoaPrincipalPublico', 'nomePublico', 'nome']);
+    var nomeBruto = obterCampoTextoAtividade(apresentacao, ['nomeApresentador', 'apresentadorPublico', 'nomePessoaPrincipalPublico', 'nomePublico', 'nome']);
+    var pref = obterCampoTextoAtividade(apresentacao, ['nomePreferenciaApresentador', 'nomePreferencia']);
+    var nome = formatarNomeCotidiano(nomeBruto, pref);
     var papel = obterCampoTextoAtividade(apresentacao, ['papelPessoaPrincipal', 'papelApresentador', 'papel']);
     var tipo = obterCampoTextoAtividade(apresentacao, ['tipoPessoaPrincipal', 'tipoApresentador', 'tipoPessoa']);
 
@@ -2325,7 +2337,9 @@
   }
 
   function montarPessoaPrincipalAtividade(atividade) {
-    var nome = obterCampoTextoAtividade(atividade, ['nomePessoaPrincipalPublico', 'pessoaPrincipalPublica']);
+    var nomeBruto = obterCampoTextoAtividade(atividade, ['nomePessoaPrincipalPublico', 'pessoaPrincipalPublica']);
+    var pref = obterCampoTextoAtividade(atividade, ['nomePreferencia', 'nomePreferenciaApresentador']);
+    var nome = formatarNomeCotidiano(nomeBruto, pref);
     var papel = obterCampoTextoAtividade(atividade, ['papelPessoaPrincipal', 'papelApresentador']);
     var tipo = obterCampoTextoAtividade(atividade, ['tipoPessoaPrincipal', 'tipoApresentador']);
 
@@ -3077,9 +3091,12 @@
           ? ''
           : ' - ' + (member.situacaoApresentacaoNoCicloRotulo ||
             ('ja agendado no ciclo ' + (member.idCiclo || 'GEAPA')));
+        var dsRoot = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null;
         return '<option value="' + ui.escaparHtml(member.idPessoa) + '"' +
           (member.elegivelApresentacao ? '' : ' disabled') + '>' +
-          ui.escaparHtml(member.nomeExibicao + (member.rga ? ' (' + member.rga + ')' : '') + suffix) +
+          ui.escaparHtml((dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.adminOptionLabel === 'function'
+            ? dsRoot.PortalDesign.adminOptionLabel(member.nomeExibicao, member.institutionalCode)
+            : member.nomeExibicao + (member.institutionalCode ? ' · ' + member.institutionalCode : '')) + suffix) +
           '</option>';
       }).join('');
     select.required = true;
@@ -3087,7 +3104,7 @@
       return member.elegivelApresentacao === true;
     }).length;
     status.textContent = totalElegiveis
-      ? 'Selecione pelo nome. O RGA aparece apenas para conferencia.'
+      ? 'Selecione pelo nome completo e código GEAPA.'
       : 'Nenhum membro elegivel foi encontrado para o ciclo.';
     select.onchange = function selecionar() {
       preencherMembroApresentadorSelecionado(form, select.value);
@@ -3966,6 +3983,23 @@
       ? origem.participantes
       : [];
 
+    var listaBaseParticipantes = participantes.map(function prepararItem(participante, indice) {
+      var idP = String(participante.idPessoa || participante.id || participante.ID_PESSOA || '').trim();
+      var nomeBruto = String(participante.nome || 'Participante').trim();
+      var pref = String(participante.preferredName || '').trim();
+      var code = String(participante.institutionalCode || '').trim();
+      return { id: idP || ('row-' + indice), name: nomeBruto, preferredName: pref, institutionalCode: code };
+    });
+    var dsRoot = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null;
+    var nomesCurtos = dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.disambiguateShortNames === 'function'
+      ? dsRoot.PortalDesign.disambiguateShortNames(listaBaseParticipantes, { admin: true })
+      : listaBaseParticipantes.map(function (x) {
+          if (dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.shortName === 'function') {
+            return dsRoot.PortalDesign.shortName(x.name, x.preferredName) || x.name;
+          }
+          return String(x.preferredName || x.name || '').trim();
+        });
+
     return {
       atividade: atividade,
       somenteLeitura: origem.somenteLeitura===true,
@@ -3979,8 +4013,11 @@
           canonicalStatus: participante.canonicalStatus,
           tipoParticipante: String(participante.tipoParticipante || '').trim() || 'MEMBRO',
           idPessoa: String(participante.idPessoa || participante.id || participante.ID_PESSOA || '').trim(),
+          institutionalCode: String(participante.institutionalCode || '').trim(),
+          preferredName: String(participante.preferredName || '').trim(),
           rga: String(participante.rga || '').trim(),
           nome: String(participante.nome || 'Participante').trim(),
+          nomeCotidiano: nomesCurtos[indice] || String(participante.nome || 'Participante').trim(),
           instituicao: String(participante.instituicao || '').trim(),
           statusPresenca: String(participante.statusPresenca || '').trim(),
           codigoPresenca: String(participante.codigoPresenca || '').trim(),
@@ -4181,7 +4218,8 @@
   }
 
   function montarParticipanteChamada(participante) {
-    if(chamadaAtual?.somenteLeitura){var status={PRESENTE_PRESENCIAL:'Presente presencial',PRESENTE_REMOTO:'Presente remoto',FALTA:'Falta',JUSTIFICADA:'Justificada',ABONADA:'Abonada',NAO_SE_APLICA:'Não se aplica',SEM_REGISTRO:'Sem registro'}[participante.statusPresenca]||'Sem registro';return '<article class="attendance-row"><div><strong>'+ui.escaparHtml(participante.nome)+'</strong><small>'+ui.escaparHtml(participante.idPessoa)+'</small></div><span class="status-pill">'+ui.escaparHtml(status)+'</span></article>';}
+    var nomeVisivel = participante.nomeCotidiano || participante.nome;
+    if(chamadaAtual?.somenteLeitura){var status={PRESENTE_PRESENCIAL:'Presente presencial',PRESENTE_REMOTO:'Presente remoto',FALTA:'Falta',JUSTIFICADA:'Justificada',ABONADA:'Abonada',NAO_SE_APLICA:'Não se aplica',SEM_REGISTRO:'Sem registro'}[participante.statusPresenca]||'Sem registro';return '<article class="attendance-row"><div><strong>'+ui.escaparHtml(nomeVisivel)+'</strong>'+(participante.institutionalCode||participante.idPessoa?'<small>'+ui.escaparHtml(participante.institutionalCode||participante.idPessoa)+'</small>':'')+'</div><span class="status-pill">'+ui.escaparHtml(status)+'</span></article>';}
     var bloqueado = participante.bloqueado || participante.aplicavelNaData === false;
     var somenteLeitura = chamadaAtual && chamadaAtual.chamadaFinalizada;
     var desabilitado = bloqueado || somenteLeitura;
@@ -4189,7 +4227,7 @@
     return [
       '<article class="attendance-row" data-attendance-row data-index="' + participante.indice + '" data-status-presenca="' + ui.escaparHtml(statusLeituraChamada(participante.statusPresenca)) + '">',
       '<div class="attendance-person">',
-      '<strong>' + ui.escaparHtml(participante.nome) + '</strong>',
+      '<strong>' + ui.escaparHtml(nomeVisivel) + '</strong>',
       '<small>' + ui.escaparHtml(montarSubtituloParticipante(participante)) + '</small>',
       bloqueado
         ? '<small class="attendance-lock">' + ui.escaparHtml(participante.motivoBloqueio || 'Não aplicável nesta data.') + '</small>'
@@ -4198,7 +4236,7 @@
         ? '<small class="attendance-lock">' + ui.escaparHtml(rotuloStatusNaoOperacionalChamada(participante.statusPresenca)) + '</small>'
         : '',
       '</div>',
-      '<div class="attendance-toggle-group" role="group" aria-label="Presença de ' + ui.escaparHtml(participante.nome) + '">',
+      '<div class="attendance-toggle-group" role="group" aria-label="Presença de ' + ui.escaparHtml(nomeVisivel) + '">',
       montarBotaoMarcacaoChamada(participante, 'PRESENTE_PRESENCIAL', 'Presencial', desabilitado),
       montarBotaoMarcacaoChamada(participante, 'PRESENTE_REMOTO', 'Remoto', desabilitado),
       '</div>',
@@ -4238,7 +4276,7 @@
   function montarSubtituloParticipante(participante) {
     var partes = [
       participante.tipoParticipante,
-      participante.rga,
+      participante.tipoParticipante === 'MEMBRO' ? participante.institutionalCode : '',
       participante.instituicao
     ].filter(Boolean);
 
@@ -4960,7 +4998,12 @@
   }
 
   function montarApresentacaoDetalhe(apresentacao) {
-    var apresentador = obterCampoTextoAtividade(apresentacao, ['nomeApresentador', 'apresentadorPublico', 'nomePessoaPrincipalPublico', 'nomePublico', 'nome']);
+    var apresentadorBruto = obterCampoTextoAtividade(apresentacao, ['nomeApresentador', 'apresentadorPublico', 'nomePessoaPrincipalPublico', 'nomePublico', 'nome']);
+    var apresentadorPref = obterCampoTextoAtividade(apresentacao, ['nomePreferenciaApresentador', 'nomePreferencia']);
+    var dsRoot = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null;
+    var apresentador = dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.shortName === 'function'
+      ? dsRoot.PortalDesign.shortName(apresentadorBruto, apresentadorPref)
+      : String(apresentadorPref || apresentadorBruto || '').trim();
     var titulo = obterTituloApresentacao(apresentacao);
     var eixoPrincipal = obterCampoTextoAtividade(apresentacao, ['eixoTematicoPrincipal', 'eixoPrincipal']);
     var eixoSecundario = obterCampoTextoAtividade(apresentacao, ['eixoTematicoSecundario', 'eixoSecundario']);

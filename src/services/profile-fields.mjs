@@ -17,7 +17,10 @@ export function validateProfilePatch(p,self=true){
  return p;
 }
 export function decodeProfileDetails(v){
- check(v&&Object.keys(v).sort().join()===['schemaVersion','idPessoa','displayLabel','sourceRevision','profileDetails'].sort().join()&&v.schemaVersion==='safe-own-profile-v2'&&typeof v.displayLabel==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(v.idPessoa)&&Number.isSafeInteger(v.sourceRevision)&&v.sourceRevision>0);
+ const optKeys=v&&typeof v==='object'?['institutionalCode','preferredName'].filter(k=>Object.hasOwn(v,k)):[];
+ check(v&&Object.keys(v).sort().join()===['schemaVersion','idPessoa','displayLabel','sourceRevision','profileDetails',...optKeys].sort().join()&&v.schemaVersion==='safe-own-profile-v2'&&typeof v.displayLabel==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(v.idPessoa)&&Number.isSafeInteger(v.sourceRevision)&&v.sourceRevision>0);
+ if(Object.hasOwn(v,'institutionalCode'))check(typeof v.institutionalCode==='string'&&/^GEAPA-(?!000000$)[0-9]{6}$/.test(v.institutionalCode));
+ if(Object.hasOwn(v,'preferredName'))check(typeof v.preferredName==='string'&&v.preferredName.trim().length>0&&v.preferredName.length<=120);
  const d=v.profileDetails;check(d&&Object.keys(d).sort().join()===['schemaVersion','profileRevision','personRevision','cpf','rga','fields','missing','editableFields','courseLabel'].sort().join()&&d.schemaVersion==='member-own-profile-details-v1'&&Number.isSafeInteger(d.profileRevision)&&d.profileRevision>=0&&d.personRevision===v.sourceRevision);
  check(d.courseLabel===null||typeof d.courseLabel==='string'&&d.courseLabel.length<=240);
  for(const k of ['cpf','rga'])check(d[k]===null||typeof d[k]==='string'&&/^\d{1,30}$/.test(d[k]));

@@ -56,7 +56,7 @@ if (emitted.emitSkipped) throw Error('TYPECHECK_FAILED');
 // Bundle internal DS modules into build/typescript/design-system.mjs for legacy eval compatibility.
 {
   const tsOut = p.join(root, 'build/typescript');
-  const parts = ['ds-icons.mjs', 'ds-status.mjs', 'ds-primitives.mjs', 'ds-dialogs.mjs', 'design-system.mjs'];
+  const parts = ['ds-icons.mjs', 'ds-names.mjs', 'ds-status.mjs', 'ds-primitives.mjs', 'ds-dialogs.mjs', 'design-system.mjs'];
   const body = parts
     .map((f) => fs.readFileSync(p.join(tsOut, f), 'utf8')
       .replace(/^\/\/ Generated from TypeScript.*\r?\n/, '')

@@ -1166,13 +1166,18 @@
         var acoesGestao = obterAcoesGestao(item);
         var tituloAtividade = item.tituloAtividade || item.tituloPublico || item.atividade || item.idAtividade || 'Atividade';
         var titulo = obterTituloPendenciaApresentacao(item);
-        var apresentador = item.nomeApresentador ||
+        var apresentadorBruto = item.nomeApresentador ||
           item.responsavelSugerido ||
           item.responsavel ||
           item.nomePessoaPrincipal ||
           item.nomePessoaPrincipalPublico ||
           item.apresentador ||
-          'Apresentador ainda nao definido';
+          '';
+        var apresentador = apresentadorBruto
+          ? (global.PortalDesign && typeof global.PortalDesign.shortName === 'function'
+            ? global.PortalDesign.shortName(apresentadorBruto, item.nomePreferenciaApresentador || item.preferredName || '')
+            : apresentadorBruto)
+          : 'Apresentador ainda nao definido';
         var statusTitulo = obterStatusTituloEixo(item);
         var statusMaterial = obterStatusMaterial(item);
         var statusFoto = obterStatusFotoReuniao(item);

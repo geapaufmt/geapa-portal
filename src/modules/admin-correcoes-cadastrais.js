@@ -154,7 +154,7 @@
   function label(v) { return String(v || '').replace(/_/g, ' ').toLowerCase().replace(/(^|\s)\S/g, function c(x) { return x.toUpperCase(); }); }
   function formatDate(v) { if (global.PortalDesign && typeof global.PortalDesign.formatDateTimePtBr === 'function') return global.PortalDesign.formatDateTimePtBr(v, '-'); var d = new Date(v); return isNaN(d.getTime()) ? String(v || '-') : d.toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }); }
   function chip(v) { var ds = global.PortalDesign; return ds && ds.statusBadge ? ds.statusBadge(label(v), ds.statusToneFor(v, 'correction')) : '<span class="status-pill">' + value(label(v)) + '</span>'; }
-  function person(item) { var p = item && item.pessoa || {}; return '<div class="admin-correction-person-lines"><strong>' + value(p.nomeExibicao || 'Pessoa não identificada') + '</strong><span>RGA: ' + value(p.rgaMascarado) + '</span><span>E-mail: ' + value(p.emailMascarado) + '</span></div>'; }
+  function person(item) { var p = item && item.pessoa || {}; return '<div class="admin-correction-person-lines"><strong>' + value(p.nomeExibicao || 'Pessoa não identificada') + '</strong>' + (p.institutionalCode ? '<span>Código GEAPA: ' + value(p.institutionalCode) + '</span>' : '') + '<span>RGA: ' + value(p.rgaMascarado) + '</span><span>E-mail: ' + value(p.emailMascarado) + '</span></div>'; }
   function value(v) { return escape(v == null || v === '' ? '-' : v); }
   function escape(v) { return ui.escaparHtml(String(v == null ? '' : v)); }
 
