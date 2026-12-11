@@ -200,10 +200,16 @@ test('Service Worker sandbox enforces allowlist, cache-busting fetch, cleanup of
     'https://portal-geapa.web.app/firebase-config.json',
     'https://portal-geapa.web.app/release-version.json',
     'https://portal-geapa.web.app/assets/act-command/app.mjs',
+    'https://portal-geapa.web.app/admin/pessoas/dados-cadastrais',
     'https://southamerica-east1-portal-geapa.cloudfunctions.net/geapaCommand'
   ]) {
     assert.equal(await normalEnv.dispatchFetch(forbiddenUrl), undefined, `SW must not intercept ${forbiddenUrl}`);
   }
+  assert.equal(
+    await normalEnv.dispatchFetch('https://southamerica-east1-portal-geapa.cloudfunctions.net/geapaCommand', { method: 'POST' }),
+    undefined,
+    'SW must never intercept/cache POST API calls such as /admin/pessoas/dados-cadastrais'
+  );
   assert.equal(
     await normalEnv.dispatchFetch('https://portal-geapa.web.app/assets/act-ui/tokens.css', { headers: { authorization: 'Bearer x' } }),
     undefined

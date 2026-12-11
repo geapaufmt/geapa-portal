@@ -19,15 +19,40 @@
     lastUpdate: '',
     debounce: null
   };
+  var cadastral = null;
+  var cadastralTimer = null;
 
-  document.addEventListener('portal:act-session-cleared',function(){state.generation++;clearTimeout(state.debounce);state.items=[];state.options={};state.pagination={};state.loading=false;var el=getContainer();if(el)el.textContent='';closeDetail();state.active=false;});
+  function clearCadastral(keepMessage) {
+    if (cadastralTimer) {
+      clearTimeout(cadastralTimer);
+      cadastralTimer = null;
+    }
+    if (cadastral && cadastral.data && cadastral.data.fields) {
+      try {
+        delete cadastral.data.fields.cpf;
+        cadastral.data.fields = {};
+      } catch {}
+    }
+    cadastral = null;
+    var root = typeof document.querySelector === 'function' ? document.querySelector('#membro-admin-modal [data-person-cadastral-root]') : null;
+    if (root) {
+      root.innerHTML = keepMessage && global.PortalPeople?.cadastral
+        ? global.PortalPeople.cadastral({ status: 'error', message: keepMessage })
+        : '';
+    }
+  }
+
+  document.addEventListener('portal:act-session-cleared',function(){state.generation++;clearTimeout(state.debounce);state.items=[];state.options={};state.pagination={};state.loading=false;clearCadastral();var el=getContainer();if(el)el.textContent='';closeDetail();state.active=false;});
+  document.addEventListener('portal:members-session-unavailable',function(){clearCadastral();});
 
   /** Inicializa eventos da rota e dos controles da tela. */
   function start() {
     if (!api || !ui || !navigation) return;
     document.addEventListener('portal:navigationchange', function onNavigation(event) {
       var route = event.detail && event.detail.rota;
-      state.active = !!(route && route.id === 'admin-membros');
+      var nextActive = !!(route && route.id === 'admin-membros');
+      if (!nextActive && state.active) { clearCadastral(); closeDetail(); }
+      state.active = nextActive;
       if (state.active) loadMembers();
     });
     document.addEventListener('submit', handleSubmit);
@@ -219,12 +244,99 @@
   }
   function openPersonDetail(personId){
     var modal=document.getElementById('membro-admin-modal'),content=document.getElementById('membro-admin-modal-content'),title=document.getElementById('membro-admin-modal-title'),generation=++state.detailGeneration,session=state.generation;
-    if(!modal||!content)return;if(title)title.textContent='Pessoa';content.innerHTML=montarLoadingLocal('Consultando pessoa...');
-    global.PortalDesign.openDetailDialog(modal,function(){state.detailGeneration++;content.textContent='';modal.removeAttribute('data-geapa-protect-draft');modal.removeAttribute('aria-busy');});
+    if(!modal||!content)return;clearCadastral();if(title)title.textContent='Pessoa';content.innerHTML=montarLoadingLocal('Consultando pessoa...');
+    global.PortalDesign.openDetailDialog(modal,function(){state.detailGeneration++;clearCadastral();content.textContent='';modal.removeAttribute('data-geapa-protect-draft');modal.removeAttribute('aria-busy');});
+    function currentDetail(){return state.active&&generation===state.detailGeneration&&session===state.generation;}
+    function scheduleCadastralExpiry(validUntil){
+      if(cadastralTimer){clearTimeout(cadastralTimer);cadastralTimer=null;}
+      if(!Number.isFinite(validUntil))return;
+      var ms=Math.max(0,Math.min(2147483647,Math.trunc(validUntil-Date.now())));
+      cadastralTimer=setTimeout(function(){if(currentDetail())clearCadastral('A autorização desta consulta cadastral expirou. Clique em Tentar novamente para revalidar.');},ms);
+    }
+    function renderCadastralState(){
+      var root=content.querySelector('[data-person-cadastral-root]');
+      if(!root||!global.PortalPeople?.cadastral)return;
+      root.innerHTML=global.PortalPeople.cadastral(cadastral||{status:'idle'});
+    }
+    function fetchCadastral(revealCpf,purpose){
+      if(!currentDetail())return;
+      if(!cadastral)cadastral={status:'loading',revealedVisible:false,purpose:purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION',cpfPending:false};
+      else if(revealCpf){cadastral.cpfPending=true;if(purpose)cadastral.purpose=purpose;}
+      else{cadastral.status='loading';cadastral.revealedVisible=false;}
+      renderCadastralState();
+      var params={personId:personId};
+      if(revealCpf){params.revealCpf=true;params.purpose=cadastral.purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION';}
+      api.apiGet('/admin/pessoas/dados-cadastrais',params).then(function(res){
+        if(!currentDetail())return;
+        if(!res?.ok||!res.data){
+          var msg=(res&&res.message)||'Não foi possível consultar os dados cadastrais.';
+          if(revealCpf&&cadastral?.data){cadastral.cpfPending=false;renderCadastralState();var errBox=content.querySelector('[data-person-cadastral-root]');if(errBox){var alertEl=document.createElement('p');alertEl.setAttribute('role','alert');alertEl.className='geapa-detail-note';alertEl.textContent=msg;errBox.appendChild(alertEl);}return;}
+          cadastral={status:'error',message:msg};
+          renderCadastralState();
+          return;
+        }
+        cadastral={status:'ready',data:res.data,revealedVisible:Boolean(revealCpf&&res.data.cpfRevealed),purpose:res.data.purpose||cadastral?.purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION',cpfPending:false};
+        scheduleCadastralExpiry(res.validUntil);
+        renderCadastralState();
+      }).catch(function(err){
+        if(!currentDetail())return;
+        cadastral={status:'error',message:(err&&err.message)||'Falha temporária ao consultar dados cadastrais.'};
+        renderCadastralState();
+      });
+    }
     api.apiGet('/admin/pessoas/detalhe',{personId:personId}).then(function(response){
-      if(generation!==state.detailGeneration||session!==state.generation||!state.active)return;
+      if(!currentDetail())return;
       if(!response?.ok)throw new Error(response?.message||'Consulta não autorizada.');
-      if(title)title.textContent=response.data.displayLabel;content.innerHTML=global.PortalPeople.detail(response.data);effectivation(content,personId,response.data.state,function(){openPersonDetail(personId);});var accounts=document.createElement('section');accounts.className='geapa-detail-section';content.appendChild(accounts);global.PortalPeople.accounts(accounts,personId,{current:function(){return state.active&&generation===state.detailGeneration&&session===state.generation;},call:async function(phase,payload){var answer=await api.apiPost('/admin/pessoas/contas',{payload:JSON.stringify({phase:phase,payload:payload})});if(!answer.ok)throw Object.assign(Error('Consulta não autorizada'),{code:answer.errorCode});return answer.data;}});
+      if(title)title.textContent=response.data.displayLabel;content.innerHTML=global.PortalPeople.detail(response.data);
+      var extras=content.querySelector('[data-person-overview-extras]')||content;
+      effectivation(extras,personId,response.data.state,function(){openPersonDetail(personId);});
+      var accounts=document.createElement('section');accounts.className='geapa-detail-section';extras.appendChild(accounts);
+      global.PortalPeople.accounts(accounts,personId,{current:currentDetail,call:async function(phase,payload){var answer=await api.apiPost('/admin/pessoas/contas',{payload:JSON.stringify({phase:phase,payload:payload})});if(!answer.ok)throw Object.assign(Error('Consulta não autorizada'),{code:answer.errorCode});return answer.data;}});
+      var tablist=content.querySelector('[role="tablist"]');
+      if(tablist){
+        var tabs=[].slice.call(tablist.querySelectorAll('[data-person-tab]'));
+        function activateTab(tabId){
+          tabs.forEach(function(btn){
+            var on=btn.getAttribute('data-person-tab')===tabId;
+            btn.setAttribute('aria-selected',on?'true':'false');
+            btn.tabIndex=on?0:-1;
+          });
+          content.querySelectorAll('[data-person-panel]').forEach(function(panel){
+            panel.hidden=panel.getAttribute('data-person-panel')!==tabId;
+          });
+          if(tabId==='cadastral'&&!cadastral)fetchCadastral(false);
+        }
+        tablist.addEventListener('click',function(ev){
+          var btn=ev.target.closest('[data-person-tab]');
+          if(btn)activateTab(btn.getAttribute('data-person-tab'));
+        });
+        tablist.addEventListener('keydown',function(ev){
+          var currentBtn=ev.target.closest('[data-person-tab]');if(!currentBtn)return;
+          var idx=tabs.indexOf(currentBtn);if(idx<0)return;
+          var nextIdx=-1;
+          if(ev.key==='ArrowRight')nextIdx=(idx+1)%tabs.length;
+          else if(ev.key==='ArrowLeft')nextIdx=(idx-1+tabs.length)%tabs.length;
+          else if(ev.key==='Home')nextIdx=0;
+          else if(ev.key==='End')nextIdx=tabs.length-1;
+          if(nextIdx>=0){ev.preventDefault();tabs[nextIdx].focus();activateTab(tabs[nextIdx].getAttribute('data-person-tab'));}
+        });
+      }
+      var cadRoot=content.querySelector('[data-person-cadastral-root]');
+      if(cadRoot){
+        cadRoot.addEventListener('click',function(ev){
+          if(ev.target.closest('[data-cadastral-retry]')){cadastral=null;fetchCadastral(false);return;}
+          if(ev.target.closest('[data-cadastral-reveal-cpf]')){
+            var sel=cadRoot.querySelector('[data-cadastral-purpose]');
+            fetchCadastral(true,sel?sel.value:'ADMINISTRATIVE_CADASTRAL_CONSULTATION');
+            return;
+          }
+          if(ev.target.closest('[data-cadastral-hide-cpf]')){
+            if(cadastral&&cadastral.data&&cadastral.data.fields){delete cadastral.data.fields.cpf;cadastral.data.cpfRevealed=false;}
+            if(cadastral)cadastral.revealedVisible=false;
+            renderCadastralState();
+          }
+        });
+      }
     }).catch(function(error){if(generation===state.detailGeneration&&session===state.generation)content.innerHTML='<p role="alert">'+escape(error.message||'Não foi possível consultar a pessoa.')+'</p>';});
   }
   function montarLoadingLocal(message) {
@@ -259,6 +371,7 @@
   /** Fecha o detalhe e devolve o foco à origem. */
   function closeDetail() {
     state.detailGeneration++;
+    clearCadastral();
     var modal=document.getElementById('membro-admin-modal');
     global.PortalDesign?.closeDetailDialog(modal);
     if(modal)modal.hidden=true;
