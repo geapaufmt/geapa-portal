@@ -18,3 +18,30 @@ test('notice explicitly separates access, receipt and defense without adding act
 test('history filters combine documented status and accent-insensitive search without changing records',async()=>{const m=await load('board-history'),records=[{id:'A',name:'Gestão anterior',status:'ENDED',presidents:['Nome sintético']},{id:'B',name:'Gestão atual',status:'CURRENT',presidents:[]}],before=JSON.stringify(records);a.deepEqual(m.filterBoardHistory(records,{query:'gestao',state:'ENDED'}).map(x=>x.id),['A']);a.equal(m.filterBoardHistory(records,{query:'inexistente',state:''}).length,0);a.equal(JSON.stringify(records),before);});
 
 test('failed send exposes original-operation recovery inside the editor without a resend or discard action',async()=>{const m=await load('board-procedures'),html=m.procedureRecoveryFeedback('<script>untrusted failure</script>');a(html.includes('data-procedure-recover'));a(html.includes('type="button"'));a(!html.includes('data-procedure-confirm'));a(!html.includes('data-admin-modal-close'));a(!html.includes('<script>'));a(html.includes('formulário permanece'));});
+
+test('candidate filtering allows MEMBRO_INGRESSANTE for ADVISOR_APPOINTMENT and excludes them from director procedures',async()=>{
+ const m=await load('board-procedures');
+ const people=[
+  {personId:'PES_EFETIVO',name:'Efetivo Sintético',state:'MEMBRO_EFETIVO',eligible:true,eligibleTypes:['ADVISOR_APPOINTMENT','DIRECTOR_APPOINTMENT','TEMPORARY_OFFICE','VOLUNTARY_EXIT'],links:[{id:'LNK_EF',type:'MEMBRO_EFETIVO'}],functions:[{id:'FUN_DIR',roleKey:'DIRETOR_ADMINISTRATIVO',boardId:'DIR-1',group:'DIRETORIA'}]},
+  {personId:'P_INGRESSANTE',name:'Ingressante Sintético',state:'MEMBRO_INGRESSANTE',eligible:false,eligibleTypes:['ADVISOR_APPOINTMENT','ADVISOR_END'],links:[{id:'LNK_IN',type:'MEMBRO_INGRESSANTE'}],functions:[{id:'FUN_ADV',roleKey:'ASSESSOR_ADMINISTRATIVO_1',boardId:'DIR-1',group:'ASSESSORIA'}]},
+  {personId:'PES_BLOQUEADO',name:'Suspenso Sintético',state:'SUSPENSO',eligible:false,eligibleTypes:[],links:[],functions:[]}
+ ];
+ const opts={roles:[{id:'CARGO_1',label:'Diretor'}],responsibleFunctions:[{id:'FUN_DIR',label:'Efetivo · DIRETOR_ADMINISTRATIVO',boardId:'DIR-1',personId:'PES_EFETIVO'}]};
+ const advFields=m.procedureFields('ADVISOR_APPOINTMENT',people,opts,'DIR-1');
+ a(advFields.includes('PES_EFETIVO'));
+ a(advFields.includes('P_INGRESSANTE'));
+ a(!advFields.includes('PES_BLOQUEADO'));
+ const dirFields=m.procedureFields('DIRECTOR_APPOINTMENT',people,opts,'DIR-1');
+ a(dirFields.includes('PES_EFETIVO'));
+ a(!dirFields.includes('P_INGRESSANTE'));
+ a(!dirFields.includes('PES_BLOQUEADO'));
+ const tempFields=m.procedureFields('TEMPORARY_OFFICE',people,opts,'DIR-1');
+ a(tempFields.includes('PES_EFETIVO'));
+ a(!tempFields.includes('P_INGRESSANTE'));
+ const advEndFields=m.procedureFields('ADVISOR_END',people,opts,'DIR-1');
+ a(advEndFields.includes('P_INGRESSANTE'));
+ a(!advEndFields.includes('PES_EFETIVO'));
+ const catalog={revision:1,records:[],boards:[{id:'DIR-1',name:'Gestão'}],procedureTypes:[{id:'ADVISOR_APPOINTMENT',label:'Nomear assessor',basis:'Art. 22',rule:'ADMINISTRATIVE'},{id:'DIRECTOR_APPOINTMENT',label:'Nomear diretor',basis:'Art. 20',rule:'ADMINISTRATIVE'}],procedurePeople:people,procedureOptions:opts};
+ a.equal(m.procedureContextAllowed(catalog,{type:'ADVISOR_APPOINTMENT',boardId:'DIR-1',personId:'P_INGRESSANTE'}),true);
+ a.equal(m.procedureContextAllowed(catalog,{type:'DIRECTOR_APPOINTMENT',boardId:'DIR-1',personId:'P_INGRESSANTE'}),false);
+});
