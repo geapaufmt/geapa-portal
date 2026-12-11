@@ -21,8 +21,10 @@
   };
   var cadastral = null;
   var cadastralTimer = null;
+  var cadastralGeneration = 0;
 
   function clearCadastral(keepMessage) {
+    cadastralGeneration++;
     if (cadastralTimer) {
       clearTimeout(cadastralTimer);
       cadastralTimer = null;
@@ -43,6 +45,7 @@
   }
 
   document.addEventListener('portal:act-session-cleared',function(){state.generation++;clearTimeout(state.debounce);state.items=[];state.options={};state.pagination={};state.loading=false;clearCadastral();var el=getContainer();if(el)el.textContent='';closeDetail();state.active=false;});
+  document.addEventListener('portal:act-session-suspended',function(){clearCadastral();});
   document.addEventListener('portal:members-session-unavailable',function(){clearCadastral();});
 
   /** Inicializa eventos da rota e dos controles da tela. */
@@ -246,12 +249,12 @@
     var modal=document.getElementById('membro-admin-modal'),content=document.getElementById('membro-admin-modal-content'),title=document.getElementById('membro-admin-modal-title'),generation=++state.detailGeneration,session=state.generation;
     if(!modal||!content)return;clearCadastral();if(title)title.textContent='Pessoa';content.innerHTML=montarLoadingLocal('Consultando pessoa...');
     global.PortalDesign.openDetailDialog(modal,function(){state.detailGeneration++;clearCadastral();content.textContent='';modal.removeAttribute('data-geapa-protect-draft');modal.removeAttribute('aria-busy');});
-    function currentDetail(){return state.active&&generation===state.detailGeneration&&session===state.generation;}
-    function scheduleCadastralExpiry(validUntil){
+    function currentDetail(){return state.active&&generation===state.detailGeneration;}
+    function scheduleCadastralExpiry(validUntil,token){
       if(cadastralTimer){clearTimeout(cadastralTimer);cadastralTimer=null;}
       if(!Number.isFinite(validUntil))return;
       var ms=Math.max(0,Math.min(2147483647,Math.trunc(validUntil-Date.now())));
-      cadastralTimer=setTimeout(function(){if(currentDetail())clearCadastral('A autorização desta consulta cadastral expirou. Clique em Tentar novamente para revalidar.');},ms);
+      cadastralTimer=setTimeout(function(){if(token===cadastralGeneration&&currentDetail())clearCadastral('A autorização desta consulta cadastral expirou. Clique em Tentar novamente para revalidar.');},ms);
     }
     function renderCadastralState(){
       var root=content.querySelector('[data-person-cadastral-root]');
@@ -260,14 +263,16 @@
     }
     function fetchCadastral(revealCpf,purpose){
       if(!currentDetail())return;
-      if(!cadastral)cadastral={status:'loading',revealedVisible:false,purpose:purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION',cpfPending:false};
+      var reqCadastralGen=++cadastralGeneration;
+      var preservedMask=cadastral?.maskedCpf??cadastral?.data?.fields?.cpfMasked??null;
+      if(!cadastral)cadastral={status:'loading',revealedVisible:false,purpose:purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION',cpfPending:false,maskedCpf:preservedMask};
       else if(revealCpf){cadastral.cpfPending=true;if(purpose)cadastral.purpose=purpose;}
       else{cadastral.status='loading';cadastral.revealedVisible=false;}
       renderCadastralState();
       var params={personId:personId};
       if(revealCpf){params.revealCpf=true;params.purpose=cadastral.purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION';}
       api.apiGet('/admin/pessoas/dados-cadastrais',params).then(function(res){
-        if(!currentDetail())return;
+        if(!currentDetail()||reqCadastralGen!==cadastralGeneration)return;
         if(!res?.ok||!res.data){
           var msg=(res&&res.message)||'Não foi possível consultar os dados cadastrais.';
           if(revealCpf&&cadastral?.data){cadastral.cpfPending=false;renderCadastralState();var errBox=content.querySelector('[data-person-cadastral-root]');if(errBox){var alertEl=document.createElement('p');alertEl.setAttribute('role','alert');alertEl.className='geapa-detail-note';alertEl.textContent=msg;errBox.appendChild(alertEl);}return;}
@@ -275,11 +280,12 @@
           renderCadastralState();
           return;
         }
-        cadastral={status:'ready',data:res.data,revealedVisible:Boolean(revealCpf&&res.data.cpfRevealed),purpose:res.data.purpose||cadastral?.purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION',cpfPending:false};
-        scheduleCadastralExpiry(res.validUntil);
+        var nextMask=Object.hasOwn(res.data.fields||{},'cpfMasked')?res.data.fields.cpfMasked:preservedMask;
+        cadastral={status:'ready',data:res.data,maskedCpf:nextMask,revealedVisible:Boolean(revealCpf&&res.data.cpfRevealed),purpose:res.data.purpose||cadastral?.purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION',cpfPending:false};
+        scheduleCadastralExpiry(res.validUntil,reqCadastralGen);
         renderCadastralState();
       }).catch(function(err){
-        if(!currentDetail())return;
+        if(!currentDetail()||reqCadastralGen!==cadastralGeneration)return;
         cadastral={status:'error',message:(err&&err.message)||'Falha temporária ao consultar dados cadastrais.'};
         renderCadastralState();
       });
@@ -331,7 +337,11 @@
             return;
           }
           if(ev.target.closest('[data-cadastral-hide-cpf]')){
-            if(cadastral&&cadastral.data&&cadastral.data.fields){delete cadastral.data.fields.cpf;cadastral.data.cpfRevealed=false;}
+            if(cadastral&&cadastral.data&&cadastral.data.fields){
+              delete cadastral.data.fields.cpf;
+              if(cadastral.maskedCpf!==undefined&&cadastral.maskedCpf!==null)cadastral.data.fields.cpfMasked=cadastral.maskedCpf;
+              cadastral.data.cpfRevealed=false;
+            }
             if(cadastral)cadastral.revealedVisible=false;
             renderCadastralState();
           }
