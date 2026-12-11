@@ -150,8 +150,13 @@ test('Old administrative URL remains an alias and public directory remains indep
 test('Cadastral route allowlist and RATE_LIMIT_EXCEEDED error handling are registered cleanly',async()=>{
  const ops=await import(pathToFileURL(p.resolve(__dirname,'../src/services/member-operations.mjs')).href);
  const cfg=await import(pathToFileURL(p.resolve(__dirname,'../src/services/specialized-readers-config.mjs')).href);
+ const devCfg=await import(pathToFileURL(p.resolve(__dirname,'../config/variants/dev/src/services/specialized-readers-config.mjs')).href);
+ const devProf=fs.readFileSync(p.resolve(__dirname,'../config/variants/dev/src/session/profile.mjs'),'utf8');
+ const srcProf=fs.readFileSync(p.resolve(__dirname,'../src/session/profile.mjs'),'utf8');
  const errs=await import(pathToFileURL(p.resolve(__dirname,'../src/services/errors.mjs')).href);
  a(ops.memberReadRoutes.includes('/admin/pessoas/dados-cadastrais'));
  a(cfg.specializedReadersConfig.routes.includes('/admin/pessoas/dados-cadastrais'));
+ a(devCfg.specializedReadersConfig.routes.includes('/admin/pessoas/dados-cadastrais'));
+ a.equal(devProf.replaceAll('\r\n','\n'),srcProf.replaceAll('\r\n','\n'));
  a(errs.CODES.includes('RATE_LIMIT_EXCEEDED'));
 });
