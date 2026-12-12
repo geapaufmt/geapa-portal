@@ -3404,8 +3404,67 @@ body:has([data-axis-public]) #session-retry { display: none; }
 }
 
 .geapa-person-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  overflow-x: visible;
+  gap: var(--geapa-space-2);
+  max-width: 100%;
+  padding: var(--geapa-space-1) 0 var(--geapa-space-2);
   margin-bottom: var(--geapa-space-4);
   border-bottom: 1px solid var(--geapa-border-subtle);
+}
+
+.geapa-person-tabs > button[role=tab] {
+  width: auto;
+  max-width: 100%;
+  flex: 1 1 auto;
+  justify-content: center;
+  text-align: center;
+  min-width: 0;
+  min-height: var(--geapa-control-min-height);
+  padding: var(--geapa-space-2) var(--geapa-space-3);
+  white-space: normal;
+  overflow-wrap: break-word;
+}
+
+.geapa-detail-modal .member-admin-modal-panel {
+  max-width: 100%;
+  overflow-x: hidden;
+}
+
+@media (max-width: 480px) {
+  .geapa-detail-modal .member-admin-modal-panel {
+    padding: 0 var(--geapa-space-3) var(--geapa-space-4);
+  }
+
+  .geapa-detail-modal .member-admin-modal-panel .modal-topbar {
+    gap: var(--geapa-space-2);
+    padding: var(--geapa-space-3) 0;
+  }
+
+  .geapa-detail-modal .member-admin-modal-panel .modal-topbar h2 {
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: var(--geapa-text-lg);
+  }
+
+  .geapa-person-tabs {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--geapa-space-1);
+  }
+
+  .geapa-person-tabs > button[role=tab] {
+    width: auto;
+    flex: 1 1 auto;
+    font-size: var(--geapa-text-sm);
+    padding: var(--geapa-space-2);
+  }
+
+  .geapa-detail-modal .member-admin-modal-panel .geapa-detail-facts {
+    grid-template-columns: 1fr;
+    gap: var(--geapa-space-3);
+  }
 }
 
 .geapa-field-state {

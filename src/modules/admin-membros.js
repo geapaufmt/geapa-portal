@@ -200,8 +200,8 @@
   function renderCards(items) {
     if(state.people)return global.PortalPeople.cards(items);
     var ds=global.PortalDesign;
-    return '<div class="geapa-record-grid">'+items.map(function(item){return ds.card({id:item.idPessoa,title:item.nomeExibicao||'Membro',titleAttribute:'data-admin-member-detail',
-      headHtml:ds.statusBadge?ds.statusBadge(item.statusVinculoAtual,ds.statusToneFor(item.statusVinculoAtual,'tenure')):ds.badge(item.statusVinculoAtual),factsHtml:(item.institutionalCode?ds.fact('Código GEAPA',item.institutionalCode):'')+ds.fact('Vínculo',formatLabel(item.tipoVinculoAtual))+ds.fact('Função',item.cargoFuncaoAtual)+ds.fact('Perfil',item.perfilPortalCalculado)+
+    return '<div class="geapa-record-grid">'+items.map(function(item){return ds.card({id:item.idPessoa,displayId:item.institutionalCode||'Código em regularização',title:item.nomeExibicao||'Membro',titleAttribute:'data-admin-member-detail',
+      headHtml:ds.statusBadge?ds.statusBadge(item.statusVinculoAtual,ds.statusToneFor(item.statusVinculoAtual,'tenure')):ds.badge(item.statusVinculoAtual),factsHtml:ds.fact('Vínculo',formatLabel(item.tipoVinculoAtual))+ds.fact('Função',item.cargoFuncaoAtual)+ds.fact('Perfil',item.perfilPortalCalculado)+
         ds.fact('RGA',item.rga)+ds.fact('E-mail',item.email)+ds.fact('Frequência',item.frequenciaResumida)+ds.fact('Semestres',item.qtdSemestresNoGrupo)+ds.fact('Apresentações',item.qtdApresentacoesRealizadas),
       footerHtml:'<span>Consulta autorizada</span><button type="button" data-admin-member-detail="'+escape(item.idPessoa)+'">Ver detalhes</button>'
     });}).join('')+'</div>';

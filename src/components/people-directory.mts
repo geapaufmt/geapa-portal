@@ -2,18 +2,19 @@ import {mountAccountBinding} from './account-binding.mjs';
 import {esc,icon,statusBadge,statusToneFor,formatDatePtBr,card,fact,callout,skeleton,detailHeader,detailSection,detailFacts,techDetails} from './design-system.mjs';
 import {type TenurePresentation,tenureCard,institutionalLinks} from './institutional-tenure.mjs';
 export type PersonRelation={id:string;type:string;label:string;startDate:string|null;endDate:string|null};
-export type PersonFunction={roleKey:string;group?:string;startDate:string;endDate:string|null};
-export type DirectoryPerson={idPessoa:string;displayLabel:string;institutionalCode?:string;preferredName?:string;state?:string;categories?:string[];functions?:PersonFunction[];relations?:PersonRelation[];history?:{links:{id:string;type:string;startDate:string;endDate:string|null}[];functions:PersonFunction[]};presentation?:TenurePresentation;privateFieldsAvailable?:boolean};
+export type PersonFunction={id?:string;roleKey:string;group?:string;boardId?:string;boardName?:string;startDate:string;endDate:string|null;responsibleDirectorName?:string|null};
+export type PersonEvent={id:string;type:string;effectiveDate:string;endDate?:string|null;linkId?:string};
+export type DirectoryPerson={idPessoa:string;displayLabel:string;institutionalCode?:string;preferredName?:string;entryDate?:string|null;state?:string;categories?:string[];functions?:PersonFunction[];relations?:PersonRelation[];history?:{links:{id:string;type:string;startDate:string;endDate:string|null}[];functions:PersonFunction[];events?:PersonEvent[]};presentation?:TenurePresentation;privateFieldsAvailable?:boolean};
 export type CadastralDetail={schemaVersion:'people-cadastral-detail-v1';idPessoa:string;institutionalCode?:string|null;purpose?:string;legalBasis?:string;authorizedFields:string[];canRevealCpf:boolean;cpfRevealed:boolean;fields:Record<string,unknown>};
 export type CadastralPanelState={status:'idle'|'loading'|'ready'|'error';message?:string;data?:CadastralDetail;revealedVisible?:boolean;purpose?:string;cpfPending?:boolean};
-const labels:Record<string,string>={MEMBER:'Membros',EGRESS:'Egressos',ACADEMIC:'Colaboradores acadêmicos',EXTERNAL:'Participantes externos',UNCLASSIFIED:'Relação a conferir',MEMBRO_EFETIVO:'Membro efetivo',MEMBRO_INGRESSANTE:'Membro ingressante',MEMBRO_EM_ESPERA:'Membro em espera',SUSPENSO:'Suspenso',DESLIGADO:'Desligado',EGRESSO:'Egresso',SEM_VINCULO:'Sem vínculo de membro vigente',PRESIDENTE:'Presidente',VICE_PRESIDENTE:'Vice-Presidente',DIRETOR_ADMINISTRATIVO:'Diretoria Administrativa',DIRETOR_RECURSOS_HUMANOS:'Diretoria de Recursos Humanos',TESOUREIRO:'Diretoria Financeira',DIRETOR_COMUNICACAO:'Diretoria de Comunicação',DIRETOR_EXTENSAO:'Diretoria de Extensão',COORDINATOR:'Coordenação',ACADEMIC_COLLABORATOR:'Colaboração acadêmica',EXTERNAL_PARTICIPANT:'Participação externa',PROFESSOR:'Professor',ADVISOR:'Orientador',SPEAKER:'Palestrante'};
+const labels:Record<string,string>={MEMBER:'Membros',EGRESS:'Egressos',ACADEMIC:'Colaboradores acadêmicos',EXTERNAL:'Participantes externos',UNCLASSIFIED:'Relação a conferir',MEMBRO_EFETIVO:'Membro efetivo',MEMBRO_INGRESSANTE:'Membro ingressante',MEMBRO_EM_ESPERA:'Membro em espera',SUSPENSO:'Suspenso',DESLIGADO:'Desligado',EGRESSO:'Egresso',SEM_VINCULO:'Sem vínculo de membro vigente',PRESIDENTE:'Presidente',VICE_PRESIDENTE:'Vice-Presidente',DIRETOR_ADMINISTRATIVO:'Diretoria Administrativa',DIRETOR_RECURSOS_HUMANOS:'Diretoria de Recursos Humanos',TESOUREIRO:'Diretoria Financeira',DIRETOR_COMUNICACAO:'Diretoria de Comunicação',DIRETOR_EXTENSAO:'Diretoria de Extensão',DIRETOR_EVENTOS:'Diretoria de Eventos',DIRETOR_TEMPORARIO:'Diretor Temporário',SECRETARIO_EXECUTIVO:'Secretaria Executiva',SECRETARIO_GERAL:'Secretaria Geral',CONSELHEIRO_CONSULTIVO:'Conselho Consultivo',ASSESSOR_ADMINISTRATIVO_1:'Assessoria Administrativa',ASSESSOR_ADMINISTRATIVO_2:'Assessoria Administrativa II',ASSESSOR_COMUNICACAO_1:'Assessoria de Comunicação I',ASSESSOR_COMUNICACAO_2:'Assessoria de Comunicação II',ASSESSOR_EVENTOS_1:'Assessoria de Eventos',ASSESSOR_EXTENSAO_1:'Assessoria de Extensão',ASSESSOR_FINANCEIRO_1:'Assessoria Financeira',COORDINATOR:'Coordenação',ACADEMIC_COLLABORATOR:'Colaboração acadêmica',EXTERNAL_PARTICIPANT:'Participação externa',PROFESSOR:'Professor',ADVISOR:'Orientador',SPEAKER:'Palestrante',INGRESSO:'Ingresso',EFETIVACAO:'Efetivação',ESPERA:'Colocação em espera',SUSPENSAO:'Suspensão',DESLIGAMENTO:'Desligamento',RETORNO:'Retorno ao grupo',RETIFICACAO:'Retificação cadastral'};
 const CADASTRAL_PURPOSES:readonly [string,string][]=[['ADMINISTRATIVE_CADASTRAL_CONSULTATION','Consulta cadastral administrativa ordinária'],['HR_MEMBER_MANAGEMENT','Gestão de vínculos e recursos humanos'],['CERTIFICATION_AND_DOCUMENTS','Emissão de atos e documentos institucionais'],['ACADEMIC_VERIFICATION','Conferência acadêmica institucional'],['REGULATORY_COMPLIANCE','Atendimento a exigência institucional']];
 const MISSING_FIELD_LABELS:Record<string,string>={cpf:'CPF',birthDate:'Data de nascimento',countryCode:'País de origem',city:'Cidade',stateCode:'UF',courseId:'Curso'};
 const BINDING_STATUS_LABELS:Record<string,string>={VINCULADA:'Conta Google vinculada',NAO_VINCULADA:'Sem conta vinculada',REVOGADA:'Vínculo de conta revogado'};
 export const personLabel=(value:string)=>labels[value]||value.replaceAll('_',' ');
-const date=(v:string|null)=>formatDatePtBr(v,'Não informado');
+const date=(v:string|null|undefined)=>formatDatePtBr(v??null,'Não informado');
 export function peopleCards(items:DirectoryPerson[]):string {
- return '<div class="geapa-record-grid">'+items.map(p=>card({id:p.idPessoa,title:p.displayLabel,titleAttribute:'data-admin-member-detail',headHtml:p.state?statusBadge(personLabel(p.state),statusToneFor(p.state,'tenure')):'',factsHtml:(p.institutionalCode?fact('Código GEAPA',p.institutionalCode):'')+fact('Relações',(p.categories||[]).map(personLabel).join(' · ')||'Não classificadas')+(p.functions?.length?fact('Funções',p.functions.map(f=>personLabel(f.roleKey)).join(' · ')):''),footerHtml:'<button type="button" class="secondary-button compact-button" data-admin-member-detail="'+esc(p.idPessoa)+'">Ver pessoa</button>'})).join('')+'</div>';
+ return '<div class="geapa-record-grid">'+items.map(p=>card({id:p.idPessoa,displayId:p.institutionalCode||'Código em regularização',title:p.displayLabel,titleAttribute:'data-admin-member-detail',headHtml:p.state?statusBadge(personLabel(p.state),statusToneFor(p.state,'tenure')):'',factsHtml:fact('Relações',(p.categories||[]).map(personLabel).join(' · ')||'Não classificadas')+(p.functions?.length?fact('Funções',p.functions.map(f=>personLabel(f.roleKey)).join(' · ')):''),footerHtml:'<button type="button" class="secondary-button compact-button" data-admin-member-detail="'+esc(p.idPessoa)+'">Ver pessoa</button>'})).join('')+'</div>';
 }
 export function renderCadastralPanel(state:CadastralPanelState):string {
  if(!state||state.status==='idle')return '<p class="geapa-detail-note">Selecione esta aba para consultar os dados cadastrais autorizados.</p>';
@@ -70,25 +71,115 @@ export function renderCadastralPanel(state:CadastralPanelState):string {
   +`<p class="geapa-detail-note">${icon('shield',15)} Consulta individual sob demanda (Regimento Interno, art. 20; LGPD). Registro automático de acesso sem retenção local no navegador.</p>`;
 }
 export function peopleDetail(p:DirectoryPerson):string {
- const refTech=techDetails('Referência técnica',[['Identificador da pessoa',p.idPessoa],...(p.institutionalCode?[['Código GEAPA',p.institutionalCode] as [string,string]]:[])]);
  const hasPres=p.presentation?.schemaVersion==='member-tenure-presentation-v1';
  const view=hasPres?p.presentation!:null;
  const current=view?view.tenures.filter(t=>t.status==='CURRENT'):[];
  const previous=view?view.tenures.filter(t=>t.status==='ENDED'):[];
  const other=view?view.tenures.filter(t=>!['CURRENT','ENDED'].includes(t.status)):[];
- const section=(title:string,rows:typeof current)=>rows.length?detailSection(title,rows.map(t=>tenureCard(t,personLabel)).join('')):'';
+ const section=(title:string,rows:typeof current)=>rows.length?detailSection(title,rows.map(t=>tenureCard(t,personLabel,{hideTechnicalIds:true})).join('')):'';
+
+ const linkIds=[...new Set([...(view?.links||[]).map(l=>l.id),...(p.history?.links||[]).map(l=>l.id)].filter(Boolean))];
+ const fnIds=[...new Set([
+  ...(view?.tenures||[]).flatMap(t=>[t.id,...t.segments.map(s=>s.idVigencia)]),
+  ...(p.history?.functions||[]).map(f=>f.id||'')
+ ].filter(Boolean))];
+ const techRows:[string,unknown][]=[
+  ['Identificador da pessoa',p.idPessoa],
+  ...(p.institutionalCode?[['Código GEAPA',p.institutionalCode] as [string,string]]:[]),
+  ...(linkIds.length?[['Vínculos',linkIds.join(', ')] as [string,string]]:[]),
+  ...(fnIds.length?[['Funções e vigências',fnIds.join(', ')] as [string,string]]:[])
+ ];
+ const refTech=techDetails('Referências técnicas',techRows);
+
+ const rawEvents=p.history?.events||[];
+ const allLinks=(view?.links||p.history?.links||[]) as {id:string;type:string;startDate:string;endDate:string|null;status?:string;state?:string|null}[];
+ const derivedEntry=p.entryDate
+  ||rawEvents.filter(e=>e.type==='INGRESSO').map(e=>e.effectiveDate).sort()[0]
+  ||allLinks.map(l=>l.startDate).filter(Boolean).sort()[0]
+  ||null;
+ const currentLinkRows=hasPres&&view!.links?.length?view!.links.filter(l=>l.status==='CURRENT'):[];
+ const hasHistoryAccess=hasPres||Boolean(p.history);
+ const showPrefName=typeof p.preferredName==='string'&&p.preferredName.trim()&&p.preferredName.trim()!==p.displayLabel.trim();
+ const categorySummary=(p.categories||[]).map(personLabel).join(' · ')||null;
+ const summaryFacts=detailFacts([
+  ...(showPrefName?[['Nome de preferência',p.preferredName!.trim()] as [string,string]]:[]),
+  ...(categorySummary?[['Categoria',categorySummary] as [string,string]]:[]),
+  ['Situação atual',p.state?personLabel(p.state):null],
+  ...(hasHistoryAccess||Boolean(derivedEntry)?[['Data de ingresso',derivedEntry?formatDatePtBr(derivedEntry,'Não informada'):'Não informada'] as [string,string]]:[]),
+  ...(!currentLinkRows.length&&p.state?[['Vínculo atual',personLabel(p.state)] as [string,string]]:[])
+ ]);
+
+ const relations=(p.relations||[]).map(r=>detailFacts([
+  ['Relação',r.label||personLabel(r.type)],
+  ...(r.startDate?[['Início documentado',date(r.startDate)] as [string,string]]:[]),
+  ...(r.endDate?[['Término documentado',date(r.endDate)] as [string,string]]:[])
+ ])).join('');
+
+ const currentFunctionsHtml=hasPres
+  ?section('Funções atuais',current)
+  :((p.functions||[]).length
+   ?detailSection('Funções atuais',(p.functions||[]).map(f=>detailFacts([
+     ['Função',personLabel(f.roleKey)],
+     ['Início',date(f.startDate)],
+     ['Término documentado',date(f.endDate)],
+     ...(f.responsibleDirectorName?[['Diretor responsável',f.responsibleDirectorName] as [string,string]]:[])
+    ])).join(''))
+   :'');
+
+ const currentLinksHtml=currentLinkRows.length
+  ?detailSection('Vínculo atual',institutionalLinks(currentLinkRows,personLabel,{hideTechnicalIds:true}))
+  :'';
+
+ const overviewHtml=
+  detailSection('Situação institucional',summaryFacts)
+  +currentLinksHtml
+  +currentFunctionsHtml
+  +(relations?detailSection('Relações institucionais',relations):(!hasPres?'<p class="geapa-detail-note">Nenhuma relação complementar disponível nesta consulta.</p>':''))
+  +refTech
+  +(!p.privateFieldsAvailable?'<p class="geapa-detail-note">Dados cadastrais privados e documentos dependem de autorização cadastral específica vigente.</p>':'');
+
  const showCadastral=p.privateFieldsAvailable===true;
  const tabsHtml=`<div class="geapa-module-tabs geapa-person-tabs" role="tablist" aria-label="Seções da pessoa"><button type="button" id="geapa-person-tab-overview" role="tab" aria-selected="true" aria-controls="geapa-person-panel-overview" data-person-tab="overview" tabindex="0">Visão geral</button>${showCadastral?'<button type="button" id="geapa-person-tab-cadastral" role="tab" aria-selected="false" aria-controls="geapa-person-panel-cadastral" data-person-tab="cadastral" tabindex="-1">Dados cadastrais</button>':''}<button type="button" id="geapa-person-tab-history" role="tab" aria-selected="false" aria-controls="geapa-person-panel-history" data-person-tab="history" tabindex="-1">Histórico</button></div>`;
- const relations=(p.relations||[]).map(r=>detailFacts([['Relação',r.label||personLabel(r.type)],...(r.startDate?[['Início documentado',date(r.startDate)] as [string,string]]:[]),...(r.endDate?[['Término documentado',date(r.endDate)] as [string,string]]:[])])).join('');
- const legacyRelations=(p.relations||[]).map(r=>detailFacts([['Relação',r.label||personLabel(r.type)],['Início documentado',date(r.startDate)],['Término documentado',date(r.endDate)]])).join('');
- const overviewHtml=hasPres
-  ?(p.institutionalCode||p.preferredName?detailSection('Identificação institucional',detailFacts([['Nome completo',p.displayLabel],...(p.institutionalCode?[['Código GEAPA',p.institutionalCode] as [string,string]]:[]),...(p.preferredName?[['Nome de preferência',p.preferredName] as [string,string]]:[])])):'')+(view!.links?.length?detailSection('Vínculo com o GEAPA',institutionalLinks(view!.links,personLabel)):'')+section('Atuação atual',current)+(relations?detailSection('Relações complementares',relations):'')+refTech
-  :detailSection('Identidade',detailFacts([['Nome completo',p.displayLabel],...(p.institutionalCode?[['Código GEAPA',p.institutionalCode] as [string,string]]:[]),...(p.preferredName?[['Nome de preferência',p.preferredName] as [string,string]]:[]),['Situação do vínculo',p.state?personLabel(p.state):null]]))+(legacyRelations?detailSection('Relações documentadas',legacyRelations):'<p class="geapa-detail-note">Nenhuma relação complementar disponível nesta consulta. Isso não significa ausência de cadastro.</p>')+((p.functions||[]).length?detailSection('Funções atuais',(p.functions||[]).map(f=>detailFacts([['Função',personLabel(f.roleKey)],['Início',date(f.startDate)],['Término documentado',date(f.endDate)]])).join('')):'')+refTech+(!showCadastral?detailSection('Cadastro e atuação','<p>Contatos, documentos e demais dados privados dependem de consulta específica autorizada. Indicadores de apresentações, frequência e acesso não são inferidos a partir do vínculo.</p>'):'');
- const historyHtml=hasPres
-  ?(section('Exercícios previstos ou sem vigência atual',other)+section('Histórico de atuação',previous)||'<p class="geapa-detail-note">Nenhum histórico adicional registrado nesta consulta.</p>')
-  :(p.history&&(p.history.links.length||p.history.functions.length)?detailSection('Histórico institucional',p.history.links.map(v=>detailFacts([['Vínculo',personLabel(v.type)],['Início',date(v.startDate)],['Término',date(v.endDate)]])).join('')+p.history.functions.map(f=>detailFacts([['Função',personLabel(f.roleKey)],['Início',date(f.startDate)],['Término',date(f.endDate)]])).join('')):'<p class="geapa-detail-note">Nenhum histórico adicional disponível nesta consulta.</p>');
+
+ type TrajectoryItem={sortDate:string;kind:string;html:string};
+ const trajectory:TrajectoryItem[]=[];
+ const ingressoDates=new Set(rawEvents.filter(e=>e.type==='INGRESSO').map(e=>e.effectiveDate));
+ for(const ev of rawEvents){
+  trajectory.push({
+   sortDate:ev.effectiveDate,
+   kind:'E_'+ev.id,
+   html:detailFacts([['Evento institucional',personLabel(ev.type)],['Data',date(ev.effectiveDate)],...(ev.endDate?[['Término previsto/documentado',date(ev.endDate)] as [string,string]]:[])])
+  });
+ }
+ for(const lk of allLinks){
+  if(ingressoDates.has(lk.startDate)&&!lk.endDate&&allLinks.length===1)continue;
+  trajectory.push({
+   sortDate:lk.startDate,
+   kind:'L_'+lk.id,
+   html:detailFacts([['Vínculo institucional',personLabel(lk.type)],['Início',date(lk.startDate)],...(lk.endDate?[['Término',date(lk.endDate)] as [string,string]]:[])])
+  });
+ }
+ trajectory.sort((a,b)=>b.sortDate.localeCompare(a.sortDate)||a.kind.localeCompare(b.kind));
+
+ const endedOrOtherFunctionsHtml=hasPres
+  ?(section('Exercícios previstos ou sem vigência atual',other)+section('Funções e exercícios anteriores',previous))
+  :((p.history?.functions||[]).length
+   ?detailSection('Funções registradas',(p.history!.functions).map(f=>detailFacts([
+     ['Função',personLabel(f.roleKey)],
+     ...(f.boardName?[['Gestão',f.boardName] as [string,string]]:[]),
+     ['Início',date(f.startDate)],
+     ['Término',date(f.endDate)],
+     ...(f.responsibleDirectorName?[['Diretor responsável',f.responsibleDirectorName] as [string,string]]:[])
+    ])).join(''))
+   :'');
+
+ const historyHtml=!hasHistoryAccess
+  ?'<p class="geapa-detail-note">Histórico institucional não autorizado nesta consulta.</p>'
+  :(detailSection('Trajetória de ingresso e vínculos',trajectory.map(t=>t.html).join(''))+endedOrOtherFunctionsHtml)
+   ||'<p class="geapa-detail-note">Nenhum acontecimento ou exercício histórico registrado para esta pessoa.</p>';
+
  const leadStatuses=hasPres?[...(p.state?[personLabel(p.state)]:[]),...(p.categories||[]).map(personLabel)]:(p.categories||[]).map(personLabel);
- return detailHeader(p.institutionalCode||p.idPessoa,leadStatuses)+tabsHtml
+ return detailHeader(p.institutionalCode||'Código em regularização',leadStatuses)+tabsHtml
   +`<div id="geapa-person-panel-overview" role="tabpanel" aria-labelledby="geapa-person-tab-overview" data-person-panel="overview">${overviewHtml}<div data-person-overview-extras></div></div>`
   +(showCadastral?`<div id="geapa-person-panel-cadastral" role="tabpanel" aria-labelledby="geapa-person-tab-cadastral" data-person-panel="cadastral" hidden><div data-person-cadastral-root>${renderCadastralPanel({status:'idle'})}</div></div>`:'')
   +`<div id="geapa-person-panel-history" role="tabpanel" aria-labelledby="geapa-person-tab-history" data-person-panel="history" hidden>${historyHtml}</div>`;
