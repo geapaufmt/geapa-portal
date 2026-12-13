@@ -131,7 +131,7 @@
         : 'O convite ficará disponível no Portal (/#/ingresso). Nenhuma comunicação por e-mail será enviada automaticamente.';
     }
     if (onboardingProgress && onboardingProgress.preRegistered) {
-      ['nomeCompleto', 'emailPrincipal', 'telefone', 'rga'].forEach(function(name) {
+      ['givenNames', 'familyNames', 'nomeCompleto', 'emailPrincipal', 'telefone', 'rga'].forEach(function(name) {
         if (form.elements[name]) form.elements[name].readOnly = true;
       });
       Array.from(form.querySelectorAll('input[name="ingressoModalidade"]')).forEach(function(radio) {
@@ -400,9 +400,13 @@
     if(['CANCEL','AMEND','REQUEST_CORRECTION','RESOLVE_CORRECTION'].includes(action)){
       var field=card.querySelector('[data-invitation-cancel-reason]');
       if(!field||field.dataset.action!==action){if(field)field.parentElement.remove();modal().setAttribute('data-geapa-protect-draft','');var label=document.createElement('label');label.innerHTML='<span>Motivo ou correção cadastral</span><input type="text" maxlength="500" required data-invitation-cancel-reason>';if(action==='AMEND'){
-        label.insertAdjacentHTML('afterbegin','<span>Campo a corrigir</span><select data-amend-field><option value="fullName">Nome completo</option><option value="phone">Telefone</option><option value="rga">RGA</option>'+(v.status==='ACCEPTED'?'':'<option value="email">E-mail</option>')+'</select><span>Valor correto</span><input data-amend-value maxlength="180" required>');
-      }card.appendChild(label);button.textContent='Confirmar registro';label.querySelector('[data-invitation-cancel-reason]').dataset.action=action;label.querySelector('input').focus();return;}
-      if(action==='AMEND'){var value=card.querySelector('[data-amend-value]');if(!value.reportValidity()){setElementFeedback(globalFeedback,'Informe o valor correto para a alteração cadastral.','error','validation');return;}patch={field:card.querySelector('[data-amend-field]').value,value:value.value.trim()};}
+        var hasStruct=Object.hasOwn(v,'givenNames')||Boolean(v.registration&&Object.hasOwn(v.registration,'givenNames'));
+        var nameOpts=hasStruct?'<option value="givenNames">Nome(s)</option><option value="familyNames">Sobrenome(s) (vazio se monônimo)</option>':'<option value="fullName">Nome completo</option>';
+        label.insertAdjacentHTML('afterbegin','<span>Campo a corrigir</span><select data-amend-field>'+nameOpts+'<option value="phone">Telefone</option><option value="rga">RGA</option>'+(v.status==='ACCEPTED'?'':'<option value="email">E-mail</option>')+'</select><span>Valor correto</span><input data-amend-value maxlength="180" required>');
+        var amendSel=label.querySelector('[data-amend-field]'),amendVal=label.querySelector('[data-amend-value]');
+        if(amendSel&&amendVal)amendSel.addEventListener('change',function(){amendVal.required=amendSel.value!=='familyNames';amendVal.maxLength=['givenNames','familyNames'].includes(amendSel.value)?120:180;});
+      }card.appendChild(label);button.textContent='Confirmar registro';label.querySelector('[data-invitation-cancel-reason]').dataset.action=action;label.querySelector('input,select').focus();return;}
+      if(action==='AMEND'){var amendField=card.querySelector('[data-amend-field]').value;var value=card.querySelector('[data-amend-value]');value.required=amendField!=='familyNames';if(!value.reportValidity()){setElementFeedback(globalFeedback,'Informe o valor correto para a alteração cadastral.','error','validation');return;}var trimmedVal=value.value.trim();patch={field:amendField,value:amendField==='familyNames'&&trimmedVal===''?null:trimmedVal};}
       reason=field.value; if(!reason.trim()){field.reportValidity();setElementFeedback(globalFeedback,'Informe o motivo ou a justificativa da ação.','error','validation');return;}
     }
     var epoch=viewEpoch;
@@ -506,7 +510,9 @@
       '<form data-member-registration-form data-allows-admission="' + (allowAdmission ? 'true' : 'false') + '" novalidate>',
       '<div class="geapa-dialog-body member-registration-scroll">',
       (allowAdmission ? '<section class="member-registration-section"><h3>1. Dados iniciais da pessoa</h3><div class="member-registration-grid">' : '<div class="member-registration-grid">'),
-      field('nomeCompleto', 'Nome completo', 'text', true, '', vals.nomeCompleto),
+      field('givenNames', 'Nome(s)', 'text', false, '', vals.givenNames),
+      field('familyNames', 'Sobrenome(s) (opcional se monônimo)', 'text', false, '', vals.familyNames),
+      '<label><span>Nome completo (preenchido automaticamente)</span><input name="nomeCompleto" type="text" readonly' + (vals.nomeCompleto ? ' value="' + esc(vals.nomeCompleto) + '"' : '') + '></label>',
       field('emailPrincipal', 'E-mail principal', 'email', true, '', vals.emailPrincipal),
       field('telefone', 'Telefone/WhatsApp', 'tel', true, '', vals.telefone),
       field('rga', 'RGA', 'text', true, '', vals.rga),
@@ -519,7 +525,16 @@
       '</form>'
     ].join('');
     var form = content().querySelector('form');
+    var syncFullPreview = function() {
+      var gEl = form.elements.givenNames;
+      var fEl = form.elements.familyNames;
+      var nEl = form.elements.nomeCompleto;
+      if (gEl && nEl && (gEl.value.trim() || (fEl && fEl.value.trim()))) {
+        nEl.value = [gEl.value.trim(), fEl ? fEl.value.trim() : ''].filter(Boolean).join(' ').replace(/\s+/g, ' ');
+      }
+    };
     var clearFormValidation = function(ev) {
+      if (ev && ev.target && (ev.target.name === 'givenNames' || ev.target.name === 'familyNames')) syncFullPreview();
       if (ev && ev.target && ev.target.removeAttribute) ev.target.removeAttribute('aria-invalid');
       var feedback = form.querySelector('[data-member-registration-feedback]');
       if (feedback && feedback.dataset.feedbackKind === 'validation') setFeedback(form, '', '', '');
@@ -527,8 +542,9 @@
     };
     form.addEventListener('input', clearFormValidation);
     form.addEventListener('change', clearFormValidation);
+    syncFullPreview();
     syncRegistrationState();
-    form.elements.nomeCompleto.focus();
+    (form.elements.givenNames || form.elements.nomeCompleto).focus();
   }
 
   function field(name, label, type, required, placeholder, initialValue) {
@@ -536,9 +552,21 @@
   }
   function payload(form) {
     var data = new FormData(form);
-    return Object.fromEntries(['nomeCompleto','emailPrincipal','rga','telefone'].map(function(name) {
-      return [name, String(data.get(name) || '').trim()];
-    }));
+    var givenNames = String(data.get('givenNames') || '').trim().replace(/\s+/g, ' ');
+    var familyNames = String(data.get('familyNames') || '').trim().replace(/\s+/g, ' ');
+    var legacyFull = String(data.get('nomeCompleto') || '').trim().replace(/\s+/g, ' ');
+    var nomeCompleto = givenNames ? [givenNames, familyNames].filter(Boolean).join(' ') : legacyFull;
+    var out = {
+      nomeCompleto: nomeCompleto,
+      emailPrincipal: String(data.get('emailPrincipal') || '').trim(),
+      rga: String(data.get('rga') || '').trim(),
+      telefone: String(data.get('telefone') || '').trim()
+    };
+    if (givenNames) {
+      out.givenNames = givenNames;
+      out.familyNames = familyNames || null;
+    }
+    return out;
   }
 
   function renderProgressBanner(form) {
@@ -627,11 +655,13 @@
       syncRegistrationState();
       return;
     }
-    var identityEls = ['nomeCompleto', 'emailPrincipal', 'telefone', 'rga'].map(function(n) { return form.elements[n]; });
-    var identityOk = identityEls.every(function(el) { return !el || typeof el.checkValidity !== 'function' || el.checkValidity(); });
+    var hasNameInput = Boolean(String(form.elements.givenNames?.value || '').trim() || String(form.elements.nomeCompleto?.value || '').trim());
+    var identityEls = ['emailPrincipal', 'telefone', 'rga'].map(function(n) { return form.elements[n]; });
+    var identityOk = hasNameInput && identityEls.every(function(el) { return !el || typeof el.checkValidity !== 'function' || el.checkValidity(); });
     if (!identityOk) {
+      if (!hasNameInput && form.elements.givenNames?.setAttribute) form.elements.givenNames.setAttribute('aria-invalid', 'true');
       if (typeof form.reportValidity === 'function') form.reportValidity();
-      setFeedback(form, 'Confira os campos obrigatórios: informe nome completo, e-mail principal válido, telefone e RGA.', 'error', 'validation');
+      setFeedback(form, 'Confira os campos obrigatórios: informe nome(s), e-mail principal válido, telefone e RGA.', 'error', 'validation');
       return;
     }
     var selectedMod = selectedModality(form);

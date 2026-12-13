@@ -2242,7 +2242,9 @@
     return valor ? montarFato(rotulo, valor) : '';
   }
 
-  function formatarNomeCotidiano(nome, nomePreferencia) {
+  function formatarNomeCotidiano(nome, nomePreferencia, everydayName) {
+    var canonical = String(everydayName || '').trim();
+    if (canonical) return canonical;
     var dsRoot = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null;
     if (dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.shortName === 'function') {
       return dsRoot.PortalDesign.shortName(nome, nomePreferencia);
@@ -2253,7 +2255,8 @@
   function montarPessoaPrincipalCard(atividade) {
     var nomeBruto = obterCampoTextoAtividade(atividade, ['nomePessoaPrincipalPublico', 'pessoaPrincipalPublica']);
     var pref = obterCampoTextoAtividade(atividade, ['nomePreferencia', 'nomePreferenciaApresentador']);
-    var nome = formatarNomeCotidiano(nomeBruto, pref);
+    var everyday = obterCampoTextoAtividade(atividade, ['everydayNameApresentador', 'everydayName']);
+    var nome = formatarNomeCotidiano(nomeBruto, pref, everyday);
     var papel = obterCampoTextoAtividade(atividade, ['papelPessoaPrincipal', 'papelApresentador']);
     var tipo = obterCampoTextoAtividade(atividade, ['tipoPessoaPrincipal', 'tipoApresentador']);
     var complemento = [papel, tipo]
@@ -3988,7 +3991,17 @@
       var nomeBruto = String(participante.nome || 'Participante').trim();
       var pref = String(participante.preferredName || '').trim();
       var code = String(participante.institutionalCode || '').trim();
-      return { id: idP || ('row-' + indice), name: nomeBruto, preferredName: pref, institutionalCode: code };
+      return {
+        id: idP || ('row-' + indice),
+        name: nomeBruto,
+        givenNames: participante.givenNames,
+        familyNames: participante.familyNames,
+        nickname: participante.nickname,
+        socialName: participante.socialName,
+        preferredName: pref,
+        everydayName: participante.everydayName,
+        institutionalCode: code
+      };
     });
     var dsRoot = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null;
     var nomesCurtos = dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.disambiguateShortNames === 'function'
@@ -5000,10 +5013,11 @@
   function montarApresentacaoDetalhe(apresentacao) {
     var apresentadorBruto = obterCampoTextoAtividade(apresentacao, ['nomeApresentador', 'apresentadorPublico', 'nomePessoaPrincipalPublico', 'nomePublico', 'nome']);
     var apresentadorPref = obterCampoTextoAtividade(apresentacao, ['nomePreferenciaApresentador', 'nomePreferencia']);
+    var apresentadorEveryday = obterCampoTextoAtividade(apresentacao, ['everydayNameApresentador', 'everydayName']);
     var dsRoot = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null;
-    var apresentador = dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.shortName === 'function'
+    var apresentador = apresentadorEveryday || (dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.shortName === 'function'
       ? dsRoot.PortalDesign.shortName(apresentadorBruto, apresentadorPref)
-      : String(apresentadorPref || apresentadorBruto || '').trim();
+      : String(apresentadorPref || apresentadorBruto || '').trim());
     var titulo = obterTituloApresentacao(apresentacao);
     var eixoPrincipal = obterCampoTextoAtividade(apresentacao, ['eixoTematicoPrincipal', 'eixoPrincipal']);
     var eixoSecundario = obterCampoTextoAtividade(apresentacao, ['eixoTematicoSecundario', 'eixoSecundario']);
