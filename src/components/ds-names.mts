@@ -50,6 +50,26 @@ export function parseNameTokens(fullName: unknown): string[] {
   return s ? s.split(' ').filter(Boolean) : [];
 }
 
+function principalSurnameTokens(familyTokens: string[]): string[] {
+  if (!familyTokens.length) return [];
+  if (familyTokens.length === 1) return [familyTokens[0]!];
+  const lastIdx = familyTokens.length - 1;
+  const lastFold = fold(familyTokens[lastIdx]!);
+  if (SUFFIXES.has(lastFold)) {
+    let base = lastIdx - 1;
+    while (base > 0 && PARTICLES.has(fold(familyTokens[base]!))) base--;
+    if (base > 0 && COMPOUND_PREFIXES.has(fold(familyTokens[base - 1]!)) && fold(familyTokens[base - 1]!) !== fold(familyTokens[base]!)) {
+      return [...familyTokens.slice(base - 1, base + 1), familyTokens[lastIdx]!];
+    }
+    return [familyTokens[base]!, familyTokens[lastIdx]!];
+  }
+  const prevFold = fold(familyTokens[lastIdx - 1]!);
+  if (COMPOUND_PREFIXES.has(prevFold) && prevFold !== lastFold) {
+    return [familyTokens[lastIdx - 1]!, familyTokens[lastIdx]!];
+  }
+  return [familyTokens[lastIdx]!];
+}
+
 function tailIndices(tokens: string[]): number[] {
   if (!tokens.length) return [];
   const lastIdx = tokens.length - 1;
@@ -103,17 +123,7 @@ export function everydayName(person: NameItem | string | null | undefined, prefe
     return [socialTokens[0]!, ...tailIndices(socialTokens).map((i) => socialTokens[i]!)].join(' ');
   }
   const nick = collapse(person.nickname);
-  if (nick) {
-    const nickTokens = parseNameTokens(nick);
-    if (nickTokens.length >= 2) return nick;
-    const fam = parseNameTokens(person.familyNames);
-    const tail = fam.length ? tailIndices(fam).map((i) => fam[i]!) : (() => {
-      const fullToks = parseNameTokens(person.fullName ?? person.name);
-      return fullToks.length > 1 ? tailIndices(fullToks).map((i) => fullToks[i]!) : [];
-    })();
-    const tailWords = tail.filter((w) => fold(w) !== fold(nick));
-    return tailWords.length ? `${nick} ${tailWords.join(' ')}` : nick;
-  }
+  if (nick) return nick;
   const pref = collapse(person.preferredName ?? preferredName);
   const full = composeFullName(person.givenNames, person.familyNames) || collapse(person.fullName ?? person.name);
   if (pref) return shortName(full, pref);
@@ -121,7 +131,7 @@ export function everydayName(person: NameItem | string | null | undefined, prefe
   const famToks = parseNameTokens(person.familyNames);
   if (givenToks.length) {
     if (!famToks.length) return collapse(person.givenNames);
-    const tail = tailIndices(famToks).map((i) => famToks[i]!);
+    const tail = principalSurnameTokens(famToks);
     return [givenToks[0]!, ...tail].join(' ');
   }
   return shortName(full);

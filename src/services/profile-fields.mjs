@@ -8,7 +8,7 @@ export function validateProfilePatch(p,self=true){
   check(keys.includes(k));
   if(k==='optionalCommunications')check(typeof v==='boolean');
   else if(k==='interestAxisIds')check(Array.isArray(v)&&v.length<=20&&new Set(v).size===v.length&&v.every(s=>/^[A-Za-z0-9_-]{1,48}$/.test(s)));
-  else {check(typeof v==='string'&&v.length<=(k==='academicBio'?3000:['lattes','linkedin','website','photoUrl'].includes(k)?2000:180)&&!/[\x00-\x08\x0b\x0c\x0e-\x1f<>]/.test(v));
+  else {check(typeof v==='string'&&v.length<=(k==='academicBio'?3000:['lattes','linkedin','website','photoUrl'].includes(k)?2000:k==='nickname'?80:180)&&!/[\x00-\x08\x0b\x0c\x0e-\x1f<>]/.test(v));
    if(['lattes','linkedin','website','photoUrl'].includes(k)&&v)check(/^https:\/\/[^\s/@]+(?:\/[^\s]*)?$/.test(v));
    if(k==='sex')check(v.length<=60);
    if(k==='contactEmail')check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v));

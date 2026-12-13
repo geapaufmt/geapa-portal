@@ -400,9 +400,13 @@
     if(['CANCEL','AMEND','REQUEST_CORRECTION','RESOLVE_CORRECTION'].includes(action)){
       var field=card.querySelector('[data-invitation-cancel-reason]');
       if(!field||field.dataset.action!==action){if(field)field.parentElement.remove();modal().setAttribute('data-geapa-protect-draft','');var label=document.createElement('label');label.innerHTML='<span>Motivo ou correção cadastral</span><input type="text" maxlength="500" required data-invitation-cancel-reason>';if(action==='AMEND'){
-        label.insertAdjacentHTML('afterbegin','<span>Campo a corrigir</span><select data-amend-field><option value="fullName">Nome completo</option><option value="phone">Telefone</option><option value="rga">RGA</option>'+(v.status==='ACCEPTED'?'':'<option value="email">E-mail</option>')+'</select><span>Valor correto</span><input data-amend-value maxlength="180" required>');
-      }card.appendChild(label);button.textContent='Confirmar registro';label.querySelector('[data-invitation-cancel-reason]').dataset.action=action;label.querySelector('input').focus();return;}
-      if(action==='AMEND'){var value=card.querySelector('[data-amend-value]');if(!value.reportValidity()){setElementFeedback(globalFeedback,'Informe o valor correto para a alteração cadastral.','error','validation');return;}patch={field:card.querySelector('[data-amend-field]').value,value:value.value.trim()};}
+        var hasStruct=Object.hasOwn(v,'givenNames')||Boolean(v.registration&&Object.hasOwn(v.registration,'givenNames'));
+        var nameOpts=hasStruct?'<option value="givenNames">Nome(s)</option><option value="familyNames">Sobrenome(s) (vazio se monônimo)</option>':'<option value="fullName">Nome completo</option>';
+        label.insertAdjacentHTML('afterbegin','<span>Campo a corrigir</span><select data-amend-field>'+nameOpts+'<option value="phone">Telefone</option><option value="rga">RGA</option>'+(v.status==='ACCEPTED'?'':'<option value="email">E-mail</option>')+'</select><span>Valor correto</span><input data-amend-value maxlength="180" required>');
+        var amendSel=label.querySelector('[data-amend-field]'),amendVal=label.querySelector('[data-amend-value]');
+        if(amendSel&&amendVal)amendSel.addEventListener('change',function(){amendVal.required=amendSel.value!=='familyNames';amendVal.maxLength=['givenNames','familyNames'].includes(amendSel.value)?120:180;});
+      }card.appendChild(label);button.textContent='Confirmar registro';label.querySelector('[data-invitation-cancel-reason]').dataset.action=action;label.querySelector('input,select').focus();return;}
+      if(action==='AMEND'){var amendField=card.querySelector('[data-amend-field]').value;var value=card.querySelector('[data-amend-value]');value.required=amendField!=='familyNames';if(!value.reportValidity()){setElementFeedback(globalFeedback,'Informe o valor correto para a alteração cadastral.','error','validation');return;}var trimmedVal=value.value.trim();patch={field:amendField,value:amendField==='familyNames'&&trimmedVal===''?null:trimmedVal};}
       reason=field.value; if(!reason.trim()){field.reportValidity();setElementFeedback(globalFeedback,'Informe o motivo ou a justificativa da ação.','error','validation');return;}
     }
     var epoch=viewEpoch;

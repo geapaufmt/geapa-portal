@@ -265,8 +265,10 @@ test('ds-names & profile-fields Etapa 2A: compound surnames (São José), monony
   assert.equal(names.composeFullName('Beatriz', 'Oliveira de São José'), 'Beatriz Oliveira de São José');
   assert.equal(names.composeFullName('Zumbi', null), 'Zumbi');
   assert.equal(names.everydayName({ givenNames: 'Beatriz', familyNames: 'Oliveira de São José' }), 'Beatriz São José');
+  assert.equal(names.everydayName({ givenNames: 'Carlos Henrique', familyNames: 'Ferreira Neto' }), 'Carlos Ferreira Neto');
+  assert.equal(names.everydayName({ givenNames: 'Ana', familyNames: 'São José Neto' }), 'Ana São José Neto');
   assert.equal(names.everydayName({ givenNames: 'Zumbi', familyNames: null }), 'Zumbi');
-  assert.equal(names.everydayName({ givenNames: 'Gabriela', familyNames: 'de Souza', nickname: 'Gabi', preferredName: 'Outro' }), 'Gabi Souza');
+  assert.equal(names.everydayName({ givenNames: 'Gabriela', familyNames: 'de Souza', nickname: 'Gabi', preferredName: 'Outro' }), 'Gabi');
   assert.equal(names.everydayName({ givenNames: 'Registro Civil', familyNames: 'Silva', socialName: 'Lucas Andrade Silva' }), 'Lucas Silva');
   assert.equal(names.greetingName({ givenNames: 'Gabriel', familyNames: 'Almeida', nickname: 'Biel' }), 'Biel');
 
