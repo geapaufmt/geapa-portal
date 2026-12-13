@@ -3,7 +3,11 @@
  * Presentation only: nunca altera dados formais nem cria autoridade de identificação por nome.
  */
 const CODE_RE = /^GEAPA-(?!000000$)([0-9]{6})$/i;
-const PARTICLES = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'd']);
+const PARTICLES = new Set(['de', 'da', 'do', 'dos', 'das', 'e', 'd', 'del', 'della', 'di', 'du', 'van', 'von', 'la', 'las', 'los']);
+const COMPOUND_PREFIXES = new Set([
+  'sao', 'santa', 'santo', 'espirito', 'monte', 'castelo', 'vila',
+  'boa', 'belo', 'rio', 'mato', 'porto', 'campo', 'ponta', 'nova', 'novo'
+]);
 const SUFFIXES = new Set([
   'filho',
   'filha',
@@ -19,6 +23,13 @@ const SUFFIXES = new Set([
 
 function collapse(raw: unknown): string {
   return String(raw ?? '').trim().replace(/\s+/g, ' ');
+}
+
+export function composeFullName(givenNames: unknown, familyNames?: unknown): string {
+  const given = collapse(givenNames);
+  const family = collapse(familyNames);
+  if (!given) return family;
+  return family ? `${given} ${family}` : given;
 }
 
 function fold(raw: string): string {
@@ -46,19 +57,78 @@ function tailIndices(tokens: string[]): number[] {
   if (tokens.length >= 2 && SUFFIXES.has(lastFold)) {
     let base = lastIdx - 1;
     while (base > 1 && PARTICLES.has(fold(tokens[base]!))) base--;
-    if (base > 0) return [base, lastIdx];
+    if (base > 0) {
+      if (base > 1 && COMPOUND_PREFIXES.has(fold(tokens[base - 1]!)) && fold(tokens[base - 1]!) !== fold(tokens[base]!)) {
+        return [base - 1, base, lastIdx];
+      }
+      return [base, lastIdx];
+    }
+  }
+  if (tokens.length >= 2) {
+    const prevFold = fold(tokens[lastIdx - 1]!);
+    if (COMPOUND_PREFIXES.has(prevFold) && prevFold !== lastFold) {
+      return [lastIdx - 1, lastIdx];
+    }
   }
   return [lastIdx];
 }
 
 export function greetingName(fullName: unknown, preferredName?: unknown): string {
+  if (fullName && typeof fullName === 'object') {
+    const o = fullName as Record<string, unknown>;
+    if (collapse(o.greetingName)) return collapse(o.greetingName);
+    const socialFirst = parseNameTokens(o.socialName)[0];
+    if (socialFirst) return socialFirst;
+    const nick = collapse(o.nickname);
+    if (nick) return nick;
+    const pref = collapse(o.preferredName);
+    if (pref) return pref;
+    const givenFirst = parseNameTokens(o.givenNames)[0];
+    if (givenFirst) return givenFirst;
+    return parseNameTokens(o.fullName ?? o.displayName)[0] || '';
+  }
   const pref = collapse(preferredName);
   if (pref) return pref;
   const tokens = parseNameTokens(fullName);
   return tokens[0] || '';
 }
 
+export function everydayName(person: NameItem | string | null | undefined, preferredName?: unknown): string {
+  if (!person || typeof person !== 'object') return shortName(person, preferredName);
+  const direct = collapse(person.everydayName);
+  if (direct) return direct;
+  const socialTokens = parseNameTokens(person.socialName);
+  if (socialTokens.length) {
+    if (socialTokens.length === 1) return socialTokens[0]!;
+    return [socialTokens[0]!, ...tailIndices(socialTokens).map((i) => socialTokens[i]!)].join(' ');
+  }
+  const nick = collapse(person.nickname);
+  if (nick) {
+    const nickTokens = parseNameTokens(nick);
+    if (nickTokens.length >= 2) return nick;
+    const fam = parseNameTokens(person.familyNames);
+    const tail = fam.length ? tailIndices(fam).map((i) => fam[i]!) : (() => {
+      const fullToks = parseNameTokens(person.fullName ?? person.name);
+      return fullToks.length > 1 ? tailIndices(fullToks).map((i) => fullToks[i]!) : [];
+    })();
+    const tailWords = tail.filter((w) => fold(w) !== fold(nick));
+    return tailWords.length ? `${nick} ${tailWords.join(' ')}` : nick;
+  }
+  const pref = collapse(person.preferredName ?? preferredName);
+  const full = composeFullName(person.givenNames, person.familyNames) || collapse(person.fullName ?? person.name);
+  if (pref) return shortName(full, pref);
+  const givenToks = parseNameTokens(person.givenNames);
+  const famToks = parseNameTokens(person.familyNames);
+  if (givenToks.length) {
+    if (!famToks.length) return collapse(person.givenNames);
+    const tail = tailIndices(famToks).map((i) => famToks[i]!);
+    return [givenToks[0]!, ...tail].join(' ');
+  }
+  return shortName(full);
+}
+
 export function shortName(fullName: unknown, preferredName?: unknown): string {
+  if (fullName && typeof fullName === 'object') return everydayName(fullName as NameItem, preferredName);
   const full = collapse(fullName);
   const pref = collapse(preferredName);
   const tokens = parseNameTokens(full);
@@ -87,7 +157,14 @@ export function shortName(fullName: unknown, preferredName?: unknown): string {
 export type NameItem = {
   id?: string | null;
   name?: string | null;
+  fullName?: string | null;
+  givenNames?: string | null;
+  familyNames?: string | null;
+  nickname?: string | null;
+  socialName?: string | null;
   preferredName?: string | null;
+  everydayName?: string | null;
+  greetingName?: string | null;
   institutionalCode?: string | null;
 };
 
@@ -125,21 +202,23 @@ export function disambiguateShortNames<T extends NameItem>(
   const allowTech = options.allowTechnicalIdFallback === true;
 
   const states = items.map((item, idx) => {
-    const tokens = parseNameTokens(item.name);
+    const full = composeFullName(item.givenNames, item.familyNames) || collapse(item.fullName ?? item.name);
+    const tokens = parseNameTokens(full);
     const tail = tailIndices(tokens);
+    const nick = collapse(item.nickname);
     const pref = collapse(item.preferredName);
-    const prefTokens = parseNameTokens(pref);
-    const singlePref = prefTokens.length === 1 ? pref : undefined;
+    const prefTokens = parseNameTokens(nick || pref);
+    const singlePref = prefTokens.length === 1 ? (nick || pref) : undefined;
     return {
       key: collapse(item.id) || '__row_' + idx,
       tokens,
       tail,
-      full: collapse(item.name),
+      full,
       singlePref,
       code: formatInstitutionalCode(item.institutionalCode),
       id: collapse(item.id),
       middleCount: 0,
-      label: shortName(item.name, item.preferredName),
+      label: everydayName(item),
       exhausted: false
     };
   });

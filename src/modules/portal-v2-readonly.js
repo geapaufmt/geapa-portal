@@ -1173,11 +1173,11 @@
           item.nomePessoaPrincipalPublico ||
           item.apresentador ||
           '';
-        var apresentador = apresentadorBruto
+        var apresentador = String(item.everydayNameApresentador || item.everydayName || '').trim() || (apresentadorBruto
           ? (global.PortalDesign && typeof global.PortalDesign.shortName === 'function'
             ? global.PortalDesign.shortName(apresentadorBruto, item.nomePreferenciaApresentador || item.preferredName || '')
             : apresentadorBruto)
-          : 'Apresentador ainda nao definido';
+          : 'Apresentador ainda nao definido');
         var statusTitulo = obterStatusTituloEixo(item);
         var statusMaterial = obterStatusMaterial(item);
         var statusFoto = obterStatusFotoReuniao(item);

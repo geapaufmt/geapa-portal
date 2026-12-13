@@ -259,3 +259,66 @@ test('people-directory & profile: render GEAPA code cleanly when present and pre
   });
   assert.ok(ownProfHtml.includes('GEAPA-000102'));
 });
+
+test('ds-names & profile-fields Etapa 2A: compound surnames (São José), mononyms, nickname, passive socialName, legacy preferredName, and structured own-profile v2', async () => {
+  const { names, profileFields, profile } = await loadBuiltModules();
+  assert.equal(names.composeFullName('Beatriz', 'Oliveira de São José'), 'Beatriz Oliveira de São José');
+  assert.equal(names.composeFullName('Zumbi', null), 'Zumbi');
+  assert.equal(names.everydayName({ givenNames: 'Beatriz', familyNames: 'Oliveira de São José' }), 'Beatriz São José');
+  assert.equal(names.everydayName({ givenNames: 'Zumbi', familyNames: null }), 'Zumbi');
+  assert.equal(names.everydayName({ givenNames: 'Gabriela', familyNames: 'de Souza', nickname: 'Gabi', preferredName: 'Outro' }), 'Gabi Souza');
+  assert.equal(names.everydayName({ givenNames: 'Registro Civil', familyNames: 'Silva', socialName: 'Lucas Andrade Silva' }), 'Lucas Silva');
+  assert.equal(names.greetingName({ givenNames: 'Gabriel', familyNames: 'Almeida', nickname: 'Biel' }), 'Biel');
+
+  const ownV2 = profileFields.decodeProfileDetails({
+    schemaVersion: 'safe-own-profile-v2',
+    idPessoa: 'PES-000015',
+    displayLabel: 'Beatriz Oliveira de São José',
+    fullName: 'Beatriz Oliveira de São José',
+    givenNames: 'Beatriz',
+    familyNames: 'Oliveira de São José',
+    nickname: 'Bia',
+    everydayName: 'Bia São José',
+    greetingName: 'Bia',
+    institutionalCode: 'GEAPA-000015',
+    sourceRevision: 4,
+    profileDetails: {
+      schemaVersion: 'member-own-profile-details-v1',
+      profileRevision: 2,
+      personRevision: 4,
+      cpf: null,
+      rga: null,
+      courseLabel: null,
+      missing: [],
+      editableFields: ['nickname', 'phone'],
+      fields: {
+        contactEmail: 'bia@example.invalid',
+        academicReference: '20261234',
+        phone: '',
+        nickname: 'Bia',
+        preferredName: '',
+        instagram: '',
+        lattes: '',
+        orcid: '',
+        linkedin: '',
+        website: '',
+        photoUrl: '',
+        academicBio: '',
+        interestAxisIds: [],
+        optionalCommunications: false,
+        stateCode: '',
+        city: '',
+        municipalityCode: '',
+        birthDate: null,
+        countryCode: '',
+        courseId: ''
+      }
+    }
+  });
+  assert.equal(ownV2.everydayName, 'Bia São José');
+  const html = profile.renderProfile(ownV2);
+  assert.ok(html.includes('Bia São José'));
+  assert.ok(html.includes('Nome(s)'));
+  assert.ok(html.includes('Oliveira de São José'));
+  assert.equal(html.includes('Nome de preferência (legado)'), false);
+});

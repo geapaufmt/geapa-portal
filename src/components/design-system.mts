@@ -3,6 +3,8 @@ export { icon, iconButton, type IconName } from './ds-icons.mjs';
 export {
   formatInstitutionalCode,
   parseNameTokens,
+  composeFullName,
+  everydayName,
   greetingName,
   shortName,
   disambiguateShortNames,
@@ -72,6 +74,8 @@ import { icon, iconButton } from './ds-icons.mjs';
 import {
   formatInstitutionalCode,
   parseNameTokens,
+  composeFullName,
+  everydayName,
   greetingName,
   shortName,
   disambiguateShortNames,
@@ -165,6 +169,8 @@ declare global {
       iconButton: typeof iconButton;
       formatInstitutionalCode: typeof formatInstitutionalCode;
       parseNameTokens: typeof parseNameTokens;
+      composeFullName: typeof composeFullName;
+      everydayName: typeof everydayName;
       greetingName: typeof greetingName;
       shortName: typeof shortName;
       disambiguateShortNames: typeof disambiguateShortNames;
@@ -229,6 +235,8 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
     iconButton,
     formatInstitutionalCode,
     parseNameTokens,
+    composeFullName,
+    everydayName,
     greetingName,
     shortName,
     disambiguateShortNames,
