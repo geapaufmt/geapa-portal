@@ -270,6 +270,12 @@ test('ds-names & profile-fields Etapa 2A: compound surnames (São José), monony
   assert.equal(names.everydayName({ givenNames: 'Zumbi', familyNames: null }), 'Zumbi');
   assert.equal(names.everydayName({ givenNames: 'Gabriela', familyNames: 'de Souza', nickname: 'Gabi', preferredName: 'Outro' }), 'Gabi');
   assert.equal(names.everydayName({ givenNames: 'Registro Civil', familyNames: 'Silva', socialName: 'Lucas Andrade Silva' }), 'Lucas Silva');
+  assert.equal(names.everydayName({ givenNames: 'Silva Maria', familyNames: 'Silva' }), 'Silva');
+  assert.equal(names.everydayName({ givenNames: 'São', familyNames: 'São José' }), 'São José');
+  assert.equal(names.everydayName({ socialName: 'Santa Clara' }), 'Santa Clara');
+  assert.equal(names.everydayName({ givenNames: 'Ana Maria', familyNames: null, preferredName: 'Nina' }), 'Nina');
+  assert.equal(names.everydayName({ givenNames: 'João Santa', familyNames: 'Cruz', preferredName: 'Juca' }), 'Juca Cruz');
+  assert.equal(names.greetingName({ name: 'Gabriel Henrique' }), 'Gabriel');
   assert.equal(names.greetingName({ givenNames: 'Gabriel', familyNames: 'Almeida', nickname: 'Biel' }), 'Biel');
 
   const ownV2 = profileFields.decodeProfileDetails({
@@ -339,24 +345,28 @@ test('ds-names & profile-fields Etapa 2A: compound surnames (São José), monony
     { id: 'P_M1', givenNames: 'Cher', familyNames: null, institutionalCode: 'GEAPA-000211' },
     { id: 'P_M2', givenNames: 'Cher', familyNames: null, institutionalCode: 'GEAPA-000212' },
     { id: 'P_D1', name: 'Nome Civil Oculto', everydayName: 'Bia Core', institutionalCode: 'GEAPA-000213' },
-    { id: 'P_D2', name: 'Outro Civil Oculto', everydayName: 'Bia Core', institutionalCode: 'GEAPA-000214' }
+    { id: 'P_D2', name: 'Outro Civil Oculto', preferredName: 'Gabi', everydayName: 'Bia Core', institutionalCode: 'GEAPA-000214' },
+    { id: 'P_DL1', displayLabel: 'Ana Maria1 Silva', institutionalCode: 'GEAPA-000215' },
+    { id: 'P_DL2', displayLabel: 'Ana Maria2 Silva', institutionalCode: 'GEAPA-000216' }
   ], { admin: true });
 
   assert.equal(privacySafe[0], 'Samira Andrade Costa · GEAPA-000201');
   assert.equal(privacySafe[1], 'Samira Andrade Costa · GEAPA-000202');
   assert.equal(privacySafe[2], 'Samira Ferreira Costa');
-  assert.equal(privacySafe[3], 'Juca (Oliveira) · GEAPA-000204');
-  assert.equal(privacySafe[4], 'Juca (Oliveira) · GEAPA-000205');
-  assert.equal(privacySafe[5], 'Juca (Mendes)');
+  assert.equal(privacySafe[3], 'Juca · GEAPA-000204');
+  assert.equal(privacySafe[4], 'Juca · GEAPA-000205');
+  assert.equal(privacySafe[5], 'Juca · GEAPA-000206');
   assert.equal(privacySafe[6], 'Duda Costa · GEAPA-000207');
   assert.equal(privacySafe[7], 'Duda Costa · GEAPA-000208');
-  assert.equal(privacySafe[8], 'Gabi Almeida Souza');
-  assert.equal(privacySafe[9], 'Gabi Lima Souza');
+  assert.equal(privacySafe[8], 'Gabi Souza · GEAPA-000209');
+  assert.equal(privacySafe[9], 'Gabi Souza · GEAPA-000210');
   assert.equal(privacySafe[10], 'Cher · GEAPA-000211');
   assert.equal(privacySafe[11], 'Cher · GEAPA-000212');
   assert.equal(privacySafe[12], 'Bia Core · GEAPA-000213');
   assert.equal(privacySafe[13], 'Bia Core · GEAPA-000214');
+  assert.equal(privacySafe[14], 'Ana Maria1 Silva');
+  assert.equal(privacySafe[15], 'Ana Maria2 Silva');
   for (const label of privacySafe) {
-    assert.equal(/Civil|Oculto/.test(label), false);
+    assert.equal(/Civil|Oculto|Oliveira|Mendes|Almeida|Lima/.test(label), false);
   }
 });

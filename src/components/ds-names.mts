@@ -105,7 +105,7 @@ export function greetingName(fullName: unknown, preferredName?: unknown): string
     if (pref) return pref;
     const givenFirst = parseNameTokens(o.givenNames)[0];
     if (givenFirst) return givenFirst;
-    return parseNameTokens(o.fullName ?? o.displayName)[0] || '';
+    return parseNameTokens(o.fullName ?? o.displayName ?? o.displayLabel ?? o.name)[0] || '';
   }
   const pref = collapse(preferredName);
   if (pref) return pref;
@@ -119,20 +119,34 @@ export function everydayName(person: NameItem | string | null | undefined, prefe
   if (direct) return direct;
   const socialTokens = parseNameTokens(person.socialName);
   if (socialTokens.length) {
-    if (socialTokens.length === 1) return socialTokens[0]!;
-    return [socialTokens[0]!, ...tailIndices(socialTokens).map((i) => socialTokens[i]!)].join(' ');
+    if (socialTokens.length <= 2) return collapse(person.socialName);
+    const tail = tailIndices(socialTokens);
+    if (tail[0] === 0) return collapse(person.socialName);
+    return [socialTokens[0]!, ...tail.filter((i) => i > 0).map((i) => socialTokens[i]!)].join(' ');
   }
   const nick = collapse(person.nickname);
   if (nick) return nick;
   const pref = collapse(person.preferredName ?? preferredName);
-  const full = composeFullName(person.givenNames, person.familyNames) || collapse(person.fullName ?? person.name);
-  if (pref) return shortName(full, pref);
   const givenToks = parseNameTokens(person.givenNames);
   const famToks = parseNameTokens(person.familyNames);
+  const full = composeFullName(person.givenNames, person.familyNames) || collapse(person.fullName ?? person.name ?? person.displayLabel);
+  if (pref) {
+    const prefTokens = parseNameTokens(pref);
+    if (prefTokens.length >= 2) return pref;
+    if (givenToks.length) {
+      const tailWords = principalSurnameTokens(famToks).filter((w) => fold(w) !== fold(pref));
+      return tailWords.length ? `${pref} ${tailWords.join(' ')}` : pref;
+    }
+    return shortName(full, pref);
+  }
   if (givenToks.length) {
     if (!famToks.length) return collapse(person.givenNames);
     const tail = principalSurnameTokens(famToks);
-    return [givenToks[0]!, ...tail].join(' ');
+    const out = [givenToks[0]!];
+    for (const w of tail) {
+      if (fold(w) !== fold(givenToks[0]!) || out.length > 1) out.push(w);
+    }
+    return out.join(' ');
   }
   return shortName(full);
 }
@@ -168,6 +182,7 @@ export type NameItem = {
   id?: string | null;
   name?: string | null;
   fullName?: string | null;
+  displayLabel?: string | null;
   givenNames?: string | null;
   familyNames?: string | null;
   nickname?: string | null;
@@ -269,25 +284,9 @@ function expandedCandidate(s: DisambigState, step: number): string | null {
   if (s.mode === 'social') {
     return expandLegacyFull(parseNameTokens(s.social), step, s.social);
   }
-  // Nickname homonyms may append at most principal surname token(s), never civil givenNames/fullName.
-  if (s.mode === 'nickname') {
-    if (step === 1) {
-      const fullToks = parseNameTokens(s.full);
-      const famToks = s.family !== null
-        ? parseNameTokens(s.family)
-        : (fullToks.length >= 2 ? tailIndices(fullToks).map((i) => fullToks[i]!) : []);
-      const pSurn = principalSurnameTokens(famToks);
-      if (pSurn.length) return `${s.nickname} (${pSurn.join(' ')})`;
-    }
-    return null;
-  }
-  // Preferred name homonyms expand only declared surname tokens (when single-token), never civil givenNames/fullName.
-  if (s.mode === 'preferred') {
-    if (s.singlePref && s.family !== null) {
-      const fToks = parseNameTokens(s.family);
-      const maxPref = fToks.length ? `${s.singlePref} ${s.family}` : s.singlePref;
-      return expandStructuredParts([], fToks, step, maxPref, s.singlePref);
-    }
+  // Nickname and preferredName homonyms never expose extra civil tokens during collision expansion;
+  // final pass disambiguates via institutionalCode (· GEAPA-XXXXXX).
+  if (s.mode === 'nickname' || s.mode === 'preferred') {
     return null;
   }
   if (s.mode !== 'formal') return null;
@@ -307,20 +306,20 @@ export function disambiguateShortNames<T extends NameItem>(
   const states: DisambigState[] = items.map((item, idx) => {
     const given = collapse(item.givenNames);
     const family = item.familyNames === null ? '' : collapse(item.familyNames);
-    const full = composeFullName(given, family) || collapse(item.fullName ?? item.name);
+    const full = composeFullName(given, family) || collapse(item.fullName ?? item.displayLabel ?? item.name);
     const nick = collapse(item.nickname);
     const pref = collapse(item.preferredName);
     const social = collapse(item.socialName);
     const direct = collapse(item.everydayName);
     const computedFormal = everydayName({ ...item, everydayName: undefined });
-    const mode: EverydayMode = social
-      ? 'social'
-      : nick
-        ? 'nickname'
-        : pref
-          ? 'preferred'
-          : (direct && fold(direct) !== fold(computedFormal))
-            ? 'direct'
+    const mode: EverydayMode = (direct && fold(direct) !== fold(computedFormal))
+      ? 'direct'
+      : social
+        ? 'social'
+        : nick
+          ? 'nickname'
+          : pref
+            ? 'preferred'
             : 'formal';
     const baseLabel = direct || computedFormal;
     return {
