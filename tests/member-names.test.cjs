@@ -323,4 +323,40 @@ test('ds-names & profile-fields Etapa 2A: compound surnames (São José), monony
   assert.ok(html.includes('Nome(s)'));
   assert.ok(html.includes('Oliveira de São José'));
   assert.equal(html.includes('Nome de preferência (legado)'), false);
+
+  // 1:1 privacy-safe homonym disambiguation & Core everydayName prioritization parity
+  const privacySafe = names.disambiguateShortNames([
+    { id: 'P_S1', givenNames: 'CivilUm', familyNames: 'RegistroUm', socialName: 'Samira Andrade Costa', institutionalCode: 'GEAPA-000201' },
+    { id: 'P_S2', givenNames: 'CivilDois', familyNames: 'RegistroDois', socialName: 'Samira Andrade Costa', institutionalCode: 'GEAPA-000202' },
+    { id: 'P_S3', givenNames: 'CivilTres', familyNames: 'RegistroTres', socialName: 'Samira Ferreira Costa', institutionalCode: 'GEAPA-000203' },
+    { id: 'P_N1', givenNames: 'João Civil', familyNames: 'Oliveira', nickname: 'Juca', institutionalCode: 'GEAPA-000204' },
+    { id: 'P_N2', givenNames: 'Pedro Civil', familyNames: 'Oliveira', nickname: 'Juca', institutionalCode: 'GEAPA-000205' },
+    { id: 'P_N3', givenNames: 'Lucas', familyNames: 'Mendes', nickname: 'Juca', institutionalCode: 'GEAPA-000206' },
+    { id: 'P_P1', givenNames: 'Maria Civil', familyNames: 'Costa Lima', preferredName: 'Duda Costa', institutionalCode: 'GEAPA-000207' },
+    { id: 'P_P2', givenNames: 'Helena Civil', familyNames: 'Santos Silva', preferredName: 'Duda Costa', institutionalCode: 'GEAPA-000208' },
+    { id: 'P_P3', givenNames: 'Gabriela Civil', familyNames: 'Almeida Souza', preferredName: 'Gabi', institutionalCode: 'GEAPA-000209' },
+    { id: 'P_P4', givenNames: 'Giovana Civil', familyNames: 'Lima Souza', preferredName: 'Gabi', institutionalCode: 'GEAPA-000210' },
+    { id: 'P_M1', givenNames: 'Cher', familyNames: null, institutionalCode: 'GEAPA-000211' },
+    { id: 'P_M2', givenNames: 'Cher', familyNames: null, institutionalCode: 'GEAPA-000212' },
+    { id: 'P_D1', name: 'Nome Civil Oculto', everydayName: 'Bia Core', institutionalCode: 'GEAPA-000213' },
+    { id: 'P_D2', name: 'Outro Civil Oculto', everydayName: 'Bia Core', institutionalCode: 'GEAPA-000214' }
+  ], { admin: true });
+
+  assert.equal(privacySafe[0], 'Samira Andrade Costa · GEAPA-000201');
+  assert.equal(privacySafe[1], 'Samira Andrade Costa · GEAPA-000202');
+  assert.equal(privacySafe[2], 'Samira Ferreira Costa');
+  assert.equal(privacySafe[3], 'Juca (Oliveira) · GEAPA-000204');
+  assert.equal(privacySafe[4], 'Juca (Oliveira) · GEAPA-000205');
+  assert.equal(privacySafe[5], 'Juca (Mendes)');
+  assert.equal(privacySafe[6], 'Duda Costa · GEAPA-000207');
+  assert.equal(privacySafe[7], 'Duda Costa · GEAPA-000208');
+  assert.equal(privacySafe[8], 'Gabi Almeida Souza');
+  assert.equal(privacySafe[9], 'Gabi Lima Souza');
+  assert.equal(privacySafe[10], 'Cher · GEAPA-000211');
+  assert.equal(privacySafe[11], 'Cher · GEAPA-000212');
+  assert.equal(privacySafe[12], 'Bia Core · GEAPA-000213');
+  assert.equal(privacySafe[13], 'Bia Core · GEAPA-000214');
+  for (const label of privacySafe) {
+    assert.equal(/Civil|Oculto/.test(label), false);
+  }
 });

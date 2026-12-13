@@ -178,30 +178,123 @@ export type NameItem = {
   institutionalCode?: string | null;
 };
 
-function expandWithMiddleCount(tokens: string[], tail: number[], middleCount: number, firstOverride?: string): string {
-  if (!tokens.length) return firstOverride || '';
-  const tailStart = tail[0] ?? tokens.length - 1;
-  const nonParticleMiddles: number[] = [];
-  for (let i = 1; i < tailStart; i++) {
-    if (!PARTICLES.has(fold(tokens[i]!))) nonParticleMiddles.push(i);
-  }
-  const chosenSet = new Set<number>([0, ...tail]);
-  const take = Math.min(middleCount, nonParticleMiddles.length);
-  for (let i = nonParticleMiddles.length - take; i < nonParticleMiddles.length; i++) {
-    if (i >= 0) {
-      const idx = nonParticleMiddles[i]!;
-      chosenSet.add(idx);
-      if (idx - 1 > 0 && PARTICLES.has(fold(tokens[idx - 1]!))) chosenSet.add(idx - 1);
+type EverydayMode = 'social' | 'nickname' | 'preferred' | 'direct' | 'formal';
+
+type DisambigState = {
+  key: string;
+  id: string;
+  code: string | null;
+  mode: EverydayMode;
+  given: string;
+  family: string | null;
+  full: string;
+  social: string;
+  nickname: string;
+  singlePref: string;
+  baseLabel: string;
+  label: string;
+  step: number;
+  exhausted: boolean;
+};
+
+function expandStructuredParts(
+  givenTokens: string[],
+  familyTokens: string[],
+  step: number,
+  fullFallback: string,
+  firstOverride?: string
+): string | null {
+  const baseTail = principalSurnameTokens(familyTokens);
+  const famRest = familyTokens.slice(0, Math.max(0, familyTokens.length - baseTail.length));
+  const nonParticleMiddles: Array<{ part: 'G' | 'F'; idx: number }> = [];
+  if (!firstOverride) {
+    for (let i = 1; i < givenTokens.length; i++) {
+      if (!PARTICLES.has(fold(givenTokens[i]!))) nonParticleMiddles.push({ part: 'G', idx: i });
     }
   }
-  if (tailStart - 1 > 0 && middleCount > 0 && PARTICLES.has(fold(tokens[tailStart - 1]!))) {
-    chosenSet.add(tailStart - 1);
+  for (let i = 0; i < famRest.length; i++) {
+    if (!PARTICLES.has(fold(famRest[i]!))) nonParticleMiddles.push({ part: 'F', idx: i });
   }
-  if (firstOverride) {
-    const rest = [...chosenSet].filter((i) => i > 0).sort((a, b) => a - b).map((i) => tokens[i]!);
-    return rest.length ? `${firstOverride} ${rest.join(' ')}` : firstOverride;
+  const take = Math.min(step, nonParticleMiddles.length);
+  if (take < step) return fullFallback || null;
+  const gSet = firstOverride ? new Set<number>() : new Set<number>([0]);
+  const fSet = new Set<number>();
+  for (let j = familyTokens.length - baseTail.length; j < familyTokens.length; j++) fSet.add(j);
+  const chosen = nonParticleMiddles.slice(nonParticleMiddles.length - take);
+  for (const item of chosen) {
+    if (item.part === 'G') {
+      gSet.add(item.idx);
+      if (item.idx - 1 > 0 && PARTICLES.has(fold(givenTokens[item.idx - 1]!))) gSet.add(item.idx - 1);
+    } else {
+      fSet.add(item.idx);
+      if (item.idx - 1 >= 0 && PARTICLES.has(fold(familyTokens[item.idx - 1]!))) fSet.add(item.idx - 1);
+    }
   }
-  return [...chosenSet].sort((a, b) => a - b).map((i) => tokens[i]!).join(' ');
+  if (
+    familyTokens.length > baseTail.length &&
+    fSet.size > baseTail.length &&
+    PARTICLES.has(fold(familyTokens[familyTokens.length - baseTail.length - 1]!))
+  ) {
+    fSet.add(familyTokens.length - baseTail.length - 1);
+  }
+  const gStr = firstOverride || [...gSet].sort((a, b) => a - b).map((i) => givenTokens[i]!).join(' ');
+  const fStr = [...fSet].sort((a, b) => a - b).map((i) => familyTokens[i]!).join(' ');
+  return fStr ? `${gStr} ${fStr}` : gStr;
+}
+
+function expandLegacyFull(tokens: string[], step: number, fullFallback: string): string | null {
+  if (!tokens.length) return '';
+  const tail = tailIndices(tokens);
+  const tailStart = tail[0] ?? tokens.length - 1;
+  const middles: number[] = [];
+  for (let i = 1; i < tailStart; i++) {
+    if (!PARTICLES.has(fold(tokens[i]!))) middles.push(i);
+  }
+  if (step > middles.length) return fullFallback || null;
+  const chosen = new Set<number>([0, ...tail]);
+  for (let k = middles.length - step; k < middles.length; k++) {
+    const idx = middles[k]!;
+    chosen.add(idx);
+    if (idx - 1 > 0 && PARTICLES.has(fold(tokens[idx - 1]!))) chosen.add(idx - 1);
+  }
+  if (tailStart - 1 > 0 && step > 0 && PARTICLES.has(fold(tokens[tailStart - 1]!))) {
+    chosen.add(tailStart - 1);
+  }
+  return [...chosen].sort((a, b) => a - b).map((i) => tokens[i]!).join(' ');
+}
+
+function expandedCandidate(s: DisambigState, step: number): string | null {
+  if (step <= 0) return s.baseLabel;
+  // Social name homonyms may only expand within socialName tokens, never into civil given/family names.
+  if (s.mode === 'social') {
+    return expandLegacyFull(parseNameTokens(s.social), step, s.social);
+  }
+  // Nickname homonyms may append at most principal surname token(s), never civil givenNames/fullName.
+  if (s.mode === 'nickname') {
+    if (step === 1) {
+      const fullToks = parseNameTokens(s.full);
+      const famToks = s.family !== null
+        ? parseNameTokens(s.family)
+        : (fullToks.length >= 2 ? tailIndices(fullToks).map((i) => fullToks[i]!) : []);
+      const pSurn = principalSurnameTokens(famToks);
+      if (pSurn.length) return `${s.nickname} (${pSurn.join(' ')})`;
+    }
+    return null;
+  }
+  // Preferred name homonyms expand only declared surname tokens (when single-token), never civil givenNames/fullName.
+  if (s.mode === 'preferred') {
+    if (s.singlePref && s.family !== null) {
+      const fToks = parseNameTokens(s.family);
+      const maxPref = fToks.length ? `${s.singlePref} ${s.family}` : s.singlePref;
+      return expandStructuredParts([], fToks, step, maxPref, s.singlePref);
+    }
+    return null;
+  }
+  if (s.mode !== 'formal') return null;
+  if (s.given && s.family !== null) {
+    return expandStructuredParts(parseNameTokens(s.given), parseNameTokens(s.family), step, s.full);
+  }
+  return expandLegacyFull(parseNameTokens(s.full), step, s.full);
 }
 
 export function disambiguateShortNames<T extends NameItem>(
@@ -211,38 +304,44 @@ export function disambiguateShortNames<T extends NameItem>(
   const admin = options.admin === true;
   const allowTech = options.allowTechnicalIdFallback === true;
 
-  const states = items.map((item, idx) => {
-    const full = composeFullName(item.givenNames, item.familyNames) || collapse(item.fullName ?? item.name);
-    const tokens = parseNameTokens(full);
-    const tail = tailIndices(tokens);
+  const states: DisambigState[] = items.map((item, idx) => {
+    const given = collapse(item.givenNames);
+    const family = item.familyNames === null ? '' : collapse(item.familyNames);
+    const full = composeFullName(given, family) || collapse(item.fullName ?? item.name);
     const nick = collapse(item.nickname);
     const pref = collapse(item.preferredName);
-    const prefTokens = parseNameTokens(nick || pref);
-    const singlePref = prefTokens.length === 1 ? (nick || pref) : undefined;
+    const social = collapse(item.socialName);
+    const direct = collapse(item.everydayName);
+    const computedFormal = everydayName({ ...item, everydayName: undefined });
+    const mode: EverydayMode = social
+      ? 'social'
+      : nick
+        ? 'nickname'
+        : pref
+          ? 'preferred'
+          : (direct && fold(direct) !== fold(computedFormal))
+            ? 'direct'
+            : 'formal';
+    const baseLabel = direct || computedFormal;
     return {
       key: collapse(item.id) || '__row_' + idx,
-      tokens,
-      tail,
-      full,
-      singlePref,
-      code: formatInstitutionalCode(item.institutionalCode),
       id: collapse(item.id),
-      middleCount: 0,
-      label: everydayName(item),
+      code: formatInstitutionalCode(item.institutionalCode),
+      mode,
+      given,
+      family: given ? family : null,
+      full,
+      social,
+      nickname: nick,
+      singlePref: mode === 'preferred' && parseNameTokens(pref).length === 1 ? pref : '',
+      baseLabel,
+      label: baseLabel,
+      step: 0,
       exhausted: false
     };
   });
 
-  const nonParticleCapacity = (s: (typeof states)[number]) => {
-    const tailStart = s.tail[0] ?? s.tokens.length - 1;
-    let count = 0;
-    for (let i = 1; i < tailStart; i++) {
-      if (!PARTICLES.has(fold(s.tokens[i]!))) count++;
-    }
-    return count;
-  };
-
-  for (let round = 0; round < 10; round++) {
+  for (let round = 0; round < 12; round++) {
     const groups = new Map<string, Set<string>>();
     for (const s of states) {
       const fk = fold(s.label);
@@ -254,24 +353,25 @@ export function disambiguateShortNames<T extends NameItem>(
     let changed = false;
     for (const s of states) {
       const fk = fold(s.label);
-      if (!fk || (groups.get(fk)?.size || 0) <= 1) continue;
-      const cap = nonParticleCapacity(s);
-      if (s.middleCount < cap) {
-        s.middleCount++;
-        s.label = expandWithMiddleCount(s.tokens, s.tail, s.middleCount, s.singlePref);
+      if (!fk || (groups.get(fk)?.size || 0) <= 1 || s.exhausted) continue;
+      const nextStep = s.step + 1;
+      const candidate = expandedCandidate(s, nextStep);
+      if (candidate && fold(candidate) !== fold(s.label)) {
+        s.step = nextStep;
+        s.label = candidate;
         changed = true;
-      } else if (!s.exhausted) {
+      } else if (s.mode === 'formal' && s.full && fold(s.label) !== fold(s.full)) {
+        s.label = s.full;
         s.exhausted = true;
-        if (s.full && fold(s.label) !== fold(s.full)) {
-          s.label = s.full;
-          changed = true;
-        }
+        changed = true;
+      } else {
+        s.exhausted = true;
       }
     }
     if (!changed) break;
   }
 
-  // Final pass: if distinct people STILL collide after full expansion, append institutionalCode (or ID in admin when transitioning)
+  // Final pass: if distinct people STILL collide after full safe expansion, append institutionalCode (or ID in admin when transitioning)
   const finalGroups = new Map<string, Set<string>>();
   for (const s of states) {
     const fk = fold(s.label);

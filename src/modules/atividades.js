@@ -3996,6 +3996,8 @@
         name: nomeBruto,
         givenNames: participante.givenNames,
         familyNames: participante.familyNames,
+        nickname: participante.nickname,
+        socialName: participante.socialName,
         preferredName: pref,
         everydayName: participante.everydayName,
         institutionalCode: code
