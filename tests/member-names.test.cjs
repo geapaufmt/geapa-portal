@@ -233,6 +233,11 @@ test('people-directory & profile: render GEAPA code cleanly when present and pre
   ]);
   assert.ok(cardsHtml.includes('Gabriel Henrique de Almeida'));
   assert.ok(cardsHtml.includes('GEAPA-000102'));
+  assert.ok(cardsHtml.includes('Código em regularização'));
+  assert.equal(cardsHtml.includes('<small class="geapa-record-id">P_1</small>'), false);
+  assert.equal(cardsHtml.includes('<small class="geapa-record-id">PES-000003</small>'), false);
+  assert.ok(cardsHtml.includes('data-admin-member-detail="P_1"'));
+  assert.ok(cardsHtml.includes('data-admin-member-detail="PES-000003"'));
   assert.ok(cardsHtml.includes('Maria Eduarda Santos'));
 
   const detailHtml = dir.peopleDetail({

@@ -1,7 +1,35 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.11.1",
+  "currentEditorialId": "2026.12.12.1",
   "updates": [
+    {
+      "id": "2026.12.12.1",
+      "releaseRef": "2026.12.12.1",
+      "publishedDate": "2026-12-12",
+      "title": "Identificação visual e responsividade do Diretório de Pessoas",
+      "summary": "Aprimoramentos na apresentação do código institucional GEAPA, organização da ficha individual e navegação em telas móveis.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Uso do código institucional GEAPA como identificador visual principal nos cartões e cabeçalhos das fichas do Diretório de Pessoas.",
+            "Ajuste das abas da ficha individual e dos cartões para telas móveis, evitando cortes horizontais e sobreposição de textos."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Reorganização da aba Visão geral e unificação da linha do tempo na aba Histórico para apresentar ingresso, vínculos e funções sem duplicação."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Recolhimento dos identificadores técnicos na seção de referências técnicas da ficha individual."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.11.1",
       "releaseRef": "2026.12.11.1",
