@@ -434,3 +434,22 @@ test('institutional-directory preserves unsaved registry form edits across tab s
     }
   }
 });
+
+test('public #/contato route resolves as accessible without authentication', () => {
+  const vm = require('node:vm');
+  const navWin = { location: { hash: '#/contato' }, addEventListener() {}, PortalDevContext: { authenticated: false } };
+  const navDoc = { readyState: 'loading', addEventListener() {} };
+  const ctx = { window: navWin, document: navDoc, accessIsPending: () => false };
+  vm.createContext(ctx);
+  vm.runInContext(
+    fs.readFileSync(path.join(root, 'src/session/navigation.mjs'), 'utf8').replace(/^import .*;\r?\n/, ''),
+    ctx
+  );
+  const nav = navWin.PortalGeapaNavigation;
+  const route = nav.getRotas().find(r => r.id === 'contato');
+  assert.ok(route, 'contato route must be registered');
+  assert.equal(nav.getRequestedRoute(), 'contato');
+  const access = nav.resolveRouteAccess({}, route);
+  assert.equal(access.ok, true);
+  assert.equal(access.reason, '');
+});

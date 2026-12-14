@@ -437,7 +437,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
  const hints=global.PortalDevContext?.act?.navigation;
  if(rota?.grupoMenu==='gestao-geapa'&&hints?.schemaVersion==='admin-navigation-hints-v1'&&Object.prototype.hasOwnProperty.call(hints.routes||{},rota.id)&&(!(hints.validUntil>Date.now())||hints.routes[rota.id]!==true))return {ok:false,reason:'PERMISSAO_INSUFICIENTE'};
  if(global.PortalDevContext?.enrollment&&!['ingresso','login'].includes(rota?.id))return {ok:false,reason:'FEATURE_DISABLED'};
-  if(['ingresso','sobre','historia','normas','eixos-tematicos','equipe','diretoria-publica','membros-publicos','orientadores'].includes(rota?.id))return {ok:true,reason:''};
+  if(['ingresso','sobre','historia','normas','contato','eixos-tematicos','equipe','diretoria-publica','membros-publicos','orientadores'].includes(rota?.id))return {ok:true,reason:''};
  if(rota?.id==='admin-conteudo-publico'){if(!global.PortalDevContext?.authenticated)return {ok:false,reason:MOTIVOS_ACESSO.NOT_AUTHENTICATED};return {ok:!!global.PortalDevContext?.act?.available&&hints?.routes?.['admin-conteudo-publico']===true&&hints.validUntil>Date.now(),reason:'PERMISSAO_INSUFICIENTE'};}
  if(global.PortalDevContext?.members?.restrictedTracking&&!['inicio','login','minha-situacao'].includes(rota?.id)&&!(rota?.id==='minhas-apresentacoes'&&global.PortalDevContext?.act?.materialOnly))return {ok:false,reason:'FEATURE_DISABLED'};
 
