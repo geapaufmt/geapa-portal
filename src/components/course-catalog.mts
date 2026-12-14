@@ -170,6 +170,9 @@ export function mountCourseCatalog(
   let statusText = '';
   let statusTone: StatusTone = 'info';
   let testOutputHtml = '';
+  let lastTestRga = '';
+  let lastTestMask = '';
+  let lastTestInst = 'UFMT';
   let editingId: string | null = null;
   let pendingPreview: { input: Record<string, unknown>; request: Record<string, unknown>; preview: Record<string, unknown> } | null = null;
   let pendingRecovery: PendingCatalogJournal | null = null;
@@ -433,17 +436,17 @@ export function mountCourseCatalog(
         ${statusText ? callout({ tone: statusTone, title: statusTone === 'unavailable' ? 'Atenção' : 'Situação', message: statusText }) : ''}
         ${recoveryBannerHtml}
         ${previewPanelHtml}
-        <details class="geapa-cc-help">
+        <details class="geapa-cc-help"${testOutputHtml ? ' open' : ''}>
           <summary>${icon('sliders', 15)} Testar RGA ou validar sintaxe de máscara (#/@/*)</summary>
           <div class="geapa-cc-tester">
             <p class="geapa-detail-note"><strong>#</strong> algarismo (0–9) · <strong>@</strong> letra (A–Z) · <strong>*</strong> alfanumérico · <strong>0-9 / A-Z</strong> literais fixos (ex.: <code>######801###</code>).</p>
             <div class="geapa-cc-test-row">
-              <label><span>Testar número de RGA no catálogo</span><input type="text" data-cc-test-rga placeholder="Ex: 202411801001" maxlength="40"></label>
+              <label><span>Testar número de RGA no catálogo</span><input type="text" data-cc-test-rga placeholder="Ex: 202411801001" maxlength="40" value="${esc(lastTestRga)}"></label>
               <button type="button" class="secondary-button" data-cc-run-test-rga>Validar RGA</button>
             </div>
             <div class="geapa-cc-test-row">
-              <label><span>Testar definição de máscara</span><input type="text" data-cc-test-mask placeholder="Ex: ######801###" maxlength="40"></label>
-              <label><span>Instituição</span><input type="text" data-cc-test-inst value="UFMT" maxlength="80"></label>
+              <label><span>Testar definição de máscara</span><input type="text" data-cc-test-mask placeholder="Ex: ######801###" maxlength="40" value="${esc(lastTestMask)}"></label>
+              <label><span>Instituição</span><input type="text" data-cc-test-inst value="${esc(lastTestInst || 'UFMT')}" maxlength="80"></label>
               <button type="button" class="secondary-button" data-cc-run-test-mask>Analisar máscara</button>
             </div>
             <div data-cc-test-output>${testOutputHtml}</div>
@@ -483,6 +486,7 @@ export function mountCourseCatalog(
     container.querySelector('[data-cc-run-test-rga]')?.addEventListener('click', async () => {
       const rga = cleanStr((container.querySelector('[data-cc-test-rga]') as HTMLInputElement | null)?.value);
       if (!rga) return;
+      lastTestRga = rga;
       const res = await apiGet('/admin/ingressos-membros/rga', { rga });
       if (!res?.ok || !res.data) {
         testOutputHtml = `<p class="geapa-detail-note" role="alert">${esc(res?.message || 'Não foi possível validar o RGA.')}</p>`;
@@ -513,6 +517,8 @@ export function mountCourseCatalog(
       const testMask = cleanStr((container.querySelector('[data-cc-test-mask]') as HTMLInputElement | null)?.value);
       const inst = cleanStr((container.querySelector('[data-cc-test-inst]') as HTMLInputElement | null)?.value) || 'UFMT';
       if (!testMask) return;
+      lastTestMask = testMask;
+      lastTestInst = inst;
       const res = await apiGet('/admin/ingressos-membros/rga', { testMask: { mask: testMask, institution: inst } });
       if (!res?.ok || !res.data) {
         testOutputHtml = `<p class="geapa-detail-note" role="alert">${esc(res?.message || 'Máscara inválida.')}</p>`;

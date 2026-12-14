@@ -332,8 +332,18 @@ test('Review fixes PR #93: course-catalog P1 journal recovery, profile birthDate
     const handle = mountCourseCatalog(ccRoot, {
       storage: fakeStorage,
       storageScope: 'scope-a',
-      apiGet: async (route) => {
+      apiGet: async (route, params) => {
         calls.push({ kind: 'get', route });
+        if (route === '/admin/ingressos-membros/rga' && params?.rga) {
+          return {
+            ok: true,
+            data: {
+              classification: 'ELIGIBLE',
+              derivedEntrySemester: '2026/1',
+              course: { id: 'AGRONOMIA_UFMT_SINOP', name: 'Engenharia Agronômica', university: 'UFMT', campus: 'Sinop' }
+            }
+          };
+        }
         return {
           ok: true,
           data: { schemaVersion: 'member-course-catalog-view-v1', policyRevision: 1, courses: [], primaryCourseId: null, warnings: [], canManageCourses: true }
@@ -375,6 +385,16 @@ test('Review fixes PR #93: course-catalog P1 journal recovery, profile birthDate
     await new Promise((r) => setTimeout(r, 30));
     assert.ok(calls.some((c) => c.kind === 'post' && c.phase === 'status'));
     assert.equal(storeMap.get('geapa.courseCatalog.pending.v1.scope-a'), undefined);
+
+    // RGA tester keeps <details class="geapa-cc-help"> open and preserves input value after render()
+    ccRoot.querySelector('[data-cc-test-rga]').value = '202611801001';
+    ccRoot.querySelector('[data-cc-run-test-rga]').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(ccRoot.querySelector('details.geapa-cc-help').open, true);
+    assert.equal(ccRoot.querySelector('[data-cc-test-rga]').value, '202611801001');
+    assert.ok(ccRoot.querySelector('[data-cc-test-output]').textContent.includes('Engenharia Agronômica'));
+    assert.ok(ccRoot.querySelector('[data-cc-test-output]').textContent.includes('2026/1'));
+
     handle.destroy();
 
     // Unresolved pending journal on mount blocks replacement preview until NOT_ADMITTED clears it
