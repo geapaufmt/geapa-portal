@@ -1,6 +1,8 @@
 const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels={cpf:'CPF',birthDate:'Data de nascimento',countryCode:'País de origem',stateCode:'Estado de origem',city:'Cidade de origem',courseId:'Curso'};
+const labels={cpf:'CPF',birthDate:'Data de nascimento',countryCode:'País de origem',stateCode:'Estado de origem',city:'Cidade de origem',birthplace:'Naturalidade',sex:'Sexo',courseId:'Curso',entrySemester:'Semestre de ingresso acadêmico'};
 const states=['AC','AL','AP','AM','BA','CE','DF','ES','GO','MA','MT','MS','MG','PA','PB','PR','PE','PI','RJ','RN','RS','RO','RR','SC','SP','SE','TO'];
+const ESSENTIAL_KEYS=new Set(['cpf','courseId','entrySemester','rga','phone','contactEmail','givenNames']);
+const COMPLEMENTARY_MAP={declineSex:'sex',declineBirthDate:'birthDate',declineBirthplace:'birthplace'};
 const errors={
  NORM_ACKNOWLEDGEMENT_REQUIRED:'Registre a ciência das normas institucionais antes de concluir o cadastro.',
  NORMATIVE_VERSION_CONFLICT:'As normas institucionais vigentes foram atualizadas. Confira os documentos e registre novamente a ciência antes de concluir.',
@@ -17,6 +19,11 @@ const errors={
  STALE_AUTHORIZATION:'Entre novamente ou atualize o acesso para confirmar sua identidade.',
  BINDING_CONFLICT:'Esta conta já está vinculada a outro cadastro. Consulte a Diretoria.',
  INVALID_STATE_TRANSITION:'O cadastro não está mais na etapa esperada. Atualize a situação para conferir o estado atual.',
+ COURSE_NOT_ELIGIBLE:'O curso vinculado não está mais elegível para novos ingressos. Consulte a Diretoria.',
+ COURSE_IDENTIFICATION_MISMATCH:'O RGA informado não corresponde ao curso selecionado.',
+ COURSE_AMBIGUOUS:'Mais de uma instituição corresponde a este RGA. Confirme o curso correto.',
+ RGA_FORMAT_INVALID:'Formato de RGA inválido para o curso selecionado.',
+ GEO_LOCALITY_INVALID:'Confira a localidade selecionada no seletor de naturalidade.',
  APP_CHECK_UNAVAILABLE:'A verificação de segurança está temporariamente indisponível. Seus dados foram preservados; tente novamente.',
  APP_CHECK_INVALID:'Não foi possível validar a verificação de segurança desta aba. Atualize o acesso e tente novamente.',
  SERVICE_UNAVAILABLE:'O serviço está temporariamente indisponível. Seus dados foram preservados; tente novamente em instantes.',
@@ -33,56 +40,108 @@ const RECOVERABLE_CODES=new Set(['SERVICE_UNAVAILABLE','APP_CHECK_UNAVAILABLE','
 function normalizeCode(error){const code=error?.code;if(typeof code==='string'&&code.startsWith('appCheck/'))return 'APP_CHECK_UNAVAILABLE';return typeof code==='string'&&code?code:'COMMAND_RECONCILIATION_REQUIRED';}
 function classifyState(code){if(PENDING_CODES.has(code))return 'PENDING_CONFIRMATION';if(RECOVERABLE_CODES.has(code))return 'RECOVERABLE_ERROR';return 'DEFINITIVE_ERROR';}
 const date=v=>new Date(v).toLocaleString('pt-BR',{timeZone:'America/Cuiaba'});
-export function enrollmentProfile(entries,previous,communications){
- const profile={},axes=[];
- for(const [key,value]of entries){if(key==='optionalCommunications'||key==='imageChoice')continue;if(key==='interestAxisIds'){axes.push(String(value));continue;}profile[key]=String(value).trim();}
- profile.countryCode=profile.countryCode.toUpperCase();if(profile.countryCode!=='BR')profile.stateCode='';
- if(['countryCode','stateCode','city'].some(k=>profile[k]!==String(previous[k]||'')))profile.municipalityCode='';
- if(entries.some(([k])=>k==='interestAxesAvailable')){delete profile.interestAxesAvailable;profile.interestAxisIds=axes;}
- profile.optionalCommunications=communications;return profile;
+
+export function enrollmentProfile(entries,previous={},communications=false){
+ const profile={},axes=[],declined=[];
+ let birthplaceJson='',subdivisionName='';
+ for(const [key,value]of entries){
+  if(key==='optionalCommunications'||key==='imageChoice'||key==='interestAxesAvailable')continue;
+  if(key==='interestAxisIds'){axes.push(String(value));continue;}
+  if(COMPLEMENTARY_MAP[key]){if(value)declined.push(COMPLEMENTARY_MAP[key]);continue;}
+  if(key==='birthplaceJson'){birthplaceJson=String(value||'').trim();continue;}
+  if(key==='subdivisionName'){subdivisionName=String(value||'').trim();continue;}
+  profile[key]=String(value??'').trim();
+ }
+ profile.countryCode=(profile.countryCode||'').toUpperCase();
+ if(profile.countryCode&&profile.countryCode!=='BR')profile.stateCode='';
+ if(['countryCode','stateCode','city'].some(k=>profile[k]!==String(previous?.[k]||'')))profile.municipalityCode='';
+ if(birthplaceJson&&!declined.includes('birthplace')){
+  try{
+   const parsed=JSON.parse(birthplaceJson);
+   if(parsed&&typeof parsed==='object'&&parsed.countryCode){
+    profile.birthplace={...parsed,...(subdivisionName&&!parsed.subdivisionName?{subdivisionName}:{})};
+    profile.countryCode=String(parsed.countryCode||'').toUpperCase();
+    profile.stateCode=String(parsed.stateCode||'').toUpperCase();
+    profile.city=String(parsed.municipalityName||'');
+    profile.municipalityCode=String(parsed.municipalityCode||'');
+   }
+  }catch{}
+ }
+ if(declined.includes('sex'))profile.sex='';
+ if(declined.includes('birthDate'))profile.birthDate='';
+ if(declined.includes('birthplace')){
+  profile.countryCode='';profile.stateCode='';profile.city='';profile.municipalityCode='';profile.birthplace=null;
+ }
+ if(declined.length>0||Array.isArray(previous?.declinedComplementary))profile.declinedComplementary=[...new Set(declined)];
+ if(entries.some(([k])=>k==='interestAxesAvailable'))profile.interestAxisIds=axes;
+ profile.optionalCommunications=Boolean(communications);
+ return profile;
 }
+
 export function enrollmentFieldErrors(p,today=new Date().toLocaleDateString('en-CA',{timeZone:'America/Cuiaba'})){
  const errors={};
  if(p.cpf){const n=p.cpf.replace(/[.\s-]/g,'');const digit=(size)=>{let sum=0;for(let i=0;i<size;i++)sum+=Number(n[i])*(size+1-i);const rest=(sum*10)%11;return rest===10?0:rest;};if(!/^\d{11}$/.test(n)||/^(\d)\1{10}$/.test(n)||digit(9)!==Number(n[9])||digit(10)!==Number(n[10]))errors.cpf='Informe um CPF válido.';}
  if(p.birthDate&&(!/^\d{4}-\d{2}-\d{2}$/.test(p.birthDate)||!Number.isFinite(Date.parse(p.birthDate))||new Date(p.birthDate).toISOString().slice(0,10)!==p.birthDate||p.birthDate<'1900-01-01'||p.birthDate>today))errors.birthDate='Confira a data de nascimento.';
  if(p.countryCode&&!/^[A-Z]{2}$/.test(p.countryCode))errors.countryCode='Use o código de duas letras do país, como BR.';
  if(p.stateCode&&!states.includes(p.stateCode))errors.stateCode='Selecione um estado válido.';
+ if(p.entrySemester&&!/^\d{4}\/[12]$/.test(p.entrySemester))errors.entrySemester='Use o formato AAAA/1 ou AAAA/2.';
  for(const key of ['lattes','linkedin','photoUrl'])if(p[key]&&!/^https:\/\/[^\s/@]+(?:\/[^\s]*)?$/.test(p[key]))errors[key]='Informe um link HTTPS válido.';
  if(p.instagram&&!/^@?[a-zA-Z0-9._]{1,30}$/.test(p.instagram))errors.instagram='Informe o nome do perfil no Instagram.';
  if(p.orcid&&!/^\d{4}-\d{4}-\d{4}-[\dX]{4}$/.test(p.orcid))errors.orcid='Use o formato 0000-0000-0000-0000.';
  return errors;
 }
+
 export function enrollmentHtml(v){
  if(v.terminal){const messages={DECLINED:'Seu convite foi recusado. Nenhum vínculo foi ativado.',CANCELLED:'O convite foi cancelado pela administração. Consulte a Diretoria.',EXPIRED:'O prazo deste convite expirou. Solicite o reenvio à Diretoria.',COMPLETED:'Seu cadastro foi concluído e o vínculo foi ativado.'};return '<h2>Situação do ingresso</h2><p>'+esc(messages[v.status]||'Convite indisponível.')+'</p>'+(v.status==='COMPLETED'?'<button class="primary-button" data-enrollment-enter>Entrar no Portal</button>':'');}
  const req='<span class="enrollment-required-mark" aria-hidden="true">*</span>';
- const field=(name,label,type='text',required=false)=>`<label><span>${esc(label)}${required?req:''}</span><input name="${name}" type="${type}" value="${esc(v.profile[name]||'')}" ${name==='birthDate'?'max="'+new Date().toISOString().slice(0,10)+'"':''} ${required?'required':''}><small data-field-error="${name}"></small></label>`;
+ const field=(name,label,type='text',required=false,valOverride)=> `<label><span>${esc(label)}${required?req:''}</span><input name="${name}" type="${type}" value="${esc(valOverride!==undefined?valOverride:(v.profile[name]||''))}" ${name==='birthDate'?'max="'+new Date().toISOString().slice(0,10)+'"':''} ${required?'required':''}><small data-field-error="${name}"></small></label>`;
  const terms=(v.norms||[]).map(n=>`<li><a href="${/^https:\/\//.test(n.pdfUrl)?esc(n.pdfUrl):'#'}" target="_blank" rel="noopener noreferrer">${esc(n.label)} — ${esc(n.version)}</a></li>`).join('');
- const summary=`<h2>Ingresso no GEAPA</h2><dl class="summary-grid">${v.registration.givenNames?`<dt>Nome(s)</dt><dd>${esc(v.registration.givenNames)}</dd>${Object.hasOwn(v.registration,'familyNames')?`<dt>Sobrenome(s)</dt><dd>${esc(v.registration.familyNames||'Não possui (monônimo)')}</dd>`:''}`:''}<dt>Nome completo</dt><dd>${esc(v.registration.fullName)}</dd><dt>E-mail</dt><dd>${esc(v.registration.email)}</dd><dt>RGA</dt><dd>${esc(v.registration.rga)}</dd><dt>Categoria de ingresso</dt><dd>${esc(({MEMBRO_INGRESSANTE:'Membro ingressante',MEMBRO_EFETIVO:'Membro efetivo'})[v.membershipType]||'Ainda não definida')}</dd>${v.entrySemester?`<dt>Semestre de entrada na universidade</dt><dd>${esc(v.entrySemester.year)}/${esc(v.entrySemester.semester)}</dd>`:''}<dt>Telefone/WhatsApp</dt><dd>${esc(v.registration.phone)}</dd></dl><p>Confira os dados. Se houver erro na identificação, solicite a correção à Diretoria.</p><p>Convite disponível até ${esc(date(v.expiresAt))}.</p>`;
+ const derivedEntry=v.entrySemester?`${v.entrySemester.year}/${v.entrySemester.semester}`:'';
+ const summary=`<h2>Ingresso no GEAPA</h2><dl class="summary-grid">${v.registration.givenNames?`<dt>Nome(s)</dt><dd>${esc(v.registration.givenNames)}</dd>${Object.hasOwn(v.registration,'familyNames')?`<dt>Sobrenome(s)</dt><dd>${esc(v.registration.familyNames||'Não possui (monônimo)')}</dd>`:''}`:''}<dt>Nome completo</dt><dd>${esc(v.registration.fullName)}</dd><dt>E-mail</dt><dd>${esc(v.registration.email)}</dd><dt>RGA</dt><dd>${esc(v.registration.rga)}</dd><dt>Categoria de ingresso</dt><dd>${esc(({MEMBRO_INGRESSANTE:'Membro ingressante',MEMBRO_EFETIVO:'Membro efetivo'})[v.membershipType]||'Ainda não definida')}</dd>${derivedEntry?`<dt>Semestre de entrada na universidade</dt><dd>${esc(derivedEntry)}</dd>`:''}<dt>Telefone/WhatsApp</dt><dd>${esc(v.registration.phone)}</dd></dl><p>Confira os dados. Se houver erro na identificação, solicite a correção à Diretoria.</p><p>Convite disponível até ${esc(date(v.expiresAt))}.</p>`;
  const course=v.courses?.find(c=>c.id===v.profile?.courseId);
  const courseLabel=c=>[c.name,c.institution,c.campus].filter(Boolean).join(' · ');
- const academic=course&&(v.courseConfirmed||v.courses.length===1)?'<p>'+esc(courseLabel(course))+'</p>':
-  `<label><span>Curso${req}</span><select name="courseId" required><option value="">Selecione</option>${(v.courses||[]).map(c=>`<option value="${esc(c.id)}" ${v.profile.courseId===c.id?'selected':''}>${esc(courseLabel(c))}</option>`).join('')}</select><small data-field-error="courseId"></small></label>`;
+ const academic=(course&&(v.courseConfirmed||v.courses.length===1)?'<p>'+esc(courseLabel(course))+'</p>':
+  `<label><span>Curso${req}</span><select name="courseId" required><option value="">Selecione</option>${(v.courses||[]).map(c=>`<option value="${esc(c.id)}" ${v.profile.courseId===c.id?'selected':''}>${esc(courseLabel(c))}</option>`).join('')}</select><small data-field-error="courseId"></small></label>`)
+  +(v.profile?.entrySemester||derivedEntry?'':field('entrySemester','Semestre de ingresso na graduação (AAAA/1 ou AAAA/2)','text',false,v.profile?.entrySemester||derivedEntry));
  const footer='<div class="enrollment-status-banner" role="status" aria-live="polite" data-enrollment-feedback data-enrollment-state=""></div><div class="profile-form-actions" data-enrollment-recovery-actions hidden><button type="button" class="secondary-button" data-enrollment-recover>Verificar confirmação</button></div>';
  if(v.status==='INVITED')return summary+'<p>O aceite permite completar seu cadastro. O vínculo será ativado após a conclusão.</p><div class="profile-form-actions"><button class="primary-button" data-enrollment-action="ACCEPT">Aceitar convite</button><button class="secondary-button" data-enrollment-decline>Recusar convite</button></div><div data-decline-confirm hidden><p>Confirma a recusa do convite? Seu vínculo não será ativado.</p><button class="secondary-button" data-enrollment-action="DECLINE">Confirmar recusa</button><button class="secondary-button" data-decline-back>Voltar</button></div>'+footer;
  const imageStateLabels={GRANTED:'Autorizado',DECLINED:'Não autorizado',REVOKED:'Revogado'};
  const imageCurrent=imageStateLabels[v.imageManifestation?.state]||'Não informada';
  const normCurrent=Boolean(v.normAcknowledgementCurrent??v.normAcknowledgement);
- return summary+`<p>${v.missing.length?'Pendências: '+esc(v.missing.map(k=>labels[k]||k).join(', '))+'.':'Dados obrigatórios preenchidos.'} Preencha os dados, revise as declarações e conclua em uma única etapa.</p>
+ const declined=new Set(Array.isArray(v.profile?.declinedComplementary)?v.profile.declinedComplementary:[]);
+ const sexVal=v.profile?.sex||'';
+ return summary+`<p>${v.missing.length?'Pendências: '+esc(v.missing.map(k=>labels[k]||k).join(', '))+'.':'Dados essenciais preenchidos.'} Preencha os dados, revise as declarações e conclua em uma única etapa.</p>
  <p class="enrollment-legend">Campos com <span class="enrollment-required-mark" aria-hidden="true">*</span> e a ciência das normas são obrigatórios para ingresso.</p>
+ ${v.courseEligibilityBlocked?'<p class="geapa-detail-note" role="alert">O curso vinculado não está elegível para novos ingressos no catálogo atual. Consulte a Diretoria.</p>':''}
  <form data-enrollment-form novalidate>
- <section class="member-registration-section"><h3>Dados pessoais e origem</h3><div class="member-registration-grid">${field('cpf','CPF','text',true)}${field('birthDate','Data de nascimento','date',true)}${field('countryCode','País de origem (código de duas letras)','text',true)}
- <label data-origin-state><span>Estado de origem (brasileiros)${req}</span><select name="stateCode"><option value="">Selecione</option>${states.map(s=>`<option value="${s}" ${v.profile.stateCode===s?'selected':''}>${s}</option>`).join('')}</select><small data-field-error="stateCode"></small></label>${field('city','Cidade de origem','text',true)}</div></section>
- <section class="member-registration-section"><h3>Dados acadêmicos</h3>${academic}</section>
- <section class="member-registration-section"><details><summary>Dados opcionais</summary><div class="member-registration-grid">${field('nickname','Apelido')}${v.profile.displayName&&!v.profile.nickname?field('displayName','Nome de preferência (legado)'):''}${field('instagram','Instagram')}${field('lattes','Currículo Lattes','url')}${field('orcid','ORCID')}${field('linkedin','LinkedIn','url')}${field('photoUrl','Link da foto de perfil','url')}</div><label><span>Breve histórico acadêmico</span><textarea name="academicBio" maxlength="3000">${esc(v.profile.academicBio)}</textarea></label><label class="member-registration-check"><input name="optionalCommunications" type="checkbox" ${v.profile.optionalCommunications===true?'checked':''}><span>Desejo receber comunicações não essenciais (opcional)</span></label><p>A foto de perfil e as preferências de comunicação são independentes da autorização de imagem.</p></details>
+ <section class="member-registration-section"><h3>1. Identificação civil</h3><div class="member-registration-grid">${field('cpf','CPF','text',true)}</div></section>
+ <section class="member-registration-section"><h3>2. Dados acadêmicos</h3>${academic}</section>
+ <section class="member-registration-section"><h3>3. Dados complementares e naturalidade</h3>
+ <p class="section-note">Finalidade institucional: caracterização demográfica, etária e geográfica do GEAPA e relatórios estatísticos agregados. Caso prefira, você pode optar por não informar sem qualquer impedimento ao ingresso.</p>
+ <div class="member-registration-grid">
+ <div>${field('birthDate','Data de nascimento','date',false)}<label class="member-registration-check"><input type="checkbox" name="declineBirthDate" value="true" ${declined.has('birthDate')?'checked':''}><span>Prefiro não informar data de nascimento</span></label></div>
+ <div><label><span>Sexo</span><select name="sex"><option value="">Não informado</option>${['Feminino','Masculino','Outro'].map(opt=>`<option value="${opt}" ${sexVal===opt?'selected':''}>${opt}</option>`).join('')}</select></label><label class="member-registration-check"><input type="checkbox" name="declineSex" value="true" ${declined.has('sex')?'checked':''}><span>Prefiro não informar sexo</span></label></div>
+ </div>
+ <div data-geo-picker-root>
+ <div class="member-registration-grid">
+ ${field('countryCode','País de naturalidade (código ISO, ex: BR)','text',false)}
+ <label data-origin-state><span>Estado de naturalidade (UF)</span><select name="stateCode"><option value="">Selecione</option>${states.map(s=>`<option value="${s}" ${v.profile.stateCode===s?'selected':''}>${s}</option>`).join('')}</select><small data-field-error="stateCode"></small></label>
+ ${field('city','Cidade/Município de naturalidade','text',false)}
+ </div>
+ </div>
+ <label class="member-registration-check"><input type="checkbox" name="declineBirthplace" value="true" ${declined.has('birthplace')?'checked':''}><span>Prefiro não informar naturalidade</span></label>
+ </section>
+ <section class="member-registration-section"><details><summary>4. Dados opcionais e perfil acadêmico</summary><div class="member-registration-grid">${field('socialName','Nome social (autodeclarado, opcional)')}${field('nickname','Apelido (opcional)')}${v.profile.displayName&&!v.profile.nickname?field('displayName','Nome de preferência (legado)'):''}${field('instagram','Instagram')}${field('lattes','Currículo Lattes','url')}${field('orcid','ORCID')}${field('linkedin','LinkedIn','url')}${field('photoUrl','Link da foto de perfil','url')}</div><label><span>Biografia acadêmica (opcional)</span><textarea name="academicBio" maxlength="3000">${esc(v.profile.academicBio)}</textarea></label><label><span>Histórico de atividades acadêmicas anteriores (opcional)</span><textarea name="academicHistory" maxlength="5000">${esc(v.profile.academicHistory||'')}</textarea></label><label class="member-registration-check"><input name="optionalCommunications" type="checkbox" ${v.profile.optionalCommunications===true?'checked':''}><span>Desejo receber comunicações não essenciais (opcional)</span></label><p>A foto de perfil e as preferências de comunicação são independentes da autorização de imagem.</p></details>
  ${v.interestAxes?.length?`<fieldset><legend>Eixos temáticos de interesse — opcional</legend><input type="hidden" name="interestAxesAvailable" value="true">${v.interestAxes.map(axis=>`<label class="member-registration-check"><input type="checkbox" name="interestAxisIds" value="${esc(axis.id)}" ${(v.profile.interestAxisIds||[]).includes(axis.id)?'checked':''}><span>${esc(axis.name)}</span></label>`).join('')}</fieldset>`:''}</section>
- <section class="member-registration-section"><h3>Ciência das normas institucionais — obrigatório</h3>${v.termsUnavailable?'<p>As versões vigentes estão indisponíveis no momento. Você pode salvar um rascunho e voltar para concluir.</p>':`<ul>${terms}</ul>${normCurrent?`<p class="member-registration-progress" data-norm-registered>Ciência das normas vigentes já registrada${v.normAcknowledgement?.at?' em '+esc(date(v.normAcknowledgement.at)):''}.</p>`:`${v.normAcknowledgement?'<p>As normas institucionais vigentes foram atualizadas desde sua ciência anterior em '+esc(date(v.normAcknowledgement.at))+'. Registre nova ciência para concluir.</p>':''}<label class="member-registration-check"><input type="checkbox" data-norm-ack><span>${esc(v.acknowledgement)}</span></label><small data-field-error="normAck"></small>`}`}</section>
- ${v.imageTerm?`<section class="member-registration-section"><h3>Uso de imagem, voz e nome — opcional</h3><p>${esc(v.imageTerm.text)}</p><p>Finalidade: ${esc(v.imageTerm.purpose)}</p><p>Esta manifestação é opcional e independente da ciência das normas. Recusar ou revogar não impede seu ingresso.</p><p>Manifestação atual: <strong>${esc(imageCurrent)}</strong></p><fieldset class="member-registration-modalities"><legend>Escolha opcional sobre uso de imagem</legend><label class="member-registration-modality"><input type="radio" name="imageChoice" value="GRANTED"><span class="member-registration-modality-title">Autorizo expressamente o uso descrito acima</span><span class="member-registration-modality-desc">Sua permissão para divulgação institucional nas finalidades informadas.</span></label><label class="member-registration-modality"><input type="radio" name="imageChoice" value="DECLINED"><span class="member-registration-modality-title">Não autorizo o uso de imagem, voz e nome</span><span class="member-registration-modality-desc">Você ingressa normalmente sem conceder autorização de imagem.</span></label>${v.imageManifestation?.state==='GRANTED'?'<label class="member-registration-modality"><input type="radio" name="imageChoice" value="REVOKED"><span class="member-registration-modality-title">Revogar autorização concedida anteriormente</span></label>':''}</fieldset></section>`:''}
+ <section class="member-registration-section"><h3>5. Ciência das normas institucionais — obrigatório</h3>${v.termsUnavailable?'<p>As versões vigentes estão indisponíveis no momento. Você pode salvar um rascunho e voltar para concluir.</p>':`<ul>${terms}</ul>${normCurrent?`<p class="member-registration-progress" data-norm-registered>Ciência das normas vigentes já registrada${v.normAcknowledgement?.at?' em '+esc(date(v.normAcknowledgement.at)):''}.</p>`:`${v.normAcknowledgement?'<p>As normas institucionais vigentes foram atualizadas desde sua ciência anterior em '+esc(date(v.normAcknowledgement.at))+'. Registre nova ciência para concluir.</p>':''}<label class="member-registration-check"><input type="checkbox" data-norm-ack><span>${esc(v.acknowledgement)}</span></label><small data-field-error="normAck"></small>`}`}</section>
+ ${v.imageTerm?`<section class="member-registration-section"><h3>6. Uso de imagem, voz e nome — opcional</h3><p>${esc(v.imageTerm.text)}</p><p>Finalidade: ${esc(v.imageTerm.purpose)}</p><p>Esta manifestação é opcional e independente da ciência das normas. Recusar ou revogar não impede seu ingresso.</p><p>Manifestação atual: <strong>${esc(imageCurrent)}</strong></p><fieldset class="member-registration-modalities"><legend>Escolha opcional sobre uso de imagem</legend><label class="member-registration-modality"><input type="radio" name="imageChoice" value="GRANTED"><span class="member-registration-modality-title">Autorizo expressamente o uso descrito acima</span><span class="member-registration-modality-desc">Sua permissão para divulgação institucional nas finalidades informadas.</span></label><label class="member-registration-modality"><input type="radio" name="imageChoice" value="DECLINED"><span class="member-registration-modality-title">Não autorizo o uso de imagem, voz e nome</span><span class="member-registration-modality-desc">Você ingressa normalmente sem conceder autorização de imagem.</span></label>${v.imageManifestation?.state==='GRANTED'?'<label class="member-registration-modality"><input type="radio" name="imageChoice" value="REVOKED"><span class="member-registration-modality-title">Revogar autorização concedida anteriormente</span></label>':''}</fieldset></section>`:''}
  ${v.admissionApprovalPending?'<p role="status">Você pode salvar seu rascunho. A confirmação definitiva do ingresso aguarda análise institucional.</p>':`<p class="enrollment-submit-hint">Ao concluir, seus dados, a ciência das normas e suas manifestações serão registrados em uma única etapa.</p>`}
  <div class="profile-form-actions"><button type="button" class="primary-button" data-enrollment-action="COMPLETE" data-enrollment-submit-all ${v.termsUnavailable||v.admissionApprovalPending?'disabled':''}>Concluir cadastro e confirmar ingresso</button><button type="submit" class="secondary-button" data-enrollment-save-draft>Salvar rascunho</button><button type="button" class="secondary-button" data-enrollment-reload>Atualizar situação</button></div></form>${footer}`;
 }
- export function createEnrollmentView({target,client,auth,onActivated}){
- let data=null,dirty=false,busy=false,serial=0,active=false,pendingAction=null,pendingFormSnapshot=null;
- const clear=()=>{serial++;data=null;dirty=false;busy=false;active=false;pendingAction=null;pendingFormSnapshot=null;target.replaceChildren();};
+
+export function createEnrollmentView({target,client,auth,onActivated}){
+ let data=null,dirty=false,busy=false,serial=0,active=false,pendingAction=null,pendingFormSnapshot=null,geoHandle=null;
+ const clear=()=>{geoHandle?.destroy?.();geoHandle=null;serial++;data=null;dirty=false;busy=false;active=false;pendingAction=null;pendingFormSnapshot=null;target.replaceChildren();};
  const setStatus=(state,message,showRecover=false)=>{
   const box=target.querySelector('[data-enrollment-feedback]');
   if(box){box.dataset.enrollmentState=state||'';box.textContent=message||'';}
@@ -90,10 +149,34 @@ export function enrollmentHtml(v){
   if(recWrap)recWrap.hidden=!showRecover;
  };
  const feedback=message=>setStatus('',message,false);
- function render(){target.innerHTML=enrollmentHtml(data);dirty=false;adaptOrigin();}
+ function mountGeo(){
+  geoHandle?.destroy?.();geoHandle=null;
+  const form=target.querySelector('[data-enrollment-form]');
+  const root=target.querySelector('[data-geo-picker-root]');
+  const picker=globalThis.PortalGeoPicker;
+  if(!form||!root||!picker?.mountGeoPicker||data?.terminal||data?.status==='INVITED')return;
+  const declineEl=form.elements.declineBirthplace;
+  const initial=data.profile?.birthplace||{
+   countryCode:data.profile?.countryCode||'BR',
+   stateCode:data.profile?.stateCode||null,
+   municipalityCode:data.profile?.municipalityCode||null,
+   municipalityName:data.profile?.city||null
+  };
+  void picker.mountGeoPicker(root,{
+   initial,
+   disabled:Boolean(declineEl?.checked),
+   onChange:()=>{dirty=true;}
+  }).then(handle=>{
+   if(!active||!target.contains(root)){handle.destroy();return;}
+   geoHandle=handle;
+  }).catch(()=>{});
+ }
+ function render(){geoHandle?.destroy?.();geoHandle=null;target.innerHTML=enrollmentHtml(data);dirty=false;adaptOrigin();mountGeo();}
  function profileChanged(next,prev){
   for(const k of Object.keys(next||{})){
    if(k==='municipalityCode')continue;
+   if(k==='birthplace'){if(JSON.stringify(next?.[k]||null)!==JSON.stringify(prev?.[k]||null))return true;continue;}
+   if(k==='declinedComplementary'){if([...(next?.[k]||[])].join('\u0000')!==[...(prev?.[k]||[])].join('\u0000'))return true;continue;}
    if(k==='interestAxisIds'){if([...(next?.interestAxisIds||[])].join('\u0000')!==[...(prev?.interestAxisIds||[])].join('\u0000'))return true;continue;}
    if(k==='optionalCommunications'){if(Boolean(next?.[k])!==Boolean(prev?.[k]))return true;continue;}
    if(String(next?.[k]??'')!==String(prev?.[k]??''))return true;
@@ -105,6 +188,7 @@ export function enrollmentHtml(v){
   if(!form||!dirty)return null;
   return {
    values:Object.fromEntries([...form.elements].filter(el=>el.name&&el.type!=='checkbox'&&el.type!=='radio'&&el.type!=='hidden').map(el=>[el.name,el.value])),
+   declinedComplementary:Object.keys(COMPLEMENTARY_MAP).filter(k=>Boolean(form.elements[k]?.checked)).map(k=>COMPLEMENTARY_MAP[k]),
    optionalCommunications:Boolean(form.elements.optionalCommunications?.checked),
    interestAxisIds:[...form.querySelectorAll('input[name="interestAxisIds"]:checked')].map(el=>el.value),
    normAck:Boolean(target.querySelector('[data-norm-ack]')?.checked),
@@ -123,13 +207,28 @@ export function enrollmentHtml(v){
    const el=form.elements[name];
    if(el&&typeof el.value==='string')el.value=val;
   }
+  const declinedSet=new Set(draft.declinedComplementary||[]);
+  for(const [name,compKey] of Object.entries(COMPLEMENTARY_MAP)){
+   if(form.elements[name])form.elements[name].checked=declinedSet.has(compKey);
+  }
   if(form.elements.optionalCommunications)form.elements.optionalCommunications.checked=draft.optionalCommunications;
   const axes=new Set(draft.interestAxisIds||[]);
   form.querySelectorAll('input[name="interestAxisIds"]').forEach(el=>{el.checked=axes.has(el.value);});
   restoreSelections(draft);
   dirty=true;adaptOrigin();
  }
- function adaptOrigin(){const form=target.querySelector('form'),state=form?.querySelector('[data-origin-state]');if(state)state.hidden=!!form.elements.countryCode.value.trim()&&form.elements.countryCode.value.trim().toUpperCase()!=='BR';}
+ function adaptOrigin(){
+  const form=target.querySelector('form');if(!form)return;
+  const state=form.querySelector('[data-origin-state]');
+  if(state&&form.elements.countryCode)state.hidden=!!form.elements.countryCode.value.trim()&&form.elements.countryCode.value.trim().toUpperCase()!=='BR';
+  for(const [chkName,targetNames] of [['declineSex',['sex']],['declineBirthDate',['birthDate']],['declineBirthplace',['countryCode','stateCode','city']]]){
+   const chk=form.elements[chkName];
+   if(chk){
+    for(const tName of targetNames){if(form.elements[tName])form.elements[tName].disabled=chk.checked;}
+    if(chkName==='declineBirthplace'&&geoHandle)geoHandle.setDisabled(chk.checked);
+   }
+  }
+ }
  async function load(open=false,{preserveDraft=false}={}){
   const draft=preserveDraft?captureFormDraft():null;
   const ticket=auth.capture(),version=++serial;
@@ -172,7 +271,7 @@ export function enrollmentHtml(v){
    }
    if(result?.status==='COMPLETED'||result?.dto?.receipt?.state==='COMPLETED'){
     const currentDraft=captureFormDraft();
-    const profileEq=(a,b)=>JSON.stringify({v:a?.values,o:a?.optionalCommunications,x:a?.interestAxisIds})===JSON.stringify({v:b?.values,o:b?.optionalCommunications,x:b?.interestAxisIds});
+    const profileEq=(a,b)=>JSON.stringify({v:a?.values,o:a?.optionalCommunications,x:a?.interestAxisIds,d:a?.declinedComplementary})===JSON.stringify({v:b?.values,o:b?.optionalCommunications,x:b?.interestAxisIds,d:b?.declinedComplementary});
     const hasNewerEdits=Boolean(currentDraft)&&(actionKind!=='SAVE'||!pendingFormSnapshot||!profileEq(currentDraft,pendingFormSnapshot));
     pendingAction=null;pendingFormSnapshot=null;
     if(actionKind==='COMPLETE'){
@@ -254,14 +353,14 @@ export function enrollmentHtml(v){
   const normChecked=Boolean(normAckEl?.checked);
   const imageChoice=target.querySelector('input[name="imageChoice"]:checked')?.value||'';
   if(finish){
-   const reqKeys=new Set(data.missing||[]);
-   for(const k of ['cpf','birthDate','countryCode','city','courseId']){
-    if(String(data.profile?.[k]??'').trim()&&(k!=='courseId'||form.elements.courseId))reqKeys.add(k);
-   }
-   if(profile.countryCode==='BR')reqKeys.add('stateCode');
+   const reqKeys=new Set((data.missing||[]).filter(k=>ESSENTIAL_KEYS.has(k)));
+   if(String(data.profile?.cpf??'').trim()||reqKeys.has('cpf')||(data.missing||[]).includes('cpf'))reqKeys.add('cpf');
+   if(form.elements.courseId&&(String(data.profile?.courseId??'').trim()||(data.missing||[]).includes('courseId')))reqKeys.add('courseId');
    for(const k of reqKeys){
-    if(k==='stateCode'&&profile.countryCode!=='BR')continue;
     if(!String(profile[k]??'').trim()&&!fieldErrs[k])fieldErrs[k]='Preencha este campo obrigatório.';
+   }
+   if(!profile.declinedComplementary?.includes('birthplace')&&profile.countryCode==='BR'&&!String(profile.stateCode??'').trim()&&!fieldErrs.stateCode){
+    fieldErrs.stateCode='Selecione o estado (obrigatório quando país for BR).';
    }
   }
   const normMissing=finish&&!normAlreadyAccepted&&!normChecked;
@@ -328,7 +427,7 @@ export function enrollmentHtml(v){
     if(state==='PENDING_CONFIRMATION')pendingAction=activeKind;
     setStatus(state,errors[code]||('Não foi possível confirmar a operação ('+code+'). Os campos foram preservados.'),state==='PENDING_CONFIRMATION');
     if(activeKind==='COMPLETE'&&code==='VALIDATION_ERROR'){
-     for(const name of data?.missing||[]){const el=target.querySelector('[data-field-error="'+name+'"]');if(el)el.textContent='Preencha este campo obrigatório.';}
+     for(const name of (data?.missing||[]).filter(k=>ESSENTIAL_KEYS.has(k))){const el=target.querySelector('[data-field-error="'+name+'"]');if(el)el.textContent='Preencha este campo obrigatório.';}
     }
    }
   }finally{busy=false;if(version===serial)target.querySelectorAll('button').forEach(b=>b.disabled=b.dataset.enrollmentAction==='COMPLETE'&&!!(data?.termsUnavailable||data?.admissionApprovalPending));}
@@ -343,5 +442,3 @@ export function enrollmentHtml(v){
  });
  return {open:()=>load(true),load:()=>load(false),verifyPending,clear,get active(){return active;},get busy(){return busy;}};
 }
-
-

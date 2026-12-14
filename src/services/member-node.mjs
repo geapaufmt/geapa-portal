@@ -99,5 +99,5 @@ export function createMemberNode({auth,db,storage,config,fetchImpl=fetch,attest}
    throw e;
   }finally{active.delete(name);}
  }
- return {approval:async params=>(await request('memberRegistrationApproval',params)).result,binding,execute,scope,pendingEnrollment,recoverEnrollment,async enrollment(action){if(!config.enabled||config.admissionsEnabled===false)return null;const v=await request(action==='open'?'memberEnrollmentOpen':'memberEnrollmentRead',{},auth.capture(),true);return v.result;},dispose(){clear();auth.listeners?.delete(clear);}};
+ return {approval:async params=>(await request('memberRegistrationApproval',params)).result,inspectRga:async params=>(await request('memberInspectRga',params)).result,courseCatalog:async(phase,payload)=>{const action={preview:'memberCourseCatalogPreview',execute:'memberCourseCatalogExecute',status:'memberCourseCatalogStatus'}[phase];need(Boolean(action),'COMMAND_PAYLOAD_INVALID');return (await request(action,payload)).result;},binding,execute,scope,pendingEnrollment,recoverEnrollment,async enrollment(action){if(!config.enabled||config.admissionsEnabled===false)return null;const v=await request(action==='open'?'memberEnrollmentOpen':'memberEnrollmentRead',{},auth.capture(),true);return v.result;},dispose(){clear();auth.listeners?.delete(clear);}};
 }

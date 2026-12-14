@@ -28,7 +28,7 @@
     state.loading = true;var epoch=state.epoch;
     renderShell('<p class="empty-state">Carregando solicitações cadastrais...</p>');
     api.apiGet('/admin/correcoes-cadastrais', {
-      cursor: state.cursors[state.page-1]||null,status:state.filters.status||'',field:({NOME_COMPLETO:'displayName',NOMES_PROPRIOS:'givenNames',SOBRENOMES:'familyNames',CPF:'cpf',RGA:'rga',DATA_NASCIMENTO:'birthDate',PAIS_ORIGEM:'countryCode',CURSO_ID:'courseId'})[state.filters.campo]||''
+      cursor: state.cursors[state.page-1]||null,status:state.filters.status||'',field:({NOME_COMPLETO:'displayName',NOMES_PROPRIOS:'givenNames',SOBRENOMES:'familyNames',CPF:'cpf',RGA:'rga',DATA_NASCIMENTO:'birthDate',PAIS_ORIGEM:'countryCode',CURSO_ID:'courseId',SEMESTRE_INGRESSO:'entrySemester'})[state.filters.campo]||''
     }).then(function response(result) {
       if(epoch!==state.epoch)return; if (!result || result.ok !== true) throw new Error(result && result.message || 'Não foi possível carregar as solicitações.');
       state.items = Array.isArray(result.data && result.data.solicitacoes) ? result.data.solicitacoes : [];
@@ -42,7 +42,7 @@
 
   function render() {
     var ds=global.PortalDesign,count=[state.filters.status,state.filters.campo].filter(Boolean).length;
-    renderShell('<form class="geapa-list-toolbar-box" data-admin-corrections-filter>'+ds.filters('<label>Buscar pessoa<input type="search" name="pessoa" value="'+escape(state.filters.pessoa||'')+'" placeholder="Nome nesta página"></label>','',select('status','Status',['','PENDENTE','EM_ANALISE','COMPLEMENTO_SOLICITADO','INDEFERIDA','CANCELADA','APLICADA'])+select('campo','Campo',['','NOMES_PROPRIOS','SOBRENOMES','NOME_COMPLETO','CPF','RGA','DATA_NASCIMENTO','PAIS_ORIGEM','CURSO_ID']),count,count>0,'<div class="portal-filter-actions"><button type="button" data-admin-corrections-clear>Limpar filtros</button></div>')+'<button class="primary-button" type="submit">Aplicar busca e filtros</button></form><p class="geapa-detail-note">Busca por nome nesta página. Status e campo consultam a fila autorizada. Dados pessoais permanecem mascarados.</p><div class="geapa-results" role="status"><span><strong>'+state.items.length+'</strong> solicitações exibidas</span><span>Página '+state.page+'</span></div>'+(state.items.length?cards(state.items):ds.emptyState({title:'Nenhuma solicitação encontrada',description:'Ajuste os filtros ou aguarde novas solicitações de correção cadastral.'}))+pagination());
+    renderShell('<form class="geapa-list-toolbar-box" data-admin-corrections-filter>'+ds.filters('<label>Buscar pessoa<input type="search" name="pessoa" value="'+escape(state.filters.pessoa||'')+'" placeholder="Nome nesta página"></label>','',select('status','Status',['','PENDENTE','EM_ANALISE','COMPLEMENTO_SOLICITADO','INDEFERIDA','CANCELADA','APLICADA'])+select('campo','Campo',['','NOMES_PROPRIOS','SOBRENOMES','NOME_COMPLETO','CPF','RGA','DATA_NASCIMENTO','PAIS_ORIGEM','CURSO_ID','SEMESTRE_INGRESSO']),count,count>0,'<div class="portal-filter-actions"><button type="button" data-admin-corrections-clear>Limpar filtros</button></div>')+'<button class="primary-button" type="submit">Aplicar busca e filtros</button></form><p class="geapa-detail-note">Busca por nome nesta página. Status e campo consultam a fila autorizada. Dados pessoais permanecem mascarados.</p><div class="geapa-results" role="status"><span><strong>'+state.items.length+'</strong> solicitações exibidas</span><span>Página '+state.page+'</span></div>'+(state.items.length?cards(state.items):ds.emptyState({title:'Nenhuma solicitação encontrada',description:'Ajuste os filtros ou aguarde novas solicitações de correção cadastral.'}))+pagination());
   }
 
   function renderShell(content) {
@@ -53,7 +53,7 @@
   }
   function cards(items){var ds=global.PortalDesign;return '<div class="geapa-record-grid geapa-correction-grid">'+items.map(function(item){var nome=(item.pessoa&&item.pessoa.nomeExibicao)||'Pessoa não identificada';var statusHtml=ds.statusBadge?ds.statusBadge(label(item.status),ds.statusToneFor(item.status,'correction')):ds.badge(label(item.status));return '<article class="geapa-record geapa-review-card" data-geapa-card tabindex="0" aria-label="Correção de '+escape(label(item.campo))+' para '+escape(nome)+'"><div class="geapa-record-head"><div><button type="button" class="geapa-record-title" data-geapa-primary data-admin-correction-detail="'+escape(item.id)+'">'+escape(nome)+'</button><small class="geapa-record-subid">'+escape(label(item.campo))+'</small></div>'+statusHtml+'</div>'+person(item)+'<dl class="geapa-record-facts">'+ds.fact('Solicitada em',formatDate(item.solicitadoEm))+ds.fact('Valor atual',item.valorAtualMascarado)+ds.fact('Valor solicitado',item.valorSolicitadoMascarado)+'</dl><div class="geapa-record-foot"><span class="geapa-record-subid">'+escape(item.id)+'</span><button type="button" class="secondary-button compact-button" data-admin-correction-detail="'+escape(item.id)+'">Analisar solicitação</button></div></article>';}).join('')+'</div>';}
 
-  function open(idSolicitacao, revelarDados) {
+  function open(idSolicitacao, revelarDados, purpose) {
     if (!idSolicitacao) return;
     var epoch=state.epoch,read=++state.detailRead;
     var modal = document.getElementById('admin-correction-modal');
@@ -62,9 +62,9 @@
     modal.setAttribute('data-geapa-protect-draft','');modal.removeAttribute('data-geapa-dirty');content.innerHTML = '<p class="empty-state">Carregando detalhe autorizado...</p>';
     global.PortalDesign.openDetailDialog(modal,function(){state.detailRead++;state.selected=null;content.replaceChildren();});
     state.selected=null;
-    return api.apiGet('/admin/correcoes-cadastrais/detalhe', {
-      idSolicitacao: idSolicitacao, revelarDados: revelarDados === true
-    }).then(function response(result) {
+    var reqParams = { idSolicitacao: idSolicitacao, revelarDados: revelarDados === true };
+    if (revelarDados === true && purpose) reqParams.purpose = purpose;
+    return api.apiGet('/admin/correcoes-cadastrais/detalhe', reqParams).then(function response(result) {
       if(epoch!==state.epoch||read!==state.detailRead||modal.hidden)return;if (!result || result.ok !== true || !result.data) throw new Error('Detalhe cadastral indisponível.');
       state.selected = result.data;
       renderDetail(result.data);
@@ -78,8 +78,11 @@
     var content = document.getElementById('admin-correction-modal-content');
     if (!content || !item) return;
     var canApply = false;
+    var isCpfItem = item.field === 'cpf' || item.campo === 'CPF';
+    var correctionPurposes = [['CIVIL_IDENTITY_VERIFICATION','Conferência de identidade civil'],['CADASTRAL_REGULARIZATION','Regularização cadastral'],['DUPLICATE_VERIFICATION','Verificação de duplicidade'],['INGRESS_PROCEDURES','Procedimentos de ingresso'],['TENURE_MANAGEMENT','Gestão de vínculos']];
     var revealAction = item.requerRevelacao && !item.dadosRevelados
-      ? '<button class="secondary-button" type="button" data-admin-correction-reveal>Exibir dados para análise</button><p class="section-note">A autorização será verificada novamente e a visualização ficará registrada.</p>'
+      ? (isCpfItem ? '<label><span>Finalidade institucional para visualização do CPF</span><select name="purpose" data-admin-correction-purpose>' + correctionPurposes.map(function(p){ return '<option value="'+escape(p[0])+'">'+escape(p[1])+'</option>'; }).join('') + '</select></label>' : '')
+        + '<button class="secondary-button" type="button" data-admin-correction-reveal>Exibir dados para análise</button><p class="section-note">A autorização será verificada novamente e a visualização ficará registrada.</p>'
       : '';
     var history = Array.isArray(item.historicoDecisoes) && item.historicoDecisoes.length
       ? '<div class="admin-correction-history"><h3>Histórico de decisões</h3>' + item.historicoDecisoes.map(function event(row) {
@@ -126,7 +129,8 @@
     if (detail) open(detail.dataset.adminCorrectionDetail, false);
     if (event.target.closest('[data-admin-correction-close]')) close();
     if (event.target.closest('[data-admin-correction-reveal]') && state.selected && global.confirm('Exibir os dados completos necessários para análise? Esta visualização será auditada.')) {
-      open(state.selected.id, true);
+      var purposeSel = document.querySelector('[data-admin-correction-purpose]');
+      open(state.selected.id, true, purposeSel ? purposeSel.value : undefined);
     }
     if (event.target.closest('[data-admin-corrections-clear]')) { state.filters = {}; state.page = 1;state.cursors=[null]; load(); }
     if (event.target.closest('[data-admin-correction-apply]') && state.selected && global.confirm('Aplicar esta correção aprovada na fonte oficial?')) {
@@ -151,7 +155,7 @@
   function close(force=false) {if(state.saving&&!force)return;var modal=document.getElementById('admin-correction-modal');global.PortalDesign.closeDetailDialog(modal,force);}
   function select(name, text, values) { return '<label><span>' + escape(text) + '</span><select name="' + name + '">' + values.map(function option(v) { return '<option value="' + escape(v) + '"' + (String(state.filters[name] || '') === v ? ' selected' : '') + '>' + escape(v ? label(v) : 'Todos') + '</option>'; }).join('') + '</select></label>'; }
   function pagination() { var p = state.pagination || {}; if (Number(p.totalPaginas || 1) <= 1) return ''; return '<div class="portal-pagination"><button class="secondary-button compact-button" data-admin-corrections-page="' + Math.max(state.page - 1, 1) + '"' + (state.page <= 1 ? ' disabled' : '') + '>Anterior</button><span>Página ' + state.page + ' de ' + p.totalPaginas + '</span><button class="secondary-button compact-button" data-admin-corrections-page="' + Math.min(state.page + 1, p.totalPaginas) + '"' + (state.page >= p.totalPaginas ? ' disabled' : '') + '>Próxima</button></div>'; }
-  function label(v) { var map = { NOMES_PROPRIOS: 'Nome(s)', SOBRENOMES: 'Sobrenome(s)', NOME_COMPLETO: 'Nome completo', DATA_NASCIMENTO: 'Data de nascimento', PAIS_ORIGEM: 'País de origem', CURSO_ID: 'Curso' }; return map[v] || String(v || '').replace(/_/g, ' ').toLowerCase().replace(/(^|\s)\S/g, function c(x) { return x.toUpperCase(); }); }
+  function label(v) { var map = { NOMES_PROPRIOS: 'Nome(s)', SOBRENOMES: 'Sobrenome(s)', NOME_COMPLETO: 'Nome completo', DATA_NASCIMENTO: 'Data de nascimento', PAIS_ORIGEM: 'País de origem', CURSO_ID: 'Curso', SEMESTRE_INGRESSO: 'Semestre de ingresso acadêmico' }; return map[v] || String(v || '').replace(/_/g, ' ').toLowerCase().replace(/(^|\s)\S/g, function c(x) { return x.toUpperCase(); }); }
   function formatDate(v) { if (global.PortalDesign && typeof global.PortalDesign.formatDateTimePtBr === 'function') return global.PortalDesign.formatDateTimePtBr(v, '-'); var d = new Date(v); return isNaN(d.getTime()) ? String(v || '-') : d.toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }); }
   function chip(v) { var ds = global.PortalDesign; return ds && ds.statusBadge ? ds.statusBadge(label(v), ds.statusToneFor(v, 'correction')) : '<span class="status-pill">' + value(label(v)) + '</span>'; }
   function person(item) { var p = item && item.pessoa || {}; return '<div class="admin-correction-person-lines"><strong>' + value(p.nomeExibicao || 'Pessoa não identificada') + '</strong>' + (p.institutionalCode ? '<span>Código GEAPA: ' + value(p.institutionalCode) + '</span>' : '') + '<span>RGA: ' + value(p.rgaMascarado) + '</span><span>E-mail: ' + value(p.emailMascarado) + '</span></div>'; }
