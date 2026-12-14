@@ -8,9 +8,10 @@ export type DirectoryPerson={idPessoa:string;displayLabel:string;givenNames?:str
 export type CadastralDetail={schemaVersion:'people-cadastral-detail-v1';idPessoa:string;institutionalCode?:string|null;purpose?:string;legalBasis?:string;authorizedFields:string[];canRevealCpf:boolean;cpfRevealed:boolean;fields:Record<string,unknown>};
 export type CadastralPanelState={status:'idle'|'loading'|'ready'|'error';message?:string;data?:CadastralDetail;revealedVisible?:boolean;purpose?:string;cpfPending?:boolean};
 const labels:Record<string,string>={MEMBER:'Membros',EGRESS:'Egressos',ACADEMIC:'Colaboradores acadêmicos',EXTERNAL:'Participantes externos',UNCLASSIFIED:'Relação a conferir',MEMBRO_EFETIVO:'Membro efetivo',MEMBRO_INGRESSANTE:'Membro ingressante',MEMBRO_EM_ESPERA:'Membro em espera',SUSPENSO:'Suspenso',DESLIGADO:'Desligado',EGRESSO:'Egresso',SEM_VINCULO:'Sem vínculo de membro vigente',PRESIDENTE:'Presidente',VICE_PRESIDENTE:'Vice-Presidente',DIRETOR_ADMINISTRATIVO:'Diretoria Administrativa',DIRETOR_RECURSOS_HUMANOS:'Diretoria de Recursos Humanos',TESOUREIRO:'Diretoria Financeira',DIRETOR_COMUNICACAO:'Diretoria de Comunicação',DIRETOR_EXTENSAO:'Diretoria de Extensão',DIRETOR_EVENTOS:'Diretoria de Eventos',DIRETOR_TEMPORARIO:'Diretor Temporário',SECRETARIO_EXECUTIVO:'Secretaria Executiva',SECRETARIO_GERAL:'Secretaria Geral',CONSELHEIRO_CONSULTIVO:'Conselho Consultivo',ASSESSOR_ADMINISTRATIVO_1:'Assessoria Administrativa',ASSESSOR_ADMINISTRATIVO_2:'Assessoria Administrativa II',ASSESSOR_COMUNICACAO_1:'Assessoria de Comunicação I',ASSESSOR_COMUNICACAO_2:'Assessoria de Comunicação II',ASSESSOR_EVENTOS_1:'Assessoria de Eventos',ASSESSOR_EXTENSAO_1:'Assessoria de Extensão',ASSESSOR_FINANCEIRO_1:'Assessoria Financeira',COORDINATOR:'Coordenação',ACADEMIC_COLLABORATOR:'Colaboração acadêmica',EXTERNAL_PARTICIPANT:'Participação externa',PROFESSOR:'Professor',ADVISOR:'Orientador',SPEAKER:'Palestrante',INGRESSO:'Ingresso',EFETIVACAO:'Efetivação',ESPERA:'Colocação em espera',SUSPENSAO:'Suspensão',DESLIGAMENTO:'Desligamento',RETORNO:'Retorno ao grupo',RETIFICACAO:'Retificação cadastral'};
-const CADASTRAL_PURPOSES:readonly [string,string][]=[['ADMINISTRATIVE_CADASTRAL_CONSULTATION','Consulta cadastral administrativa ordinária'],['HR_MEMBER_MANAGEMENT','Gestão de vínculos e recursos humanos'],['CERTIFICATION_AND_DOCUMENTS','Emissão de atos e documentos institucionais'],['ACADEMIC_VERIFICATION','Conferência acadêmica institucional'],['REGULATORY_COMPLIANCE','Atendimento a exigência institucional']];
-const MISSING_FIELD_LABELS:Record<string,string>={cpf:'CPF',birthDate:'Data de nascimento',countryCode:'País de origem',city:'Cidade',stateCode:'UF',courseId:'Curso'};
+const CADASTRAL_PURPOSES:readonly [string,string][]=[['CIVIL_IDENTITY_VERIFICATION','Conferência de identidade civil'],['CADASTRAL_REGULARIZATION','Regularização cadastral'],['DUPLICATE_VERIFICATION','Verificação de duplicidade'],['INGRESS_PROCEDURES','Procedimentos de ingresso'],['TENURE_MANAGEMENT','Gestão de vínculos'],['DOCUMENT_AND_CERTIFICATE_ISSUANCE','Emissão de documentos e certificados']];
+const MISSING_FIELD_LABELS:Record<string,string>={givenNames:'Nome(s)',cpf:'CPF',rga:'RGA',courseId:'Curso',entrySemester:'Semestre de ingresso',phone:'Telefone/WhatsApp',contactEmail:'E-mail de contato',sex:'Sexo',birthDate:'Data de nascimento',birthplace:'Naturalidade',countryCode:'País de origem',city:'Cidade',stateCode:'UF'};
 const BINDING_STATUS_LABELS:Record<string,string>={VINCULADA:'Conta Google vinculada',NAO_VINCULADA:'Sem conta vinculada',REVOGADA:'Vínculo de conta revogado'};
+const PHONE_STATUS_LABELS:Record<string,string>={CONFIRMED:'Confirmado',HISTORICAL_UNCONFIRMED:'Histórico (aguardando confirmação)',MISSING:'Não cadastrado'};
 export const personLabel=(value:string)=>labels[value]||value.replaceAll('_',' ');
 const date=(v:string|null|undefined)=>formatDatePtBr(v??null,'Não informado');
 export function peopleCards(items:DirectoryPerson[]):string {
@@ -31,16 +32,24 @@ export function renderCadastralPanel(state:CadastralPanelState):string {
   if(val===null||val===undefined||val==='')return `<div><dt>${esc(label)}</dt><dd><span class="geapa-field-state">Não cadastrado</span></dd></div>`;
   return `<div><dt>${esc(label)}</dt><dd>${esc(format?format(val):String(val))}</dd></div>`;
  };
- const courseHtml=row('Curso','course',(v:any)=>typeof v==='object'&&v?(v.name||v.id||'Não informado'):String(v));
- const comp=fields.profileCompleteness as {complete?:boolean;missingFields?:string[]}|null|undefined;
+ const courseHtml=row('Curso','course',(v:any)=>typeof v==='object'&&v?([v.name||v.id,v.institution,v.campus].filter(Boolean).join(' · ')||'Não informado'):String(v));
+ const comp=fields.profileCompleteness as {complete?:boolean;status?:string;essentialMissing?:string[];complementaryMissing?:string[];missingFields?:string[]}|null|undefined;
  const completenessHtml=row('Preenchimento cadastral','profileCompleteness',()=>{
   if(!comp||typeof comp!=='object')return 'Não disponível';
-  if(comp.complete)return 'Completo';
-  const missing=(comp.missingFields||[]).map(k=>MISSING_FIELD_LABELS[k]||k).join(', ');
-  return missing?`Incompleto (faltam: ${missing})`:'Incompleto';
+  if(comp.status==='COMPLETE'||comp.complete)return 'Cadastro completo';
+  if(comp.status==='VALID_COMPLEMENTARY_PENDING'){
+   const cm=(comp.complementaryMissing||[]).map(k=>MISSING_FIELD_LABELS[k]||k).join(', ');
+   return cm?`Cadastro válido (complementares pendentes: ${cm})`:'Cadastro válido (complementares pendentes)';
+  }
+  const em=(comp.essentialMissing||comp.missingFields||[]).map(k=>MISSING_FIELD_LABELS[k]||k).join(', ');
+  return em?`Pendências essenciais (${em})`:'Incompleto';
  });
  const bindingHtml=row('Conta vinculada','accountBindingStatus',(v:unknown)=>BINDING_STATUS_LABELS[String(v)]||String(v));
- const selectedPurpose=CADASTRAL_PURPOSES.some(([k])=>k===state.purpose)?state.purpose!:'ADMINISTRATIVE_CADASTRAL_CONSULTATION';
+ const allowedReveal=(d as {allowedRevealPurposes?:string[]}).allowedRevealPurposes;
+ const purposeOptions=Array.isArray(allowedReveal)&&allowedReveal.length
+  ?CADASTRAL_PURPOSES.filter(([k])=>allowedReveal.includes(k))
+  :CADASTRAL_PURPOSES.slice(0,5);
+ const selectedPurpose=purposeOptions.some(([k])=>k===state.purpose)?state.purpose!:(purposeOptions[0]?.[0]||'CIVIL_IDENTITY_VERIFICATION');
  const revealedCpf=d.cpfRevealed&&state.revealedVisible===true&&typeof fields.cpf==='string'?fields.cpf:null;
  let cpfBlock='';
  if(revealedCpf){
@@ -50,13 +59,14 @@ export function renderCadastralPanel(state:CadastralPanelState):string {
    ?'<div><dt>CPF</dt><dd><span class="geapa-field-state">Não cadastrado</span></dd></div>'
    :row('CPF','cpfMasked');
   const action=d.canRevealCpf
-   ?`<div class="geapa-cadastral-cpf-row"><label>Finalidade institucional<select name="purpose" data-cadastral-purpose>${CADASTRAL_PURPOSES.map(([k,l])=>`<option value="${esc(k)}"${k===selectedPurpose?' selected':''}>${esc(l)}</option>`).join('')}</select></label><button type="button" class="primary-button" data-cadastral-reveal-cpf${state.cpfPending?' disabled':''}>${icon('key',16)} ${state.cpfPending?'Consultando…':'Visualizar CPF'}</button></div>`
+   ?`<div class="geapa-cadastral-cpf-row"><label>Finalidade institucional<select name="purpose" data-cadastral-purpose>${purposeOptions.map(([k,l])=>`<option value="${esc(k)}"${k===selectedPurpose?' selected':''}>${esc(l)}</option>`).join('')}</select></label><button type="button" class="primary-button" data-cadastral-reveal-cpf${state.cpfPending?' disabled':''}>${icon('key',16)} ${state.cpfPending?'Consultando…':'Visualizar CPF'}</button></div>`
    :'';
   cpfBlock=cpfRow+action;
  }
  const nat=(v:any)=>{
   if(!v||typeof v!=='object')return 'Não cadastrado';
-  const parts=[v.city,v.stateCode,v.countryCode].filter(Boolean);
+  if(v.label)return String(v.label);
+  const parts=[v.municipalityName||v.city,v.stateCode||v.subdivisionName,v.countryCode].filter(Boolean);
   return parts.length?parts.join(' · '):'Não cadastrado';
  };
  const indAuth=(v:any)=>{
@@ -64,8 +74,14 @@ export function renderCadastralPanel(state:CadastralPanelState):string {
   return v.optionalCommunications?'Comunicações opcionais autorizadas':'Comunicações opcionais não autorizadas';
  };
  const civilItems=cpfBlock+row('Data de nascimento','birthDate',(v:unknown)=>formatDatePtBr(String(v),'Não informado'))+row('Naturalidade','naturalness',nat)+row('Sexo','sex',(v:unknown)=>personLabel(String(v)))+row('Autorizações individuais','individualAuthorizations',indAuth);
- return detailSection('Identificação acadêmica',`<dl class="geapa-detail-facts">${row('Nome completo','displayName')+row('Nome de preferência','preferredName')+row('RGA','rga')+courseHtml+row('Referência acadêmica','academicReference')}</dl>`)
-  +detailSection('Contato',`<dl class="geapa-detail-facts">${row('E-mail cadastrado','contactEmail')+row('Telefone','phone')}</dl>`)
+ const idNamesHtml=authSet.has('givenNames')
+  ?row('Nome(s)','givenNames')+row('Sobrenome(s)','familyNames',(v:unknown)=>v===null?'Não possui (monônimo)':String(v))+row('Nome completo','displayName')
+  :row('Nome completo','displayName');
+ const socialNickHtml=(authSet.has('socialName')?row('Nome social','socialName'):'')+(authSet.has('nickname')?row('Apelido','nickname'):'');
+ const entrySemHtml=authSet.has('entrySemester')?row('Semestre de ingresso','entrySemester'):'';
+ const phoneStatusHtml=authSet.has('phoneConfirmationStatus')?row('Confirmação do telefone','phoneConfirmationStatus',(v:unknown)=>PHONE_STATUS_LABELS[String(v)]||String(v)):'';
+ return detailSection('Identificação acadêmica',`<dl class="geapa-detail-facts">${idNamesHtml+socialNickHtml+row('Nome de preferência','preferredName')+row('RGA','rga')+courseHtml+entrySemHtml+row('Referência acadêmica','academicReference')}</dl>`)
+  +detailSection('Contato',`<dl class="geapa-detail-facts">${row('E-mail cadastrado','contactEmail')+row('Telefone','phone')+phoneStatusHtml}</dl>`)
   +detailSection('Situação cadastral e vínculo de conta',`<dl class="geapa-detail-facts">${completenessHtml+bindingHtml}</dl>`)
   +detailSection('Identificação civil restrita',`<dl class="geapa-detail-facts">${civilItems}</dl>`)
   +`<p class="geapa-detail-note">${icon('shield',15)} Consulta individual sob demanda (Regimento Interno, art. 20; LGPD). Registro automático de acesso sem retenção local no navegador.</p>`;

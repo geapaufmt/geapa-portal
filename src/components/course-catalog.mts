@@ -1,0 +1,571 @@
+import { esc, icon, statusBadge, callout, skeleton, formatDateTimePtBr, type StatusTone } from './design-system.mjs';
+
+export interface CoursePatternInput {
+  id?: string;
+  institution?: string;
+  campus?: string;
+  mask: string;
+  active?: boolean;
+  applicableFrom?: string | null;
+  applicableTo?: string | null;
+  provenance?: string;
+  notes?: string;
+}
+
+export interface CoursePatternView extends CoursePatternInput {
+  id: string;
+  courseId: string;
+  length: number;
+  active: boolean;
+  analysis?: {
+    valid: boolean;
+    errorCode?: string;
+    mask: string;
+    length: number;
+    fixedCount?: number;
+    variableCount?: number;
+    tokens?: { index: number; position: number; char: string; kind: string; label: string; isFixed: boolean }[];
+  };
+}
+
+export interface CourseCatalogItem {
+  id: string;
+  revision: number;
+  name: string;
+  shortName: string;
+  institution: string;
+  campus: string;
+  academicUnit: string;
+  level: string;
+  patterns: CoursePatternView[];
+  active: boolean;
+  eligibleForIngress: boolean;
+  definedEligible: boolean;
+  isPrimaryAffiliation: boolean;
+  supportsDocumentaryIdentification: boolean;
+  applicableFrom: string | null;
+  applicableTo: string | null;
+  normativeBasis: string;
+  notes: string;
+  updatedAt: number | null;
+  history?: { action: string; at: number; basis?: string }[];
+}
+
+export interface CourseCatalogView {
+  schemaVersion: 'member-course-catalog-view-v1';
+  policyRevision: number;
+  courses: CourseCatalogItem[];
+  primaryCourseId: string | null;
+  documentaryInstitutions?: string[];
+  maskSyntaxHelp?: Record<string, string>;
+  warnings?: { code?: string; message?: string; witness?: string }[];
+  canManageCourses: boolean;
+}
+
+export interface CourseCatalogMountOptions {
+  apiGet: (route: string, params?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown; message?: string }>;
+  apiPost: (route: string, params: { payload: string }) => Promise<{ ok: boolean; data?: unknown; message?: string }>;
+  onMutated?: () => void;
+}
+
+function cleanStr(v: unknown): string {
+  return String(v ?? '').trim();
+}
+
+function serializePatterns(patterns: CoursePatternInput[]): Record<string, unknown>[] {
+  return patterns.map((p) => {
+    const out: Record<string, unknown> = {
+      mask: cleanStr(p.mask).toUpperCase(),
+      active: p.active !== false
+    };
+    if (p.id) out.id = cleanStr(p.id);
+    if (p.institution !== undefined) out.institution = cleanStr(p.institution);
+    if (p.campus !== undefined) out.campus = cleanStr(p.campus);
+    if (p.applicableFrom) out.applicableFrom = cleanStr(p.applicableFrom);
+    if (p.applicableTo) out.applicableTo = cleanStr(p.applicableTo);
+    if (p.provenance) out.provenance = cleanStr(p.provenance);
+    if (p.notes) out.notes = cleanStr(p.notes);
+    return out;
+  });
+}
+
+function stripPatternForMutation(p: CoursePatternView): CoursePatternInput {
+  const out: CoursePatternInput = {
+    mask: cleanStr(p.mask),
+    active: p.active !== false
+  };
+  if (p.id) out.id = p.id;
+  if (p.institution !== undefined) out.institution = p.institution;
+  if (p.campus !== undefined) out.campus = p.campus;
+  if (p.applicableFrom) out.applicableFrom = p.applicableFrom;
+  if (p.applicableTo) out.applicableTo = p.applicableTo;
+  if (p.provenance) out.provenance = p.provenance;
+  if (p.notes) out.notes = p.notes;
+  return out;
+}
+
+export function buildCourseUpsertInput(
+  policyRevision: number,
+  course: CourseCatalogItem | null,
+  draft: {
+    id: string;
+    name: string;
+    shortName: string;
+    institution: string;
+    campus: string;
+    academicUnit: string;
+    level: string;
+    patterns: CoursePatternInput[];
+    active: boolean;
+    eligibleForIngress: boolean;
+    isPrimaryAffiliation: boolean;
+    supportsDocumentaryIdentification: boolean;
+    applicableFrom: string | null;
+    applicableTo: string | null;
+    notes: string;
+    basis: string;
+  }
+): Record<string, unknown> {
+  return {
+    action: 'COURSE_UPSERT',
+    expectedCourseRevision: course ? course.revision : 0,
+    expectedPolicyRevision: policyRevision,
+    basis: cleanStr(draft.basis),
+    course: {
+      id: cleanStr(draft.id),
+      name: cleanStr(draft.name),
+      shortName: cleanStr(draft.shortName),
+      institution: cleanStr(draft.institution),
+      campus: cleanStr(draft.campus),
+      academicUnit: cleanStr(draft.academicUnit),
+      level: cleanStr(draft.level) || 'GRADUACAO',
+      patterns: serializePatterns(draft.patterns),
+      supportsDocumentaryIdentification: Boolean(draft.supportsDocumentaryIdentification),
+      active: Boolean(draft.active),
+      eligibleForIngress: Boolean(draft.eligibleForIngress),
+      isPrimaryAffiliation: Boolean(draft.isPrimaryAffiliation),
+      applicableFrom: draft.applicableFrom ? cleanStr(draft.applicableFrom) : null,
+      applicableTo: draft.applicableTo ? cleanStr(draft.applicableTo) : null,
+      notes: cleanStr(draft.notes)
+    }
+  };
+}
+
+export function mountCourseCatalog(
+  container: HTMLElement,
+  { apiGet, apiPost, onMutated }: CourseCatalogMountOptions
+): { reload: () => Promise<void>; destroy: () => void } {
+  let destroyed = false;
+  let view: CourseCatalogView | null = null;
+  let statusText = '';
+  let statusTone: StatusTone = 'info';
+  let testOutputHtml = '';
+  let editingId: string | null = null;
+  let pendingPreview: { input: Record<string, unknown>; request: Record<string, unknown>; preview: Record<string, unknown> } | null = null;
+
+  async function load(): Promise<void> {
+    if (destroyed) return;
+    container.innerHTML = skeleton(4) + '<p role="status">Carregando catálogo acadêmico de cursos e máscaras de RGA…</p>';
+    const res = await apiGet('/admin/ingressos-membros/cursos', {});
+    if (destroyed) return;
+    if (!res?.ok || !res.data) {
+      view = null;
+      container.innerHTML = callout({
+        tone: 'unavailable',
+        title: 'Catálogo acadêmico indisponível',
+        message: res?.message || 'Não foi possível carregar os cursos cadastrados.',
+        actionHtml: '<button type="button" class="secondary-button" data-cc-reload>Tentar novamente</button>'
+      });
+      container.querySelector('[data-cc-reload]')?.addEventListener('click', () => void load());
+      return;
+    }
+    view = res.data as CourseCatalogView;
+    render();
+  }
+
+  function renderTokenStrip(mask: string): string {
+    if (!mask) return '';
+    return `<div class="geapa-token-strip" aria-label="Estrutura da máscara">${[...mask]
+      .map((ch) => {
+        const cls = ch === '#' ? 'digit' : ch === '@' ? 'letter' : ch === '*' ? 'any' : 'literal';
+        return `<span class="geapa-mask-token geapa-mask-token-${cls}">${esc(ch)}</span>`;
+      })
+      .join('')}</div>`;
+  }
+
+  function render(): void {
+    if (destroyed || !view) return;
+    const editingCourse = editingId === '__NEW__'
+      ? null
+      : (view.courses.find((c) => c.id === editingId) || null);
+
+    const previewPanelHtml = pendingPreview
+      ? `<section class="geapa-cc-preview" role="region" aria-label="Prévia da alteração">
+          ${callout({
+            tone: 'pending',
+            title: 'Confirme a alteração no catálogo acadêmico',
+            message: `Ação: ${String(pendingPreview.preview.action || '')} · Curso: ${String(pendingPreview.preview.targetId || '')} · Revisão ${String(pendingPreview.preview.beforeRevision ?? 0)} → ${String(pendingPreview.preview.afterRevision ?? 1)}`,
+            actionHtml: `<button type="button" class="primary-button" data-cc-execute>Confirmar alteração</button> <button type="button" class="secondary-button" data-cc-cancel-preview>Cancelar prévia</button>`
+          })}
+        </section>`
+      : '';
+
+    const formHtml = (editingId !== null)
+      ? `<form class="geapa-cc-form" data-cc-form>
+          <h4>${editingCourse ? `Editar curso: ${esc(editingCourse.name)}` : 'Cadastrar novo curso no catálogo'}</h4>
+          <div class="geapa-cc-form-grid">
+            <label><span>ID técnico do curso</span><input name="id" required maxlength="48" pattern="[A-Za-z0-9_-]+" value="${esc(editingCourse?.id || '')}"${editingCourse ? ' readonly' : ''} placeholder="ex: agronomia-ufmt-sinop"></label>
+            <label><span>Nome oficial do curso</span><input name="name" required maxlength="160" value="${esc(editingCourse?.name || '')}" placeholder="Ex: Agronomia"></label>
+            <label><span>Nome abreviado</span><input name="shortName" maxlength="60" value="${esc(editingCourse?.shortName || '')}" placeholder="Ex: Agronomia"></label>
+            <label><span>Instituição</span><input name="institution" required maxlength="120" value="${esc(editingCourse?.institution || 'UFMT')}"></label>
+            <label><span>Campus</span><input name="campus" maxlength="120" value="${esc(editingCourse?.campus || 'Sinop')}"></label>
+            <label><span>Unidade acadêmica</span><input name="academicUnit" maxlength="160" value="${esc(editingCourse?.academicUnit || '')}"></label>
+            <label><span>Nível</span><select name="level"><option value="GRADUACAO"${(editingCourse?.level || 'GRADUACAO') === 'GRADUACAO' ? ' selected' : ''}>Graduação</option><option value="POS_GRADUACAO"${editingCourse?.level === 'POS_GRADUACAO' ? ' selected' : ''}>Pós-graduação</option><option value="TECNICO"${editingCourse?.level === 'TECNICO' ? ' selected' : ''}>Técnico</option></select></label>
+            <label><span>Máscara de RGA principal (#/@/* e literais)</span><input name="primaryMask" required maxlength="40" value="${esc(editingCourse?.patterns?.[0]?.mask || '')}" placeholder="Ex: ######801###"></label>
+            <label class="geapa-cc-check"><input type="checkbox" name="eligibleForIngress"${editingCourse ? (editingCourse.definedEligible ? ' checked' : '') : ' checked'}><span>Elegível para novos ingressos</span></label>
+            <label class="geapa-cc-check"><input type="checkbox" name="isPrimaryAffiliation"${editingCourse?.isPrimaryAffiliation ? ' checked' : ''}><span>Curso principal de vinculação</span></label>
+            <label class="geapa-cc-check"><input type="checkbox" name="supportsDocumentaryIdentification"${editingCourse?.supportsDocumentaryIdentification ? ' checked' : ''}><span>Admite identificação documental complementar</span></label>
+            <label class="geapa-cc-wide"><span>Fundamento ou justificativa administrativa (mín. 10 caracteres ao alterar elegibilidade/máscara)</span><input name="basis" maxlength="1000" value="${esc(editingCourse?.normativeBasis || '')}" placeholder="Descreva a resolução, PPC ou ata de referência"></label>
+            <label class="geapa-cc-wide"><span>Observações internas</span><textarea name="notes" rows="2" maxlength="500">${esc(editingCourse?.notes || '')}</textarea></label>
+          </div>
+          <div class="geapa-cc-actions">
+            <button type="submit" class="primary-button">${icon('check', 16)} Preparar prévia</button>
+            <button type="button" class="secondary-button" data-cc-cancel-edit>Fechar formulário</button>
+          </div>
+        </form>`
+      : '';
+
+    const coursesHtml = view.courses.length
+      ? view.courses
+          .map((c) => {
+            const pat = c.patterns || [];
+            const badges = [
+              c.isPrimaryAffiliation ? statusBadge('Principal', 'completed') : '',
+              c.eligibleForIngress ? statusBadge('Elegível para ingresso', 'info') : statusBadge('Inelegível', 'neutral'),
+              !c.active ? statusBadge('Inativo', 'pending') : ''
+            ]
+              .filter(Boolean)
+              .join(' ');
+            return `<article class="geapa-cc-card" data-course-id="${esc(c.id)}">
+              <header class="geapa-cc-card-head">
+                <div>
+                  <strong>${esc(c.name)}</strong>
+                  <p class="geapa-detail-note">${esc([c.institution, c.campus, c.academicUnit].filter(Boolean).join(' · '))}</p>
+                </div>
+                <div class="geapa-cc-badges">${badges}</div>
+              </header>
+              <div class="geapa-cc-patterns">
+                ${
+                  pat.length
+                    ? pat
+                        .map(
+                          (p) => `<div class="geapa-cc-pattern-row">
+                              <code>${esc(p.mask)}</code>
+                              ${renderTokenStrip(p.mask)}
+                              <span class="geapa-detail-note">${esc([p.institution, p.campus].filter(Boolean).join(' · '))}${p.provenance ? ' · ' + esc(p.provenance) : ''}</span>
+                            </div>`
+                        )
+                        .join('')
+                    : '<p class="geapa-detail-note">Nenhuma máscara de RGA configurada.</p>'
+                }
+              </div>
+              <footer class="geapa-cc-card-actions">
+                <span class="geapa-detail-note">Revisão ${c.revision}${c.updatedAt ? ' · Atualizado em ' + esc(formatDateTimePtBr(new Date(c.updatedAt).toISOString())) : ''}</span>
+                <div>
+                  <button type="button" class="secondary-button compact-button" data-cc-edit="${esc(c.id)}">Editar</button>
+                  ${
+                    c.active
+                      ? `<button type="button" class="secondary-button compact-button" data-cc-toggle-elig="${esc(c.id)}">${c.eligibleForIngress ? 'Tornar inelegível' : 'Tornar elegível'}</button>`
+                      : ''
+                  }
+                  ${
+                    c.active && !c.isPrimaryAffiliation
+                      ? `<button type="button" class="secondary-button compact-button" data-cc-primary="${esc(c.id)}">Definir principal</button>`
+                      : ''
+                  }
+                  ${
+                    c.active && !c.isPrimaryAffiliation
+                      ? `<button type="button" class="secondary-button compact-button" data-cc-deactivate="${esc(c.id)}">Desativar</button>`
+                      : ''
+                  }
+                </div>
+              </footer>
+            </article>`;
+          })
+          .join('')
+      : '<p class="geapa-detail-note">Nenhum curso registrado no catálogo acadêmico.</p>';
+
+    container.innerHTML = `
+      <section class="geapa-course-catalog" data-course-catalog-root>
+        <div class="geapa-cc-header">
+          <div>
+            <h3>Catálogo Acadêmico e Máscaras de RGA</h3>
+            <p class="geapa-detail-note">Gerencie cursos reconhecidos, instituições, elegibilidade para ingresso e padrões de identificação acadêmica.</p>
+          </div>
+          <div class="geapa-cc-header-actions">
+            <button type="button" class="primary-button compact-button" data-cc-new>${icon('book', 16)} Novo curso</button>
+            <button type="button" class="secondary-button compact-button" data-cc-reload>Atualizar</button>
+          </div>
+        </div>
+        ${statusText ? callout({ tone: statusTone, title: statusTone === 'unavailable' ? 'Atenção' : 'Situação', message: statusText }) : ''}
+        ${previewPanelHtml}
+        <details class="geapa-cc-help">
+          <summary>${icon('sliders', 15)} Testar RGA ou validar sintaxe de máscara (#/@/*)</summary>
+          <div class="geapa-cc-tester">
+            <p class="geapa-detail-note"><strong>#</strong> algarismo (0–9) · <strong>@</strong> letra (A–Z) · <strong>*</strong> alfanumérico · <strong>0-9 / A-Z</strong> literais fixos (ex.: <code>######801###</code>).</p>
+            <div class="geapa-cc-test-row">
+              <label><span>Testar número de RGA no catálogo</span><input type="text" data-cc-test-rga placeholder="Ex: 202411801001" maxlength="40"></label>
+              <button type="button" class="secondary-button" data-cc-run-test-rga>Validar RGA</button>
+            </div>
+            <div class="geapa-cc-test-row">
+              <label><span>Testar definição de máscara</span><input type="text" data-cc-test-mask placeholder="Ex: ######801###" maxlength="40"></label>
+              <label><span>Instituição</span><input type="text" data-cc-test-inst value="UFMT" maxlength="80"></label>
+              <button type="button" class="secondary-button" data-cc-run-test-mask>Analisar máscara</button>
+            </div>
+            <div data-cc-test-output>${testOutputHtml}</div>
+          </div>
+        </details>
+        ${formHtml}
+        <div class="geapa-cc-list">${coursesHtml}</div>
+      </section>`;
+
+    bind();
+  }
+
+  function bind(): void {
+    container.querySelector('[data-cc-reload]')?.addEventListener('click', () => {
+      pendingPreview = null;
+      void load();
+    });
+    container.querySelector('[data-cc-new]')?.addEventListener('click', () => {
+      editingId = '__NEW__';
+      pendingPreview = null;
+      statusText = '';
+      render();
+    });
+    container.querySelector('[data-cc-cancel-edit]')?.addEventListener('click', () => {
+      editingId = null;
+      render();
+    });
+    container.querySelectorAll<HTMLElement>('[data-cc-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        editingId = btn.dataset.ccEdit || null;
+        pendingPreview = null;
+        statusText = '';
+        render();
+      });
+    });
+
+    container.querySelector('[data-cc-run-test-rga]')?.addEventListener('click', async () => {
+      const rga = cleanStr((container.querySelector('[data-cc-test-rga]') as HTMLInputElement | null)?.value);
+      if (!rga) return;
+      const res = await apiGet('/admin/ingressos-membros/rga', { rga });
+      if (!res?.ok || !res.data) {
+        testOutputHtml = `<p class="geapa-detail-note" role="alert">${esc(res?.message || 'Não foi possível validar o RGA.')}</p>`;
+      } else {
+        const d = res.data as Record<string, unknown>;
+        const crs = (d.course && typeof d.course === 'object' ? d.course : {}) as Record<string, unknown>;
+        const isEligible = d.classification === 'ELIGIBLE';
+        const hasCourse = Boolean(crs.id || crs.name);
+        testOutputHtml = callout({
+          tone: isEligible ? 'completed' : d.ambiguous ? 'pending' : 'info',
+          title: isEligible
+            ? 'RGA reconhecido pelo catálogo (elegível)'
+            : d.classification === 'KNOWN_NOT_ELIGIBLE'
+              ? 'RGA identificado (curso não elegível para ingresso)'
+              : d.ambiguous
+                ? 'RGA ambíguo entre instituições/cursos'
+                : 'RGA sem correspondência ativa',
+          message:
+            (hasCourse
+              ? `Curso: ${String(crs.name || crs.id || '')} · Instituição: ${String(crs.university || '')}${crs.campus ? ' · ' + String(crs.campus) : ''}${d.derivedEntrySemester ? ' · Semestre estimado: ' + String(d.derivedEntrySemester) : ''}`
+              : '') || String(d.message || d.classification || 'Sem correspondência para os padrões cadastrados')
+        });
+      }
+      render();
+    });
+
+    container.querySelector('[data-cc-run-test-mask]')?.addEventListener('click', async () => {
+      const testMask = cleanStr((container.querySelector('[data-cc-test-mask]') as HTMLInputElement | null)?.value);
+      const inst = cleanStr((container.querySelector('[data-cc-test-inst]') as HTMLInputElement | null)?.value) || 'UFMT';
+      if (!testMask) return;
+      const res = await apiGet('/admin/ingressos-membros/rga', { testMask: { mask: testMask, institution: inst } });
+      if (!res?.ok || !res.data) {
+        testOutputHtml = `<p class="geapa-detail-note" role="alert">${esc(res?.message || 'Máscara inválida.')}</p>`;
+      } else {
+        const d = res.data as Record<string, unknown>;
+        const a = (d.analysis && typeof d.analysis === 'object' ? d.analysis : {}) as Record<string, unknown>;
+        const overlap = (d.overlapError && typeof d.overlapError === 'object' ? d.overlapError : null) as Record<string, unknown> | null;
+        testOutputHtml = callout({
+          tone: d.valid !== false && !overlap ? 'completed' : 'pending',
+          title: `Análise da máscara ${String(a.mask || testMask)}`,
+          message: d.valid === false
+            ? String(d.errorMessage || d.errorCode || 'Máscara inválida.')
+            : `Comprimento ${String(a.length ?? 0)} · Fixos ${String(a.fixedCount ?? 0)} · Variáveis ${String(a.variableCount ?? 0)}${overlap?.message ? ' · Conflito: ' + String(overlap.message) : ''}`
+        });
+      }
+      render();
+    });
+
+    const form = container.querySelector('[data-cc-form]') as HTMLFormElement | null;
+    form?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (!view) return;
+      const fd = new FormData(form);
+      const id = cleanStr(fd.get('id'));
+      const existing = editingId && editingId !== '__NEW__' ? (view.courses.find((c) => c.id === editingId) || null) : null;
+      const existingRest = existing && existing.patterns.length > 1
+        ? existing.patterns.slice(1).map(stripPatternForMutation)
+        : [];
+      const firstBase = existing?.patterns?.[0] ? stripPatternForMutation(existing.patterns[0]) : {};
+      const firstPattern: CoursePatternInput = {
+        ...firstBase,
+        ...(existing?.patterns?.[0]?.id ? { id: existing.patterns[0].id } : {}),
+        mask: cleanStr(fd.get('primaryMask')).toUpperCase(),
+        institution: cleanStr(fd.get('institution')),
+        campus: cleanStr(fd.get('campus')),
+        active: existing?.patterns?.[0] ? existing.patterns[0].active !== false : true
+      };
+      const input = buildCourseUpsertInput(view.policyRevision, existing, {
+        id,
+        name: cleanStr(fd.get('name')),
+        shortName: cleanStr(fd.get('shortName')),
+        institution: cleanStr(fd.get('institution')),
+        campus: cleanStr(fd.get('campus')),
+        academicUnit: cleanStr(fd.get('academicUnit')),
+        level: cleanStr(fd.get('level')) || 'GRADUACAO',
+        patterns: [firstPattern, ...existingRest],
+        active: existing ? existing.active : true,
+        eligibleForIngress: Boolean(form.elements.namedItem('eligibleForIngress') && (form.elements.namedItem('eligibleForIngress') as HTMLInputElement).checked),
+        isPrimaryAffiliation: Boolean(form.elements.namedItem('isPrimaryAffiliation') && (form.elements.namedItem('isPrimaryAffiliation') as HTMLInputElement).checked),
+        supportsDocumentaryIdentification: Boolean(form.elements.namedItem('supportsDocumentaryIdentification') && (form.elements.namedItem('supportsDocumentaryIdentification') as HTMLInputElement).checked),
+        applicableFrom: existing?.applicableFrom || null,
+        applicableTo: existing?.applicableTo || null,
+        notes: cleanStr(fd.get('notes')),
+        basis: cleanStr(fd.get('basis'))
+      });
+      await runPreview(input);
+    });
+
+    container.querySelectorAll<HTMLElement>('[data-cc-toggle-elig]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!view) return;
+        const c = view.courses.find((x) => x.id === btn.dataset.ccToggleElig);
+        if (!c) return;
+        const basis = typeof window !== 'undefined' && typeof window.prompt === 'function'
+          ? cleanStr(window.prompt('Informe o fundamento administrativo (mín. 10 caracteres):', c.normativeBasis || 'Atualização cadastral administrativa'))
+          : 'Atualização cadastral administrativa';
+        if (basis.length < 10) return;
+        await runPreview({
+          action: 'COURSE_SET_ELIGIBILITY',
+          courseId: c.id,
+          expectedCourseRevision: c.revision,
+          expectedPolicyRevision: view.policyRevision,
+          eligibleForIngress: !c.eligibleForIngress,
+          basis
+        });
+      });
+    });
+
+    container.querySelectorAll<HTMLElement>('[data-cc-primary]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!view) return;
+        const c = view.courses.find((x) => x.id === btn.dataset.ccPrimary);
+        if (!c) return;
+        const basis = typeof window !== 'undefined' && typeof window.prompt === 'function'
+          ? cleanStr(window.prompt('Informe o fundamento para definir como curso principal (mín. 10 caracteres):', 'Definição do curso principal institucional'))
+          : 'Definição do curso principal institucional';
+        if (basis.length < 10) return;
+        await runPreview({
+          action: 'COURSE_SET_PRIMARY',
+          courseId: c.id,
+          expectedCourseRevision: c.revision,
+          expectedPolicyRevision: view.policyRevision,
+          basis
+        });
+      });
+    });
+
+    container.querySelectorAll<HTMLElement>('[data-cc-deactivate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!view) return;
+        const c = view.courses.find((x) => x.id === btn.dataset.ccDeactivate);
+        if (!c) return;
+        const basis = typeof window !== 'undefined' && typeof window.prompt === 'function'
+          ? cleanStr(window.prompt('Informe o fundamento para desativar este curso (mín. 10 caracteres):', 'Desativação administrativa de curso no catálogo'))
+          : 'Desativação administrativa de curso no catálogo';
+        if (basis.length < 10) return;
+        await runPreview({
+          action: 'COURSE_DEACTIVATE',
+          courseId: c.id,
+          expectedCourseRevision: c.revision,
+          expectedPolicyRevision: view.policyRevision,
+          basis
+        });
+      });
+    });
+
+    container.querySelector('[data-cc-cancel-preview]')?.addEventListener('click', () => {
+      pendingPreview = null;
+      render();
+    });
+
+    container.querySelector('[data-cc-execute]')?.addEventListener('click', async () => {
+      if (!pendingPreview) return;
+      const res = await apiPost('/admin/ingressos-membros/cursos/salvar', {
+        payload: JSON.stringify({ phase: 'execute', payload: pendingPreview.request })
+      });
+      if (!res?.ok || !res.data) {
+        statusTone = 'unavailable';
+        statusText = res?.message || 'Não foi possível confirmar a alteração no catálogo.';
+        render();
+        return;
+      }
+      pendingPreview = null;
+      editingId = null;
+      statusTone = 'completed';
+      statusText = 'Catálogo acadêmico atualizado com sucesso.';
+      onMutated?.();
+      await load();
+    });
+  }
+
+  async function runPreview(input: Record<string, unknown>): Promise<void> {
+    const operationId = crypto.randomUUID().replaceAll('-', '');
+    const res = await apiPost('/admin/ingressos-membros/cursos/salvar', {
+      payload: JSON.stringify({ phase: 'preview', payload: { operationId, input } })
+    });
+    if (!res?.ok || !res.data) {
+      statusTone = 'unavailable';
+      statusText = res?.message || 'Não foi possível validar a alteração proposta.';
+      render();
+      return;
+    }
+    const envelope = res.data as { preview: Record<string, unknown>; request: Record<string, unknown> };
+    pendingPreview = {
+      input,
+      request: envelope.request,
+      preview: envelope.preview
+    };
+    statusTone = 'info';
+    statusText = '';
+    render();
+  }
+
+  void load();
+
+  return {
+    reload: load,
+    destroy(): void {
+      destroyed = true;
+      container.innerHTML = '';
+    }
+  };
+}
+
+if (typeof window !== 'undefined') {
+  (window as unknown as { PortalCourseCatalog?: unknown }).PortalCourseCatalog = Object.freeze({
+    mountCourseCatalog,
+    buildCourseUpsertInput
+  });
+}

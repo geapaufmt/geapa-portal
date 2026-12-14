@@ -1471,6 +1471,301 @@
         "prod"
       ],
       "generated": "build/typescript/ds-names.mjs"
+    },
+    {
+      "url": "/assets/act-ui/ds-geo-picker.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/ds-geo-picker.mjs"
+    },
+    {
+      "url": "/assets/act-ui/course-catalog.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/course-catalog.mjs"
+    },
+    {
+      "url": "/assets/geo/br/AC.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/AC.json",
+      "devSource": "public/assets/geo/br/AC.json"
+    },
+    {
+      "url": "/assets/geo/br/AL.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/AL.json",
+      "devSource": "public/assets/geo/br/AL.json"
+    },
+    {
+      "url": "/assets/geo/br/AM.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/AM.json",
+      "devSource": "public/assets/geo/br/AM.json"
+    },
+    {
+      "url": "/assets/geo/br/AP.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/AP.json",
+      "devSource": "public/assets/geo/br/AP.json"
+    },
+    {
+      "url": "/assets/geo/br/BA.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/BA.json",
+      "devSource": "public/assets/geo/br/BA.json"
+    },
+    {
+      "url": "/assets/geo/br/CE.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/CE.json",
+      "devSource": "public/assets/geo/br/CE.json"
+    },
+    {
+      "url": "/assets/geo/br/DF.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/DF.json",
+      "devSource": "public/assets/geo/br/DF.json"
+    },
+    {
+      "url": "/assets/geo/br/ES.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/ES.json",
+      "devSource": "public/assets/geo/br/ES.json"
+    },
+    {
+      "url": "/assets/geo/br/GO.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/GO.json",
+      "devSource": "public/assets/geo/br/GO.json"
+    },
+    {
+      "url": "/assets/geo/br/MA.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/MA.json",
+      "devSource": "public/assets/geo/br/MA.json"
+    },
+    {
+      "url": "/assets/geo/br/MG.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/MG.json",
+      "devSource": "public/assets/geo/br/MG.json"
+    },
+    {
+      "url": "/assets/geo/br/MS.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/MS.json",
+      "devSource": "public/assets/geo/br/MS.json"
+    },
+    {
+      "url": "/assets/geo/br/MT.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/MT.json",
+      "devSource": "public/assets/geo/br/MT.json"
+    },
+    {
+      "url": "/assets/geo/br/PA.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/PA.json",
+      "devSource": "public/assets/geo/br/PA.json"
+    },
+    {
+      "url": "/assets/geo/br/PB.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/PB.json",
+      "devSource": "public/assets/geo/br/PB.json"
+    },
+    {
+      "url": "/assets/geo/br/PE.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/PE.json",
+      "devSource": "public/assets/geo/br/PE.json"
+    },
+    {
+      "url": "/assets/geo/br/PI.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/PI.json",
+      "devSource": "public/assets/geo/br/PI.json"
+    },
+    {
+      "url": "/assets/geo/br/PR.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/PR.json",
+      "devSource": "public/assets/geo/br/PR.json"
+    },
+    {
+      "url": "/assets/geo/br/RJ.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/RJ.json",
+      "devSource": "public/assets/geo/br/RJ.json"
+    },
+    {
+      "url": "/assets/geo/br/RN.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/RN.json",
+      "devSource": "public/assets/geo/br/RN.json"
+    },
+    {
+      "url": "/assets/geo/br/RO.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/RO.json",
+      "devSource": "public/assets/geo/br/RO.json"
+    },
+    {
+      "url": "/assets/geo/br/RR.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/RR.json",
+      "devSource": "public/assets/geo/br/RR.json"
+    },
+    {
+      "url": "/assets/geo/br/RS.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/RS.json",
+      "devSource": "public/assets/geo/br/RS.json"
+    },
+    {
+      "url": "/assets/geo/br/SC.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/SC.json",
+      "devSource": "public/assets/geo/br/SC.json"
+    },
+    {
+      "url": "/assets/geo/br/SE.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/SE.json",
+      "devSource": "public/assets/geo/br/SE.json"
+    },
+    {
+      "url": "/assets/geo/br/SP.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/SP.json",
+      "devSource": "public/assets/geo/br/SP.json"
+    },
+    {
+      "url": "/assets/geo/br/TO.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br/TO.json",
+      "devSource": "public/assets/geo/br/TO.json"
+    },
+    {
+      "url": "/assets/geo/br-states.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/br-states.json",
+      "devSource": "public/assets/geo/br-states.json"
+    },
+    {
+      "url": "/assets/geo/countries.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/countries.json",
+      "devSource": "public/assets/geo/countries.json"
+    },
+    {
+      "url": "/assets/geo/foreign-subdivisions.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/foreign-subdivisions.json",
+      "devSource": "public/assets/geo/foreign-subdivisions.json"
+    },
+    {
+      "url": "/assets/geo/manifest.json",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/assets/geo/manifest.json",
+      "devSource": "public/assets/geo/manifest.json"
     }
   ]
 }

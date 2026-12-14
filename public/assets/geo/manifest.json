@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "version": "1af1fa797aecde9a",
+  "generatedAt": "2026-12-14",
+  "sources": [
+    {
+      "nome": "ISO 3166-1 (CLDR/Unicode)",
+      "escopo": "Paises e territorios ISO alpha-2 em pt-BR"
+    },
+    {
+      "nome": "Debian iso-codes (ISO 3166-2)",
+      "escopo": "Subdivisoes estrangeiras selecionadas (LGPL-2.1+)",
+      "url": "https://salsa.debian.org/iso-codes-team/iso-codes/-/raw/main/data/iso_3166-2.json"
+    },
+    {
+      "nome": "IBGE API de Localidades",
+      "url": "https://servicodados.ibge.gov.br/api/docs/localidades"
+    }
+  ],
+  "counts": {
+    "countries": 249,
+    "brStates": 27,
+    "brMunicipalities": 5571,
+    "foreignSubdivisionCountries": 19
+  },
+  "files": {
+    "countries.json": "e60ebd91933c",
+    "br-states.json": "7187816b0cc8",
+    "foreign-subdivisions.json": "35c1913a0a90",
+    "br/AC.json": "4b084a65ea10",
+    "br/AL.json": "2fe5938ea8bb",
+    "br/AP.json": "35d8b284e94d",
+    "br/AM.json": "0cd879a2036e",
+    "br/BA.json": "702bc28a40b1",
+    "br/CE.json": "6d2bcc52ff82",
+    "br/DF.json": "25a0eac1efdd",
+    "br/ES.json": "13ab624b3047",
+    "br/GO.json": "a29e2daa22b7",
+    "br/MA.json": "77a941e35763",
+    "br/MT.json": "829a573ede50",
+    "br/MS.json": "421c9c885ee8",
+    "br/MG.json": "43d6fe30cd6d",
+    "br/PA.json": "60589ed66043",
+    "br/PB.json": "c8e6e3d39db7",
+    "br/PR.json": "3c11164c3bfd",
+    "br/PE.json": "aaa1b5852312",
+    "br/PI.json": "f04eaef6e3ef",
+    "br/RJ.json": "792782c32fcc",
+    "br/RN.json": "9faa519df8a7",
+    "br/RS.json": "ba80cff4ef77",
+    "br/RO.json": "27fef6b283e8",
+    "br/RR.json": "27b3339dd1b9",
+    "br/SC.json": "b939fdbf5ef7",
+    "br/SP.json": "9fb251edf82c",
+    "br/SE.json": "51a4e7cfc138",
+    "br/TO.json": "4a1cddd6f3f0"
+  }
+}

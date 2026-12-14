@@ -516,6 +516,10 @@
       field('emailPrincipal', 'E-mail principal', 'email', true, '', vals.emailPrincipal),
       field('telefone', 'Telefone/WhatsApp', 'tel', true, '', vals.telefone),
       field('rga', 'RGA', 'text', true, '', vals.rga),
+      '<input type="hidden" name="instituicaoAcademica" value="">',
+      '<input type="hidden" name="campusAcademico" value="">',
+      '<input type="hidden" name="metodoIdentificacaoCurso" value="">',
+      '<div class="member-registration-wide" data-rga-inspection-root></div>',
       (allowAdmission ? '</div><p class="section-note">O vínculo institucional só é ativado quando o candidato aceita e conclui o ingresso no Portal.</p></section>' : '</div>'),
       sectionTwoHtml,
       '<div class="member-registration-progress" data-registration-progress hidden role="status" aria-live="polite"></div>',
@@ -533,8 +537,73 @@
         nEl.value = [gEl.value.trim(), fEl ? fEl.value.trim() : ''].filter(Boolean).join(' ').replace(/\s+/g, ' ');
       }
     };
+    var rgaTimer = null;
+    var rgaReqGen = 0;
+    function runRgaInspect() {
+      var rgaBox = form.querySelector('[data-rga-inspection-root]');
+      if (!rgaBox || !api || typeof api.apiGet !== 'function') return;
+      var rgaVal = String(form.elements.rga && form.elements.rga.value || '').trim();
+      if (!rgaVal || rgaVal.replace(/[^A-Za-z0-9]/g, '').length < 5) {
+        rgaBox.innerHTML = '';
+        return;
+      }
+      var reqId = ++rgaReqGen;
+      var params = { rga: rgaVal };
+      var instVal = String(form.elements.instituicaoAcademica?.value || '').trim();
+      var campVal = String(form.elements.campusAcademico?.value || '').trim();
+      var methVal = String(form.elements.metodoIdentificacaoCurso?.value || '').trim();
+      if (instVal) params.institution = instVal;
+      if (campVal) params.campus = campVal;
+      if (methVal) params.identificationMethod = methVal;
+      Promise.resolve(api.apiGet('/admin/ingressos-membros/rga', params)).then(function(res) {
+        if (reqId !== rgaReqGen || !rgaBox.isConnected) return;
+        if (!res || !res.ok || !res.data) { rgaBox.innerHTML = ''; return; }
+        var d = res.data;
+        if (d.classification === 'AMBIGUOUS_COURSE' && Array.isArray(d.matchedCourses) && d.matchedCourses.length) {
+          rgaBox.innerHTML = '<div class="geapa-rga-preview-box"><strong>Mais de um curso corresponde a este RGA. Selecione a instituição/campus:</strong><select data-rga-disambiguate><option value="">Selecione para desambiguar</option>' +
+            d.matchedCourses.map(function(c, i) {
+              return '<option value="' + i + '" data-inst="' + esc(c.university || c.institution || '') + '" data-camp="' + esc(c.campus || '') + '">' + esc([c.name || c.id, c.university || c.institution, c.campus].filter(Boolean).join(' · ')) + '</option>';
+            }).join('') + '</select></div>';
+          var sel = rgaBox.querySelector('[data-rga-disambiguate]');
+          if (sel) sel.addEventListener('change', function() {
+            var opt = sel.options[sel.selectedIndex];
+            if (!opt || !opt.value) return;
+            if (form.elements.instituicaoAcademica) form.elements.instituicaoAcademica.value = opt.getAttribute('data-inst') || '';
+            if (form.elements.campusAcademico) form.elements.campusAcademico.value = opt.getAttribute('data-camp') || '';
+            if (form.elements.metodoIdentificacaoCurso) form.elements.metodoIdentificacaoCurso.value = 'MASK';
+            runRgaInspect();
+          });
+          return;
+        }
+        if (d.classification === 'KNOWN_NOT_ELIGIBLE' || d.classification === 'INVALID_FORMAT' || d.classification === 'UNKNOWN_COURSE') {
+          var blockedName = d.course && (d.course.name || d.course.id) ? ' (' + d.course.name + ')' : '';
+          var blockedMsg = d.message || (d.classification === 'KNOWN_NOT_ELIGIBLE' ? 'O curso correspondente' + blockedName + ' não está elegível para novos ingressos no catálogo.' : 'O RGA informado não corresponde ao formato cadastrado para o curso.');
+          rgaBox.innerHTML = '<div class="geapa-rga-preview-box"><span>' + esc(blockedMsg) + '</span></div>';
+          return;
+        }
+        if (d.classification === 'ELIGIBLE' || (!d.classification && d.course)) {
+          var cname = (d.course && (d.course.name || d.course.id)) || '';
+          var inst = (d.course && (d.course.university || d.course.institution)) || d.institution || '';
+          var camp = (d.course && d.course.campus) || d.campus || '';
+          var rawSem = d.derivedEntrySemester || d.entrySemester;
+          var sem = rawSem ? (rawSem.year ? rawSem.year + '/' + rawSem.semester : String(rawSem)) : '';
+          if (inst && form.elements.instituicaoAcademica && !form.elements.instituicaoAcademica.value) form.elements.instituicaoAcademica.value = inst;
+          if (camp && form.elements.campusAcademico && !form.elements.campusAcademico.value) form.elements.campusAcademico.value = camp;
+          rgaBox.innerHTML = '<div class="geapa-rga-preview-box"><strong>Identificação acadêmica reconhecida pelo catálogo</strong><span>' + esc([cname, inst, camp, sem ? 'Semestre estimado: ' + sem : ''].filter(Boolean).join(' · ')) + '</span></div>';
+          return;
+        }
+        rgaBox.innerHTML = '';
+      }).catch(function() { if (reqId === rgaReqGen && rgaBox.isConnected) rgaBox.innerHTML = ''; });
+    }
     var clearFormValidation = function(ev) {
       if (ev && ev.target && (ev.target.name === 'givenNames' || ev.target.name === 'familyNames')) syncFullPreview();
+      if (ev && ev.target && ev.target.name === 'rga') {
+        if (form.elements.instituicaoAcademica) form.elements.instituicaoAcademica.value = '';
+        if (form.elements.campusAcademico) form.elements.campusAcademico.value = '';
+        if (form.elements.metodoIdentificacaoCurso) form.elements.metodoIdentificacaoCurso.value = '';
+        clearTimeout(rgaTimer);
+        rgaTimer = setTimeout(runRgaInspect, 250);
+      }
       if (ev && ev.target && ev.target.removeAttribute) ev.target.removeAttribute('aria-invalid');
       var feedback = form.querySelector('[data-member-registration-feedback]');
       if (feedback && feedback.dataset.feedbackKind === 'validation') setFeedback(form, '', '', '');
@@ -566,6 +635,12 @@
       out.givenNames = givenNames;
       out.familyNames = familyNames || null;
     }
+    var instAcad = String(data.get('instituicaoAcademica') || '').trim();
+    var campAcad = String(data.get('campusAcademico') || '').trim();
+    var methAcad = String(data.get('metodoIdentificacaoCurso') || '').trim();
+    if (instAcad) out.instituicaoAcademica = instAcad;
+    if (campAcad) out.campusAcademico = campAcad;
+    if (methAcad) out.metodoIdentificacaoCurso = methAcad;
     return out;
   }
 

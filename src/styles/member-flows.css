@@ -475,4 +475,218 @@
     grid-column: auto;
   }
 }
+
+.geapa-geo-picker {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid var(--geapa-border-subtle);
+  border-radius: var(--geapa-radius-sm);
+  background: var(--geapa-surface-card);
+}
+
+.geapa-geo-picker[data-geo-disabled="true"] {
+  opacity: 0.72;
+  background: var(--geapa-surface-subtle);
+}
+
+.geapa-geo-grid,
+.geapa-geo-locality-block {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px 14px;
+}
+
+.geapa-geo-field {
+  display: grid;
+  gap: 6px;
+}
+
+.geapa-geo-field select,
+.geapa-geo-field input {
+  min-height: 44px;
+}
+
+.geapa-geo-search-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 10px;
+  border: 1px solid var(--geapa-border-control);
+  border-radius: var(--geapa-radius-sm);
+  background: var(--geapa-surface-card);
+  min-height: 44px;
+}
+
+.geapa-geo-search-wrap input {
+  border: 0;
+  outline: none;
+  width: 100%;
+  min-height: 40px;
+  background: transparent;
+}
+
+.geapa-geo-custom-toggle {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  font-size: var(--geapa-text-sm);
+  color: var(--geapa-text-secondary);
+}
+
+.geapa-geo-custom-toggle input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  accent-color: var(--geapa-brand-primary);
+}
+
+.geapa-geo-summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: var(--geapa-text-sm);
+  color: var(--geapa-text-secondary);
+}
+
+.geapa-completeness-banner {
+  padding: 14px 16px;
+  border-radius: var(--geapa-radius-md);
+  border-left: 4px solid var(--geapa-status-info-border);
+  background: var(--geapa-status-info-bg);
+  color: var(--geapa-status-info-fg);
+  margin-bottom: 16px;
+  display: grid;
+  gap: 8px;
+}
+
+.geapa-completeness-banner[data-completeness-status="ESSENTIAL_PENDING"] {
+  border-left-color: var(--geapa-status-warning-border);
+  background: var(--geapa-status-warning-bg);
+  color: var(--geapa-status-warning-fg);
+}
+
+.geapa-completeness-banner[data-completeness-status="COMPLETE"] {
+  border-left-color: var(--geapa-status-success-border);
+  background: var(--geapa-status-success-bg);
+  color: var(--geapa-status-success-fg);
+}
+
+.geapa-phone-confirm-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--geapa-status-warning-border);
+  border-radius: var(--geapa-radius-sm);
+  background: var(--geapa-status-warning-bg);
+  color: var(--geapa-status-warning-fg);
+}
+
+.geapa-phone-confirm-card button {
+  min-height: 44px;
+}
+
+.geapa-course-catalog {
+  display: grid;
+  gap: 16px;
+}
+
+.geapa-cc-header,
+.geapa-cc-card-head,
+.geapa-cc-card-actions,
+.geapa-cc-actions,
+.geapa-cc-test-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.geapa-cc-list {
+  display: grid;
+  gap: 12px;
+}
+
+.geapa-cc-card,
+.geapa-cc-form {
+  padding: 14px 16px;
+  border: 1px solid var(--geapa-border-subtle);
+  border-radius: var(--geapa-radius-md);
+  background: var(--geapa-surface-card);
+  display: grid;
+  gap: 12px;
+}
+
+.geapa-cc-form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 12px 14px;
+}
+
+.geapa-cc-form-grid .geapa-cc-wide {
+  grid-column: 1 / -1;
+}
+
+.geapa-cc-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+
+.geapa-cc-check input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-height: 20px;
+  accent-color: var(--geapa-brand-primary);
+}
+
+.geapa-token-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+
+.geapa-mask-token {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 24px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: var(--geapa-radius-sm);
+  border: 1px solid var(--geapa-border-subtle);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: var(--geapa-text-xs);
+}
+
+.geapa-mask-token-literal {
+  background: var(--geapa-brand-soft);
+  border-color: var(--geapa-border-brand);
+  color: var(--geapa-brand-primary);
+  font-weight: 700;
+}
+
+.geapa-mask-token-digit,
+.geapa-mask-token-letter,
+.geapa-mask-token-any {
+  background: var(--geapa-surface-subtle);
+  color: var(--geapa-text-secondary);
+}
+
+.geapa-rga-preview-box {
+  padding: 10px 12px;
+  border: 1px solid var(--geapa-border-brand);
+  border-radius: var(--geapa-radius-sm);
+  background: var(--geapa-brand-soft);
+  color: var(--geapa-text-primary);
+  display: grid;
+  gap: 8px;
+}
 }

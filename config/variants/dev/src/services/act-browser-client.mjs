@@ -116,7 +116,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
  if(typeof document!=='undefined'&&typeof document.addEventListener==='function')document.addEventListener('portal:institutional-parameter-updated',()=>{directReaders.clear();specializedReaders.clearCache?.();});
  const activityReader=createActivityReader({auth,db,sdk,root:ROOT,request});
  const ownRecovery=createOwnRecovery({auth,repair:view=>request('core.members.own-read.v13',{view}),read:()=>directReaders.read('self',true)});
- const memberOperations=createMemberOperations({request,execute,auth,read:async(route,params)=>{if(route==='/admin/ingressos-membros/aprovacao')return memberNode.approval(params);const direct=await directReaders.route(route,params,async()=>{const result=await request('core.members.portal-read.v13',{route,params});need(result?.ok===true);});return direct||request('core.members.portal-read.v13',{route,params});}});
+ const memberOperations=createMemberOperations({request,execute,auth,read:async(route,params)=>{if(route==='/admin/ingressos-membros/aprovacao')return memberNode.approval(params);if(route==='/admin/ingressos-membros/rga')return memberNode.inspectRga(params);const direct=await directReaders.route(route,params,async()=>{const result=await request('core.members.portal-read.v13',{route,params});need(result?.ok===true);});return direct||request('core.members.portal-read.v13',{route,params});}});
  function registerPresentationGenerations(route,answer,ticket){
   if(!['/v2/minhas-apresentacoes','/v2/apresentacoes/pendencias','/admin/atividades/detalhe'].includes(route)||!answer?.ok||!answer.data)return;
   auth.assert(ticket);
@@ -224,6 +224,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
  async function apiPost(route,params={}){
   if(route==='/meu-vinculo/notificacoes/leitura')return specializedReaders.read({route,params});
   if(route==='/admin/pessoas/contas'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);return {ok:true,data:await memberNode.binding(q.phase,q.payload)};}
+  if(route==='/admin/ingressos-membros/cursos/salvar'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);need(['preview','execute','status'].includes(q.phase));return {ok:true,data:await memberNode.courseCatalog(q.phase,q.payload)};}
   if(route==='/admin/gestao-institucional/governanca/editar'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);need(['preview','execute','status','document','attachment'].includes(q.phase));return {ok:true,data:await institutionalGovernance.run(q.phase,q.payload)};}
   if(route==='/admin/gestao-institucional/normas/editar'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);need(['preview','execute','status','attachment'].includes(q.phase));return {ok:true,data:await institutionalNorm.run(q.phase,q.payload)};}
   if(route==='/admin/gestao-institucional/parametros/editar'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);need(['preview','execute','status'].includes(q.phase));return {ok:true,data:await institutionalParameter.run(q.phase,q.payload)};}

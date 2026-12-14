@@ -2,40 +2,194 @@ import {bindCorrections} from './profile-corrections.mjs';
 // Preserve the existing Meu perfil sections and Editar perfil / Salvar alterações
 // interaction. Only the DTO and writer behind that flow are canonical.
 const escape=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels={cpf:'CPF',birthDate:'Data de nascimento',countryCode:'País de origem',stateCode:'UF de origem',city:'Cidade de origem',courseId:'Curso'};
+const labels={givenNames:'Nome(s)',cpf:'CPF',rga:'RGA',courseId:'Curso',entrySemester:'Semestre de ingresso acadêmico',phone:'Telefone/WhatsApp',contactEmail:'E-mail de contato',birthDate:'Data de nascimento',countryCode:'País de origem',stateCode:'UF de origem',city:'Cidade de origem',birthplace:'Naturalidade',sex:'Sexo'};
+ const DECLINE_FIELDS={declineSex:'sex',declineBirthDate:'birthDate',declineBirthplace:'birthplace'};
 function formatDate(v){const s=String(v||'').trim();const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s);return m?m[3]+'/'+m[2]+'/'+m[1]:s;}
 function formatPhone(v){const s=String(v||'').trim();const m=/^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(s.replace(/\s+/g,''));return m?'('+m[1]+') '+m[2]+'-'+m[3]:s;}
 function item(label,value){const empty=value===null||value===undefined||String(value).trim()==='';return '<div class="summary-item"><dt>'+escape(label)+'</dt><dd>'+(empty?'<span class="geapa-empty-value">Não informado</span>':escape(value))+'</dd></div>';}
 function linkItem(label,value,kind){const url=kind==='orcid'&&/^\d{4}-\d{4}-\d{4}-[\dX]{4}$/.test(value||'')?'https://orcid.org/'+value:value;return /^https:\/\/[^\s/@]+(?:\/[^\s]*)?$/.test(url||'')?'<div class="summary-item"><dt>'+escape(label)+'</dt><dd><a href="'+escape(url)+'" target="_blank" rel="noopener noreferrer">'+escape(value)+'</a></dd></div>':item(label,value);}
-function profileStatusBadge(incomplete){const ds=globalThis.PortalDesign;const text=incomplete?'Cadastro incompleto':'Cadastro completo';if(ds?.statusBadge)return ds.statusBadge(text,incomplete?'pending':'completed');return '<span class="geapa-badge '+(incomplete?'geapa-badge--pending':'geapa-badge--completed')+'">'+text+'</span>';}
+function profileStatusBadge(comp,legacyIncomplete){
+ const ds=globalThis.PortalDesign;
+ if(comp?.status==='ESSENTIAL_PENDING'||(!comp&&legacyIncomplete))return ds?.statusBadge?ds.statusBadge('Pendências essenciais','pending'):'<span class="geapa-badge geapa-badge--pending">Pendências essenciais</span>';
+ if(comp?.status==='VALID_COMPLEMENTARY_PENDING')return ds?.statusBadge?ds.statusBadge('Cadastro válido (complementares pendentes)','info'):'<span class="geapa-badge geapa-badge--pending">Cadastro válido</span>';
+ return ds?.statusBadge?ds.statusBadge('Cadastro completo','completed'):'<span class="geapa-badge geapa-badge--completed">Cadastro completo</span>';
+}
+function formatNaturalness(d,f){
+ if(d?.naturalness?.label)return d.naturalness.label;
+ const bp=f?.birthplace;
+ if(bp&&typeof bp==='object'){
+  const parts=[bp.municipalityName,bp.stateCode||bp.subdivisionName,bp.countryCode&&bp.countryCode!=='BR'?bp.countryCode:''].filter(Boolean);
+  if(parts.length)return parts.join(' · ');
+ }
+ return [f?.city||f?.birthCity,f?.stateCode,f?.countryCode&&f.countryCode!=='BR'?f.countryCode:''].filter(Boolean).join(' · ');
+}
+function completenessBannerHtml(d,canEdit){
+ const comp=d.completeness;
+ const formatList=arr=>(arr||[]).map(k=>labels[k]||k).join(', ');
+ const editBtn=canEdit?'<div class="profile-form-actions"><button class="secondary-button compact-button" type="button" data-profile-edit>Atualizar dados</button></div>':'';
+ if(comp&&typeof comp==='object'){
+  if(comp.status==='ESSENTIAL_PENDING'){
+   return '<div class="geapa-completeness-banner" data-completeness-status="ESSENTIAL_PENDING" role="status"><strong>Cadastro com pendências essenciais</strong><p>Campos essenciais pendentes: '+escape(formatList(comp.essentialMissing))+'.'+(comp.complementaryMissing?.length?' Dados complementares pendentes: '+escape(formatList(comp.complementaryMissing))+'.':'')+'</p>'+editBtn+'</div>';
+  }
+  if(comp.status==='VALID_COMPLEMENTARY_PENDING'){
+   return '<div class="geapa-completeness-banner" data-completeness-status="VALID_COMPLEMENTARY_PENDING" role="status"><strong>Cadastro válido (dados complementares pendentes)</strong><p>Dados complementares usados apenas para estatísticas e relatórios institucionais: '+escape(formatList(comp.complementaryMissing))+'. Caso prefira, você pode optar por não informar.</p>'+editBtn+'</div>';
+  }
+  return '<div class="geapa-completeness-banner" data-completeness-status="COMPLETE" role="status"><strong>Cadastro completo</strong><p>Todas as informações essenciais e complementares aplicáveis estão regulares. Campos facultativos não reduzem sua completude.</p></div>';
+ }
+ const incomplete=Array.isArray(d.missing)&&d.missing.length>0;
+ return incomplete
+  ?'<div class="geapa-completeness-banner" data-completeness-status="ESSENTIAL_PENDING" role="status"><strong>Pendências cadastrais identificadas</strong><p>Campos pendentes: '+escape(formatList(d.missing))+'.</p></div>'
+  :'<div class="geapa-completeness-banner" data-completeness-status="COMPLETE" role="status"><strong>Cadastro completo</strong><p>Nenhuma pendência nos campos conferidos.</p></div>';
+}
 export function renderProfile(v){
  const d=v.profileDetails,f=d?.fields||{};
  if(!d)return '<div class="member-header"><p class="simulation-title">'+escape(v.everydayName||v.nickname||v.preferredName||v.displayLabel)+'</p>'+(v.institutionalCode?'<p class="member-subtitle">Código GEAPA: '+escape(v.institutionalCode)+'</p>':'')+'</div><p class="section-note">Os dados cadastrais detalhados ainda não estão disponíveis. Atualize o acesso para consultar novamente.</p>';
  const incomplete=d.missing.length>0;
- const missingBanner=incomplete?'<div class="geapa-callout geapa-callout--pending" role="status"><div class="geapa-callout-body"><strong>Pendências cadastrais identificadas</strong><p>Campos obrigatórios pendentes: '+escape(d.missing.map(k=>labels[k]||k).join(', '))+'.</p></div></div>':'<div class="geapa-callout geapa-callout--completed" role="status"><div class="geapa-callout-body"><strong>Cadastro obrigatório regular</strong><p>Nenhuma pendência nos campos obrigatórios conferidos.</p></div></div>';
- return '<div class="member-header"><div><p class="geapa-eyebrow">Perfil pessoal</p><p class="simulation-title">'+escape(v.everydayName||f.nickname||f.preferredName||v.displayLabel)+'</p><p class="member-subtitle">'+escape([v.fullName||v.displayLabel,v.institutionalCode,'Dados cadastrais e solicitações de correção'].filter(Boolean).join(' · '))+'</p></div><div class="profile-header-actions">'+profileStatusBadge(incomplete)+(d.editableFields.length?'<button class="primary-button compact-button" type="button" data-profile-edit>Editar perfil</button>':'')+'</div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div>'+missingBanner+
+ const comp=d.completeness||null;
+ const declined=new Set(Array.isArray(d.declinedComplementary)?d.declinedComplementary:(Array.isArray(f.declinedComplementary)?f.declinedComplementary:[]));
+ const canEdit=Array.isArray(d.editableFields)&&d.editableFields.length>0;
+ const banner=completenessBannerHtml(d,canEdit);
+ const phoneStatus=f.phoneConfirmationStatus||'';
+ const canConfirmPhone=phoneStatus==='HISTORICAL_UNCONFIRMED'&&Boolean(f.phone)&&d.editableFields.includes('phoneConfirmationStatus');
+ const phoneConfirmCard=canConfirmPhone?'<div class="geapa-phone-confirm-card" role="status"><div><strong>Confirme seu número recuperado do cadastro histórico</strong><p class="section-note">Verifique se o telefone '+escape(formatPhone(f.phone))+' continua atual ou edite-o no perfil.</p></div><button type="button" class="primary-button compact-button" data-phone-confirm-oneclick>Confirmar número</button></div>':'';
+ const phoneBadge=f.phone?(phoneStatus==='CONFIRMED'?'Confirmado':phoneStatus==='HISTORICAL_UNCONFIRMED'?'Aguardando confirmação':'Informado'):'';
+ const naturalLabel=declined.has('birthplace')?'Optou por não informar':(formatNaturalness(d,f)||'');
+ const sexDisplay=declined.has('sex')?'Optou por não informar':(f.sex||'');
+ const birthDisplay=declined.has('birthDate')?'Optou por não informar':formatDate(f.birthDate);
+ const entrySemester=f.entrySemester||d.derivedEntrySemester||'';
+ return '<div class="member-header"><div><p class="geapa-eyebrow">Perfil pessoal</p><p class="simulation-title">'+escape(v.everydayName||v.socialName||f.nickname||f.preferredName||v.displayLabel)+'</p><p class="member-subtitle">'+escape([v.fullName||v.displayLabel,v.institutionalCode,'Dados cadastrais e solicitações de correção'].filter(Boolean).join(' · '))+'</p></div><div class="profile-header-actions">'+profileStatusBadge(comp,incomplete)+(canEdit?'<button class="primary-button compact-button" type="button" data-profile-edit>Editar perfil</button>':'')+'</div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div>'+banner+phoneConfirmCard+
  '<div class="geapa-profile-sections">'+
- '<section class="geapa-profile-card"><h3 class="profile-section-title">Identidade</h3><dl class="summary-grid">'+(v.givenNames?item('Nome(s)',v.givenNames)+(Object.hasOwn(v,'familyNames')?item('Sobrenome(s)',v.familyNames||'Não possui (monônimo)'):''):'')+item('Nome completo',v.fullName||v.displayLabel)+item('Código GEAPA',v.institutionalCode||'Aguardando atribuição institucional')+item('Apelido',f.nickname||'Não informado')+(f.preferredName?item('Nome de preferência (legado)',f.preferredName):'')+item('RGA',d.rga)+item('CPF',d.cpf)+item('Data de nascimento',formatDate(f.birthDate))+(f.birthCity?item('Local de nascimento',f.birthCity):'')+(f.sex?item('Sexo',f.sex):'')+'</dl></section>'+
- '<section class="geapa-profile-card"><h3 class="profile-section-title">Contato e redes</h3><dl class="summary-grid">'+item('E-mail de contato',f.contactEmail)+item('Telefone',formatPhone(f.phone))+item('Instagram',f.instagram)+'</dl></section>'+
- '<section class="geapa-profile-card"><h3 class="profile-section-title">Links acadêmicos e perfis</h3><p class="section-note">Links ativos do seu cadastro. A exibição pública exige autorização específica.</p><dl class="summary-grid">'+[['Currículo Lattes','lattes'],['LinkedIn','linkedin'],['ORCID','orcid'],['Site pessoal','website']].map(([n,k])=>linkItem(n,f[k],k)).join('')+'</dl></section>'+
- '<section class="geapa-profile-card"><h3 class="profile-section-title">Origem e histórico acadêmico</h3><dl class="summary-grid">'+item('País de origem',f.countryCode)+item('Cidade/UF de origem',[f.city,f.stateCode].filter(Boolean).join(' / '))+item('Curso',d.courseLabel)+item('Histórico acadêmico',f.academicBio)+'</dl></section>'+
+ '<section class="geapa-profile-card"><h3 class="profile-section-title">1. Identificação</h3><dl class="summary-grid">'+(v.givenNames?item('Nome(s)',v.givenNames)+(Object.hasOwn(v,'familyNames')?item('Sobrenome(s)',v.familyNames||'Não possui (monônimo)'):''):'')+item('Nome completo',v.fullName||v.displayLabel)+(v.socialName||f.socialName?item('Nome social',v.socialName||f.socialName):'')+item('Apelido',f.nickname||'Não informado')+(f.preferredName?item('Nome de preferência (legado)',f.preferredName):'')+item('Código GEAPA',v.institutionalCode||'Aguardando atribuição institucional')+item('CPF',d.cpf)+'</dl></section>'+
+ '<section class="geapa-profile-card"><h3 class="profile-section-title">2. Informações acadêmicas</h3><dl class="summary-grid">'+item('RGA',d.rga)+item('Instituição de ensino',d.courseInstitution||'Não informado')+item('Campus',d.courseCampus||'Não informado')+item('Curso',d.courseLabel)+item('Semestre de ingresso acadêmico',entrySemester)+(f.academicReference?item('Referência acadêmica',f.academicReference):'')+'</dl></section>'+
+ '<section class="geapa-profile-card"><h3 class="profile-section-title">3. Contato</h3><dl class="summary-grid">'+item('E-mail de contato',f.contactEmail)+item('Telefone/WhatsApp',f.phone?formatPhone(f.phone)+(phoneBadge?' ('+phoneBadge+')':''):'')+'</dl><p class="section-note">Alterar o e-mail de contato não modifica sua conta Google usada para acessar o Portal.</p></section>'+
+ '<section class="geapa-profile-card"><h3 class="profile-section-title">4. Dados demográficos e naturalidade</h3><p class="section-note">Finalidade: caracterização demográfica e estatísticas institucionais. Campos complementares podem ser dispensados sem prejuízo.</p><dl class="summary-grid">'+item('Sexo',sexDisplay)+item('Data de nascimento',birthDisplay)+item('Naturalidade',naturalLabel)+'</dl></section>'+
+ '<section class="geapa-profile-card"><h3 class="profile-section-title">5. Perfil acadêmico e profissional</h3><p class="section-note">Links e descrições opcionais. A divulgação pública depende de autorização específica.</p><dl class="summary-grid">'+item('Instagram',f.instagram)+[['Currículo Lattes','lattes'],['LinkedIn','linkedin'],['ORCID','orcid'],['Site pessoal','website'],['Foto de perfil','photoUrl']].map(([n,k])=>linkItem(n,f[k],k)).join('')+item('Biografia acadêmica',f.academicBio)+item('Histórico de atividades acadêmicas',f.academicHistory)+'</dl></section>'+
+ '<section class="geapa-profile-card"><h3 class="profile-section-title">6. Preferências individuais</h3><dl class="summary-grid">'+item('Comunicações não essenciais',f.optionalCommunications===true?'Autorizado':'Não selecionado')+item('Eixos temáticos de interesse',Array.isArray(f.interestAxisIds)&&f.interestAxisIds.length?f.interestAxisIds.length+' selecionado(s)':'Nenhum selecionado')+'</dl></section>'+
  '</div>';
 }
-const inputs=[['phone','Telefone','tel',20],['instagram','Instagram','text',30],['city','Cidade de origem','text',180],['stateCode','UF de origem','text',2],['nickname','Apelido','text',80],['preferredName','Nome de preferência (legado)','text',120],['lattes','Currículo Lattes','url',2000],['linkedin','LinkedIn','url',2000],['orcid','ORCID','text',19],['website','Site pessoal','url',2000]];
-export function profileEditHtml(v){const d=v.profileDetails,f=d.fields,allowed=d.editableFields,hasLegacyPref=Boolean(typeof f.preferredName==='string'&&f.preferredName.trim());
- return '<div class="member-header"><div><p class="geapa-eyebrow">Atualização cadastral</p><p class="simulation-title">Editar meu perfil</p><p class="member-subtitle">Campos de identificação permanecem protegidos e podem ser contestados via solicitação de correção.</p></div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div><div class="geapa-pattern geapa-pattern-form"><div class="geapa-pattern-form-surface"><form class="profile-edit-form" data-profile-edit-form><div class="profile-form-grid">'+inputs.filter(([k])=>allowed.includes(k)&&(k!=='preferredName'||hasLegacyPref)).map(([k,n,t,max])=>'<label><span>'+n+'</span><input name="'+k+'" type="'+t+'" maxlength="'+max+'" value="'+escape(f[k])+'"></label>').join('')+'</div>'+(allowed.includes('academicBio')?'<label class="profile-form-wide"><span>Resumo/histórico acadêmico</span><textarea name="academicBio" rows="6" maxlength="3000">'+escape(f.academicBio)+'</textarea></label>':'')+'<div class="profile-form-actions"><button class="secondary-button" type="button" data-profile-cancel>Cancelar</button><button class="primary-button" type="submit">Salvar alterações</button></div></form></div></div>';
+const inputs=[['socialName','Nome social (autodeclarado, opcional)','text',180],['nickname','Apelido (opcional)','text',80],['preferredName','Nome de preferência (legado)','text',120],['contactEmail','E-mail de contato','email',180],['phone','Telefone/WhatsApp','tel',20],['instagram','Instagram','text',30],['lattes','Currículo Lattes','url',2000],['linkedin','LinkedIn','url',2000],['orcid','ORCID','text',19],['website','Site pessoal','url',2000],['photoUrl','Link da foto de perfil','url',2000]];
+export function profileEditHtml(v){
+ const d=v.profileDetails,f=d.fields,allowed=d.editableFields,hasLegacyPref=Boolean(typeof f.preferredName==='string'&&f.preferredName.trim());
+ const declined=new Set(Array.isArray(d.declinedComplementary)?d.declinedComplementary:(Array.isArray(f.declinedComplementary)?f.declinedComplementary:[]));
+ const hasAuthHint=typeof v.authEmail==='string'&&v.authEmail.includes('@');
+ const baseFields=inputs.filter(([k])=>allowed.includes(k)&&(k!=='preferredName'||hasLegacyPref)).map(([k,n,t,max])=>{
+  const extra=k==='contactEmail'&&hasAuthHint?'<button type="button" class="secondary-button compact-button" data-use-auth-email="'+escape(v.authEmail)+'">Usar mesmo e-mail da conta ('+escape(v.authEmail)+')</button>':'';
+  return '<label><span>'+n+'</span><input name="'+k+'" type="'+t+'" maxlength="'+max+'" value="'+escape(k==='contactEmail'?(f[k]||''):(f[k]||''))+'">'+extra+'</label>';
+ }).join('');
+ const sexField=allowed.includes('sex')
+  ?'<div><label><span>Sexo (complementar)</span><select name="sex"><option value="">Não informado</option>'+['Feminino','Masculino','Outro'].map(o=>'<option value="'+o+'"'+(f.sex===o?' selected':'')+'>'+o+'</option>').join('')+'</select></label>'+(allowed.includes('declinedComplementary')?'<label class="member-registration-check"><input type="checkbox" name="declineSex" value="true"'+(declined.has('sex')?' checked':'')+'><span>Prefiro não informar sexo</span></label>':'')+'</div>'
+  :'';
+ const birthDeclineHtml=allowed.includes('declinedComplementary')
+  ?'<div class="profile-form-wide"><label class="member-registration-check"><input type="checkbox" name="declineBirthDate" value="true"'+(declined.has('birthDate')?' checked':'')+'><span>Prefiro não informar data de nascimento (comprovação dispensada para estatística)</span></label></div>'
+  :'';
+ const geoFallback=allowed.includes('birthplace')||allowed.includes('city')||allowed.includes('countryCode')
+  ?'<div class="profile-form-wide"><h4>Naturalidade (complementar)</h4><div data-geo-picker-root><div class="profile-form-grid">'+(allowed.includes('city')?'<label><span>Cidade/Município de naturalidade</span><input name="city" type="text" maxlength="180" value="'+escape(f.city||f.birthCity||'')+'"></label>':'')+(allowed.includes('stateCode')?'<label><span>UF de naturalidade</span><input name="stateCode" type="text" maxlength="2" value="'+escape(f.stateCode||'')+'"></label>':'')+'</div></div>'+(allowed.includes('declinedComplementary')?'<label class="member-registration-check"><input type="checkbox" name="declineBirthplace" value="true"'+(declined.has('birthplace')?' checked':'')+'><span>Prefiro não informar naturalidade</span></label>':'')+'</div>'
+  :'';
+ const commToggle=allowed.includes('optionalCommunications')?'<input type="hidden" name="optionalCommunicationsPresent" value="true"><label class="member-registration-check profile-form-wide"><input type="checkbox" name="optionalCommunications" value="true"'+(f.optionalCommunications===true?' checked':'')+'><span>Desejo receber comunicações institucionais não essenciais (opcional)</span></label>':'';
+ return '<div class="member-header"><div><p class="geapa-eyebrow">Atualização cadastral</p><p class="simulation-title">Editar meu perfil</p><p class="member-subtitle">Atualizações ordinárias não exigem justificativa nem aprovação administrativa. Campos de identificação protegida podem ser contestados via solicitação de correção.</p></div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div><div class="geapa-pattern geapa-pattern-form"><div class="geapa-pattern-form-surface"><form class="profile-edit-form" data-profile-edit-form><div class="profile-form-grid">'+baseFields+sexField+'</div>'+birthDeclineHtml+geoFallback+(allowed.includes('academicBio')?'<label class="profile-form-wide"><span>Biografia acadêmica (opcional)</span><textarea name="academicBio" rows="4" maxlength="3000">'+escape(f.academicBio||'')+'</textarea></label>':'')+(allowed.includes('academicHistory')?'<label class="profile-form-wide"><span>Histórico de atividades acadêmicas anteriores (opcional)</span><textarea name="academicHistory" rows="4" maxlength="3000">'+escape(f.academicHistory||'')+'</textarea></label>':'')+commToggle+'<div class="profile-form-actions"><button class="secondary-button" type="button" data-profile-cancel>Cancelar</button><button class="primary-button" type="submit">Salvar alterações</button></div></form></div></div>';
 }
-export function profilePatch(entries,details){const patch={};for(const [k,raw]of entries){if(!details.editableFields.includes(k))continue;let value=String(raw).trim();if(k==='phone'&&value){value=value.replace(/[\s()+.-]/g,'');if(value.length===10||value.length===11)value='55'+value;value='+'+value;}if(k==='stateCode')value=value.toUpperCase();if(value!==(details.fields[k]||''))patch[k]=value;}if((Object.hasOwn(patch,'city')||Object.hasOwn(patch,'stateCode'))&&details.fields.municipalityCode&&details.editableFields.includes('municipalityCode'))patch.municipalityCode='';return patch;}
+export function profilePatch(entries,details){
+ const patch={};
+ const rows=Array.isArray(entries)?entries:[...entries];
+ const declined=new Set(Array.isArray(details.declinedComplementary)?details.declinedComplementary:(Array.isArray(details.fields?.declinedComplementary)?details.fields.declinedComplementary:[]));
+ let hasCommField=false,commChecked=false,hasDeclineSex=false,hasDeclineBd=false,hasDeclineBp=false,birthplaceJson='';
+ for(const [k,raw]of rows){
+  if(k==='optionalCommunications'){hasCommField=true;commChecked=Boolean(raw);continue;}
+  if(k==='optionalCommunicationsPresent'){hasCommField=true;continue;}
+  if(k==='declineSex'){hasDeclineSex=true;if(raw)declined.add('sex');continue;}
+  if(k==='declineBirthDate'){hasDeclineBd=true;if(raw)declined.add('birthDate');continue;}
+  if(k==='declineBirthplace'){hasDeclineBp=true;if(raw)declined.add('birthplace');continue;}
+  if(k==='birthplaceJson'){birthplaceJson=String(raw||'').trim();continue;}
+  if(k==='subdivisionName')continue;
+  if(!details.editableFields.includes(k))continue;
+  let value=String(raw??'').trim();
+  if(k==='phone'&&value){value=value.replace(/[\s()+.-]/g,'');if(value.length===10||value.length===11)value='55'+value;value='+'+value;}
+  if(k==='stateCode')value=value.toUpperCase();
+  if(k==='socialName'){
+   const prev=details.fields.socialName??'';
+   if((value||null)!==(prev||null))patch.socialName=value||null;
+   continue;
+  }
+  if(value!==(details.fields[k]||''))patch[k]=value;
+ }
+ if(!hasDeclineSex&&rows.some(([k])=>k==='sex')){declined.delete('sex');}
+ if(!hasDeclineSex&&rows.some(([k,r])=>k==='sex'&&String(r||'').trim()!==''))declined.delete('sex');
+ if(!hasDeclineBd&&details.fields.birthDate===null&&!hasDeclineBd&&rows.some(([k])=>k==='contactEmail'||k==='nickname')){/* preserve explicit declined birthDate only when checkbox rendered vs omitted */ }
+ if(hasDeclineBd===false&&details.editableFields.includes('declinedComplementary')&&details.fields.birthDate!==null&&declined.has('birthDate'))declined.delete('birthDate');
+ if(!hasDeclineBp&&birthplaceJson&&birthplaceJson!=='null'){declined.delete('birthplace');}
+ if(details.editableFields.includes('optionalCommunications')&&hasCommField||rows.some(([k])=>k==='contactEmail'||k==='nickname')){
+  if(details.editableFields.includes('optionalCommunications')){
+   const prevComm=Boolean(details.fields.optionalCommunications);
+   if(commChecked!==prevComm)patch.optionalCommunications=commChecked;
+  }
+ }
+ if(details.editableFields.includes('birthplace')&&birthplaceJson&&!declined.has('birthplace')){
+  try{
+   const nextBp=JSON.parse(birthplaceJson);
+   if(nextBp&&typeof nextBp==='object'&&JSON.stringify(nextBp)!==JSON.stringify(details.fields.birthplace||null)){
+    patch.birthplace=nextBp;
+    if(details.editableFields.includes('stateCode')&&nextBp.stateCode!==undefined)patch.stateCode=nextBp.stateCode||'';
+    if(details.editableFields.includes('city')&&nextBp.municipalityName!==undefined)patch.city=nextBp.municipalityName||'';
+    if(details.editableFields.includes('municipalityCode')&&nextBp.municipalityCode!==undefined)patch.municipalityCode=nextBp.municipalityCode||'';
+   }
+  }catch{}
+ }
+ if(declined.has('sex')&&details.editableFields.includes('sex')&&(details.fields.sex||''))patch.sex='';
+ if(declined.has('birthplace')&&details.editableFields.includes('birthplace')&&details.fields.birthplace)patch.birthplace=null;
+ const prevDeclined=Array.isArray(details.declinedComplementary)?details.declinedComplementary:(Array.isArray(details.fields?.declinedComplementary)?details.fields.declinedComplementary:[]);
+ const nextDeclined=[...declined].sort();
+ if(details.editableFields.includes('declinedComplementary')&&JSON.stringify(nextDeclined)!==JSON.stringify([...prevDeclined].sort())){
+  patch.declinedComplementary=nextDeclined;
+ }
+ if((Object.hasOwn(patch,'city')||Object.hasOwn(patch,'stateCode'))&&!Object.hasOwn(patch,'birthplace')&&details.fields.municipalityCode&&details.editableFields.includes('municipalityCode'))patch.municipalityCode='';
+ return patch;
+}
 export function bindProfile(target,v,{save,reload,readCorrections,writeCorrections,isCurrent=()=>true}){
- let disposeCorrections=()=>{};const corrections=()=>{disposeCorrections();disposeCorrections=bindCorrections(target,v,{read:readCorrections,write:writeCorrections,isCurrent});};
+ let disposeCorrections=()=>{},geoHandle=null;const corrections=()=>{disposeCorrections();disposeCorrections=bindCorrections(target,v,{read:readCorrections,write:writeCorrections,isCurrent});};
  function message(text){const el=target.querySelector('#profile-persistent-feedback');if(el){el.hidden=false;el.textContent=text;}}
- function show(){if(!isCurrent())return;target.dataset.editing='false';target.innerHTML=renderProfile(v);target.querySelector('[data-profile-edit]')?.addEventListener('click',edit);corrections();}
- function edit(){if(!isCurrent())return;disposeCorrections();target.dataset.editing='true';target.innerHTML=profileEditHtml(v);const form=target.querySelector('form');target.querySelector('[data-profile-cancel]').addEventListener('click',show);form.addEventListener('submit',async event=>{
-  event.preventDefault();const patch=profilePatch(new FormData(form),v.profileDetails);if(!Object.keys(patch).length){message('Nenhuma alteração para salvar.');return;}
-  const buttons=[...form.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);message('Salvando alterações…');
-  try{const result=await save({patch,profileRevision:v.profileDetails.profileRevision,personRevision:v.sourceRevision});if(!isCurrent())return;if(!result?.ok){message(result?.message||'Não foi possível salvar. Os dados preenchidos foram preservados.');return;}target.dataset.editing='false';await reload();}
-  catch{if(isCurrent())message('Não foi possível confirmar o envio. Tente novamente para recuperar a mesma operação.');}
-  finally{if(isCurrent())buttons.forEach(b=>b.disabled=false);}
- });}
- target.querySelector('[data-profile-edit]')?.addEventListener('click',edit);corrections();
+ function bindViewButtons(){
+  target.querySelector('[data-profile-edit]')?.addEventListener('click',edit);
+  target.querySelector('[data-phone-confirm-oneclick]')?.addEventListener('click',async ev=>{
+   const btn=ev.currentTarget;btn.disabled=true;message('Confirmando telefone…');
+   try{
+    const result=await save({patch:{phoneConfirmationStatus:'CONFIRMED'},profileRevision:v.profileDetails.profileRevision,personRevision:v.sourceRevision});
+    if(!isCurrent())return;
+    if(!result?.ok){message(result?.message||'Não foi possível confirmar o telefone.');btn.disabled=false;return;}
+    await reload();
+   }catch{if(isCurrent()){message('Não foi possível confirmar o envio. Tente novamente.');btn.disabled=false;}}
+  });
+ }
+ function show(){if(!isCurrent())return;geoHandle?.destroy?.();geoHandle=null;target.dataset.editing='false';target.innerHTML=renderProfile(v);bindViewButtons();corrections();}
+ function edit(){
+  if(!isCurrent())return;disposeCorrections();target.dataset.editing='true';target.innerHTML=profileEditHtml(v);
+  const form=target.querySelector('form');
+  target.querySelector('[data-profile-cancel]').addEventListener('click',show);
+  target.querySelector('[data-use-auth-email]')?.addEventListener('click',ev=>{
+   const authEmail=ev.currentTarget.getAttribute('data-use-auth-email')||'';
+   if(form?.elements?.contactEmail&&authEmail)form.elements.contactEmail.value=authEmail;
+  });
+  const geoRoot=target.querySelector('[data-geo-picker-root]');
+  const declineBp=form?.elements?.declineBirthplace;
+  const declineSexEl=form?.elements?.declineSex;
+  if(declineSexEl&&form?.elements?.sex){
+   form.elements.sex.disabled=Boolean(declineSexEl.checked);
+   declineSexEl.addEventListener('change',()=>{form.elements.sex.disabled=Boolean(declineSexEl.checked);});
+  }
+  if(geoRoot&&globalThis.PortalGeoPicker?.mountGeoPicker){
+   const d=v.profileDetails,f=d.fields||{};
+   void globalThis.PortalGeoPicker.mountGeoPicker(geoRoot,{
+    initial:f.birthplace||{countryCode:f.countryCode||'BR',stateCode:f.stateCode||null,municipalityCode:f.municipalityCode||null,municipalityName:f.city||f.birthCity||null},
+    disabled:Boolean(declineBp?.checked)
+   }).then(h=>{if(!isCurrent()||!target.contains(geoRoot)){h.destroy();return;}geoHandle=h;});
+  }
+  declineBp?.addEventListener('change',()=>{geoHandle?.setDisabled(declineBp.checked);});
+  form.addEventListener('submit',async event=>{
+   event.preventDefault();const patch=profilePatch(new FormData(form),v.profileDetails);if(!Object.keys(patch).length){message('Nenhuma alteração para salvar.');return;}
+   const buttons=[...form.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);message('Salvando alterações…');
+   try{const result=await save({patch,profileRevision:v.profileDetails.profileRevision,personRevision:v.sourceRevision});if(!isCurrent())return;if(!result?.ok){message(result?.message||'Não foi possível salvar. Os dados preenchidos foram preservados.');return;}target.dataset.editing='false';geoHandle?.destroy?.();geoHandle=null;await reload();}
+   catch{if(isCurrent())message('Não foi possível confirmar o envio. Tente novamente para recuperar a mesma operação.');}
+   finally{if(isCurrent())buttons.forEach(b=>b.disabled=false);}
+  });
+ }
+ bindViewButtons();corrections();
 }

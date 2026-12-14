@@ -23,7 +23,9 @@
   var cadastralTimer = null;
   var cadastralGeneration = 0;
 
-  function clearCadastral(keepMessage) {
+  var catalogHandle = null;
+  var showCourseCatalog = false;
+  var clearCadastral = function(keepMessage) {
     cadastralGeneration++;
     if (cadastralTimer) {
       clearTimeout(cadastralTimer);
@@ -126,10 +128,14 @@
     var container = getContainer();
     if (!container || !state.active) return;
     container.classList.add('geapa-admin');
-    var actions='<button type="button" data-admin-members-refresh>Atualizar</button>'+
+    var canManageCourses = !!global.PortalGeapaAuth?.hasPermissao?.('membros:gerenciar_cursos');
+    var actions=(showCourseCatalog
+      ?'<button type="button" class="secondary-button" data-admin-members-catalog-close>Voltar para pessoas</button>'
+      :'<button type="button" data-admin-members-refresh>Atualizar</button>'+
       (global.PortalGeapaMemberRegistration?global.PortalGeapaMemberRegistration.renderAction():'')+
-      (global.PortalAdminNavigation?.isDirector()&&!global.PortalDevContext?.members?.canRegister?global.PortalAdminNavigation.restricted('Cadastrar pessoa aprovada'):'');
-    container.innerHTML='<div class="geapa-pattern geapa-pattern-list">'+global.PortalDesign.header('Pessoas',state.people?'Diretório institucional: relações e dados autorizados.':'Consulta atual de Membros. O diretório completo aguarda autorização específica.',actions,'admin-membros-title')+content+'</div>';
+      (canManageCourses?'<button type="button" class="secondary-button" data-admin-members-catalog-open>Catálogo acadêmico</button>':'')+
+      (global.PortalAdminNavigation?.isDirector()&&!global.PortalDevContext?.members?.canRegister&&!canManageCourses?global.PortalAdminNavigation.restricted('Cadastrar pessoa aprovada'):''));
+    container.innerHTML='<div class="geapa-pattern geapa-pattern-list">'+global.PortalDesign.header('Pessoas',showCourseCatalog?'Catálogo acadêmico de cursos e máscaras de RGA.':state.people?'Diretório institucional: relações e dados autorizados.':'Consulta atual de Membros. O diretório completo aguarda autorização específica.',actions,'admin-membros-title')+content+'</div>';
     if (ui.hidratarLoadersLocais) ui.hidratarLoadersLocais(container);
   }
 
@@ -265,12 +271,12 @@
       if(!currentDetail())return;
       var reqCadastralGen=++cadastralGeneration;
       var preservedMask=cadastral?.maskedCpf??cadastral?.data?.fields?.cpfMasked??null;
-      if(!cadastral)cadastral={status:'loading',revealedVisible:false,purpose:purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION',cpfPending:false,maskedCpf:preservedMask};
+      if(!cadastral)cadastral={status:'loading',revealedVisible:false,purpose:purpose||'CIVIL_IDENTITY_VERIFICATION',cpfPending:false,maskedCpf:preservedMask};
       else if(revealCpf){cadastral.cpfPending=true;if(purpose)cadastral.purpose=purpose;}
       else{cadastral.status='loading';cadastral.revealedVisible=false;}
       renderCadastralState();
       var params={personId:personId};
-      if(revealCpf){params.revealCpf=true;params.purpose=cadastral.purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION';}
+      if(revealCpf){params.revealCpf=true;params.purpose=cadastral.purpose||'CIVIL_IDENTITY_VERIFICATION';}
       api.apiGet('/admin/pessoas/dados-cadastrais',params).then(function(res){
         if(!currentDetail()||reqCadastralGen!==cadastralGeneration)return;
         if(!res?.ok||!res.data){
@@ -333,7 +339,7 @@
           if(ev.target.closest('[data-cadastral-retry]')){cadastral=null;fetchCadastral(false);return;}
           if(ev.target.closest('[data-cadastral-reveal-cpf]')){
             var sel=cadRoot.querySelector('[data-cadastral-purpose]');
-            fetchCadastral(true,sel?sel.value:'ADMINISTRATIVE_CADASTRAL_CONSULTATION');
+            fetchCadastral(true,sel?sel.value:'CIVIL_IDENTITY_VERIFICATION');
             return;
           }
           if(ev.target.closest('[data-cadastral-hide-cpf]')){
@@ -430,6 +436,25 @@
     var refreshButton = event.target.closest('[data-admin-members-refresh]');
     var retryButton = event.target.closest('[data-admin-members-retry]');
     var pageButton = event.target.closest('[data-admin-members-page]');
+    var catalogOpen = event.target.closest('[data-admin-members-catalog-open]');
+    var catalogClose = event.target.closest('[data-admin-members-catalog-close]');
+    if (catalogOpen && state.active) {
+      showCourseCatalog = true;
+      renderShell('<div data-admin-course-catalog-root></div>');
+      var catRoot = getContainer()?.querySelector('[data-admin-course-catalog-root]');
+      catalogHandle?.destroy?.();
+      catalogHandle = catRoot && global.PortalCourseCatalog?.mountCourseCatalog
+        ? global.PortalCourseCatalog.mountCourseCatalog(catRoot, { apiGet: api.apiGet, apiPost: api.apiPost })
+        : null;
+      return;
+    }
+    if (catalogClose && state.active) {
+      catalogHandle?.destroy?.();
+      catalogHandle = null;
+      showCourseCatalog = false;
+      loadMembers();
+      return;
+    }
     if (detailButton) return openDetail(detailButton.getAttribute('data-admin-member-detail'));
     if (closeButton) return closeDetail();
     if (!state.active) return;
