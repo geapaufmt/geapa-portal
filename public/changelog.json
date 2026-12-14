@@ -1,7 +1,37 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.12.1",
+  "currentEditorialId": "2026.12.14.1",
   "updates": [
+    {
+      "id": "2026.12.14.1",
+      "releaseRef": "2026.12.14.1",
+      "publishedDate": "2026-12-14",
+      "title": "Identidade institucional, canais públicos e privacidade cadastral",
+      "summary": "Centralização das referências institucionais e canais oficiais do GEAPA com exibição protegida de dados demográficos e preservação de nome social.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Nova página pública de Contato com canais oficiais, localização e vinculação institucional.",
+            "Separação visual entre Instituição de ensino, Campus, Curso e Unidade acadêmica na consulta cadastral."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Centralização de Identidade e referências institucionais com edição por competência e integração ao catálogo acadêmico.",
+            "Exibição individual de dados demográficos condicionada à seleção explícita de finalidade administrativa.",
+            "Preservação consistente do nome social declarado nas telas cotidianas de atividades e frequência."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Projeção pública sanitizada da identidade institucional com auditoria de acesso cadastral."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.12.1",
       "releaseRef": "2026.12.12.1",

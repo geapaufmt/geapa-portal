@@ -52,10 +52,23 @@
       '<dl class="vinculo-summary"><div><dt>Tipo</dt><dd>' + escapar(rotulo(vinculo.tipo)) + '</dd></div><div><dt>Status</dt><dd>' + escapar(rotulo(vinculo.status)) + '</dd></div><div><dt>Ingresso</dt><dd>' + data(vinculo.dataInicio) + '</dd></div><div><dt>Semestre letivo</dt><dd>' + escapar(semestre.idSemestre || 'Não resolvido') + '</dd></div></dl>',
       parametro.valor ? '<p class="section-note">Suspensão mínima vigente: <strong>' + escapar(parametro.valor) + ' ' + escapar(parametro.unidade) + '</strong>. Base legal: ' + escapar(parametro.baseLegal) + '.</p>' : '',
       botoes,
-      '<div class="vinculo-requests"><h4>Minhas solicitações de vínculo</h4>', montarItens(), '</div>',
+      montarCanais(opcoes.institutionalChannels), '<div class="vinculo-requests"><h4>Minhas solicitações de vínculo</h4>', montarItens(), '</div>',
       '<div data-vinculo-feedback></div>',
       '</div>'
     ].join('');
+  }
+
+  function montarCanais(canais) {
+    var lista = (Array.isArray(canais) ? canais : []).filter(function(ch) {
+      return ch && ch.visibility !== 'BOARD' && ch.visibility !== 'RESTRICTED' && ch.purpose !== 'WHATSAPP_BOARD_GROUP' && ch.value;
+    });
+    if (!lista.length) return '';
+    return '<section class="vinculo-channels" aria-labelledby="vinculo-channels-title"><h4 id="vinculo-channels-title">Canais oficiais do GEAPA</h4><ul class="vinculo-channels-list">' +
+      lista.map(function(ch) {
+        var val = String(ch.value || '');
+        var href = /^https:\/\//i.test(val) ? '<a href="' + escapar(val) + '" target="_blank" rel="noopener noreferrer">' + escapar(ch.label) + '</a>' : (ch.type === 'EMAIL' ? '<a href="mailto:' + escapar(val) + '">' + escapar(val) + '</a>' : '<strong>' + escapar(val) + '</strong>');
+        return '<li><span>' + escapar(ch.label) + ':</span> ' + href + (ch.description ? ' <small>(' + escapar(ch.description) + ')</small>' : '') + '</li>';
+      }).join('') + '</ul></section>';
   }
 
   function montarItens() {

@@ -6,6 +6,7 @@ import {specializedReadersConfig} from './specialized-readers-config.mjs';
 
 export const PUBLIC_SCHEMA_VERSION = 'geapa-public-v2.1';
 export const PUBLIC_DOCUMENT_SCHEMA_VERSION = 'geapa-public-document-v1';
+export const PUBLIC_INSTITUTIONAL_SCHEMA_VERSION = 'geapa-public-institutional-v1';
 const ALLOWED_PAGE_IDS = ['home', 'about'];
 const ALLOWED_SECTION_TYPES = ['TEXT', 'HERO', 'CTA', 'IMAGE_TEXT', 'DOCUMENT_LIST'];
 
@@ -298,6 +299,66 @@ export function createPublicPagesReader({db, sdk}) {
       }
       return [...byId.values()]
         .sort((a, b) => a.order - b.order || b.year - a.year || a.id.localeCompare(b.id));
+    },
+    async getInstitutional() {
+      try {
+        const snap = await sdk.getDocFromServer(sdk.doc(db, 'publicInstitutional', 'current'));
+        if (!snap.exists()) return null;
+        const d = snap.data();
+        if (!d || d.schemaVersion !== PUBLIC_INSTITUTIONAL_SCHEMA_VERSION || d.published !== true || d.sanitized !== true) return null;
+        const safeChannels = (Array.isArray(d.channels) ? d.channels : [])
+          .filter(c => c && c.type !== 'WHATSAPP_GROUP' && !String(c.purpose || '').startsWith('WHATSAPP_') && !/(?:chat\.whatsapp\.com|joinchat|token=|invite\?)/i.test(String(c.value || '')))
+          .map(c => Object.freeze({
+            id: sanitizeText(c.id, 64),
+            purpose: sanitizeText(c.purpose, 64),
+            type: sanitizeText(c.type, 32),
+            label: sanitizeText(c.label, 120),
+            value: sanitizeText(c.value, 500),
+            description: sanitizeText(c.description, 400),
+            order: Number(c.order || 0)
+          }))
+          .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id));
+        const aff = d.affiliation || {};
+        const ident = d.identity || {};
+        return Object.freeze({
+          schemaVersion: PUBLIC_INSTITUTIONAL_SCHEMA_VERSION,
+          id: 'current',
+          sourceRevision: Number(d.sourceRevision || 0),
+          identity: Object.freeze({
+            officialName: sanitizeText(ident.officialName, 200),
+            officialAcronym: sanitizeText(ident.officialAcronym, 40),
+            foundedAt: sanitizeCivilDate(ident.foundedAt),
+            institutionalNature: sanitizeText(ident.institutionalNature, 500),
+            purposes: sanitizeText(ident.purposes, 3000),
+            mission: sanitizeText(ident.mission, 1500),
+            vision: sanitizeText(ident.vision, 1500),
+            values: sanitizeText(ident.values, 1500),
+            slogan: sanitizeText(ident.slogan, 300),
+            shortDescription: sanitizeText(ident.shortDescription, 600),
+            institutionalDescription: sanitizeText(ident.institutionalDescription, 4000),
+            logoUrl: sanitizeUrl(ident.logoUrl, false),
+            logoAlt: sanitizeText(ident.logoAlt, 180),
+            signatureText: sanitizeText(ident.signatureText, 300)
+          }),
+          affiliation: Object.freeze({
+            university: sanitizeText(aff.university, 200),
+            universityAcronym: sanitizeText(aff.universityAcronym, 40),
+            campus: sanitizeText(aff.campus, 180),
+            institute: sanitizeText(aff.institute, 200),
+            instituteAcronym: sanitizeText(aff.instituteAcronym, 40),
+            municipality: sanitizeText(aff.municipality, 120),
+            stateCode: sanitizeText(aff.stateCode, 4),
+            address: sanitizeText(aff.address, 400),
+            meetingPlace: sanitizeText(aff.meetingPlace, 240),
+            primaryCourse: aff.primaryCourse ? Object.freeze({ id: sanitizeText(aff.primaryCourse.id, 64), name: sanitizeText(aff.primaryCourse.name, 160), shortName: sanitizeText(aff.primaryCourse.shortName, 60) }) : null,
+            institutionalLinks: (Array.isArray(aff.institutionalLinks) ? aff.institutionalLinks : []).map(l => ({ id: sanitizeText(l.id, 64), label: sanitizeText(l.label, 120), url: sanitizeUrl(l.url, false), unit: sanitizeText(l.unit, 120) })).filter(l => l.url)
+          }),
+          channels: Object.freeze(safeChannels),
+          customFields: Object.freeze((Array.isArray(d.customFields) ? d.customFields : []).map(f => ({ id: sanitizeText(f.id, 64), key: sanitizeText(f.key, 64), label: sanitizeText(f.label, 120), type: sanitizeText(f.type, 32), value: sanitizeText(f.value, 500), scope: sanitizeText(f.scope, 32), description: sanitizeText(f.description, 300) })))
+        });
+      } catch {
+        return null;
+      }
     }
   });
 }
@@ -338,4 +399,22 @@ export async function readPublicTimeline() {
 export async function readPublicDocuments() {
   const reader = await getReader();
   return reader.getDocuments();
+}
+
+let cachedInstitutional;
+export async function readPublicInstitutional(force = false) {
+  if (!force && cachedInstitutional) return cachedInstitutional;
+  const req = (async () => {
+    try {
+      const reader = await getReader();
+      const res = await reader.getInstitutional();
+      if (!res && cachedInstitutional === req) cachedInstitutional = null;
+      return res;
+    } catch {
+      if (cachedInstitutional === req) cachedInstitutional = null;
+      return null;
+    }
+  })();
+  cachedInstitutional = req;
+  return req;
 }

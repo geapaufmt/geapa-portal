@@ -34,6 +34,9 @@
     if (cadastral && cadastral.data && cadastral.data.fields) {
       try {
         delete cadastral.data.fields.cpf;
+        delete cadastral.data.fields.birthDate;
+        delete cadastral.data.fields.naturalness;
+        delete cadastral.data.fields.sex;
         cadastral.data.fields = {};
       } catch {}
     }
@@ -267,27 +270,31 @@
       if(!root||!global.PortalPeople?.cadastral)return;
       root.innerHTML=global.PortalPeople.cadastral(cadastral||{status:'idle'});
     }
-    function fetchCadastral(revealCpf,purpose){
+    function fetchCadastral(revealCpf,purpose,includeDemographics){
       if(!currentDetail())return;
       var reqCadastralGen=++cadastralGeneration;
       var preservedMask=cadastral?.maskedCpf??cadastral?.data?.fields?.cpfMasked??null;
-      if(!cadastral)cadastral={status:'loading',revealedVisible:false,purpose:purpose||'CIVIL_IDENTITY_VERIFICATION',cpfPending:false,maskedCpf:preservedMask};
+      var keepDemographics=Boolean(includeDemographics===true||(revealCpf&&cadastral?.demographicsIncluded));
+      var effectivePurpose=purpose||(revealCpf?cadastral?.purpose:keepDemographics?cadastral?.demographicsPurpose:null)||'CIVIL_IDENTITY_VERIFICATION';
+      if(!cadastral)cadastral={status:'loading',revealedVisible:false,demographicsIncluded:keepDemographics,purpose:'CIVIL_IDENTITY_VERIFICATION',demographicsPurpose:'CADASTRAL_REGULARIZATION',cpfPending:false,demographicsPending:false,maskedCpf:preservedMask};
       else if(revealCpf){cadastral.cpfPending=true;if(purpose)cadastral.purpose=purpose;}
-      else{cadastral.status='loading';cadastral.revealedVisible=false;}
+      else if(includeDemographics){cadastral.demographicsPending=true;if(purpose)cadastral.demographicsPurpose=purpose;}
+      else{cadastral.status='loading';cadastral.revealedVisible=false;cadastral.demographicsIncluded=false;}
       renderCadastralState();
       var params={personId:personId};
       if(revealCpf){params.revealCpf=true;params.purpose=cadastral.purpose||'CIVIL_IDENTITY_VERIFICATION';}
+      if(keepDemographics){params.includeDemographics=true;if(!params.purpose)params.purpose=cadastral?.demographicsPurpose||effectivePurpose||'CADASTRAL_REGULARIZATION';}
       api.apiGet('/admin/pessoas/dados-cadastrais',params).then(function(res){
         if(!currentDetail()||reqCadastralGen!==cadastralGeneration)return;
         if(!res?.ok||!res.data){
           var msg=(res&&res.message)||'Não foi possível consultar os dados cadastrais.';
-          if(revealCpf&&cadastral?.data){cadastral.cpfPending=false;renderCadastralState();var errBox=content.querySelector('[data-person-cadastral-root]');if(errBox){var alertEl=document.createElement('p');alertEl.setAttribute('role','alert');alertEl.className='geapa-detail-note';alertEl.textContent=msg;errBox.appendChild(alertEl);}return;}
+          if((revealCpf||includeDemographics)&&cadastral?.data){cadastral.cpfPending=false;cadastral.demographicsPending=false;renderCadastralState();var errBox=content.querySelector('[data-person-cadastral-root]');if(errBox){var alertEl=document.createElement('p');alertEl.setAttribute('role','alert');alertEl.className='geapa-detail-note';alertEl.textContent=msg;errBox.appendChild(alertEl);}return;}
           cadastral={status:'error',message:msg};
           renderCadastralState();
           return;
         }
         var nextMask=Object.hasOwn(res.data.fields||{},'cpfMasked')?res.data.fields.cpfMasked:preservedMask;
-        cadastral={status:'ready',data:res.data,maskedCpf:nextMask,revealedVisible:Boolean(revealCpf&&res.data.cpfRevealed),purpose:res.data.purpose||cadastral?.purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION',cpfPending:false};
+        cadastral={status:'ready',data:res.data,maskedCpf:nextMask,revealedVisible:Boolean(revealCpf&&res.data.cpfRevealed),demographicsIncluded:Boolean(res.data.demographicsAccess?.disclosed===true||res.data.demographicsDisclosed===true),purpose:res.data.purpose||cadastral?.purpose||'ADMINISTRATIVE_CADASTRAL_CONSULTATION',demographicsPurpose:(keepDemographics&&res.data.purpose)||cadastral?.demographicsPurpose||'CADASTRAL_REGULARIZATION',cpfPending:false,demographicsPending:false};
         scheduleCadastralExpiry(res.validUntil,reqCadastralGen);
         renderCadastralState();
       }).catch(function(err){
@@ -340,6 +347,23 @@
           if(ev.target.closest('[data-cadastral-reveal-cpf]')){
             var sel=cadRoot.querySelector('[data-cadastral-purpose]');
             fetchCadastral(true,sel?sel.value:'CIVIL_IDENTITY_VERIFICATION');
+            return;
+          }
+          if(ev.target.closest('[data-cadastral-reveal-demographics]')){
+            var demoSel=cadRoot.querySelector('[data-cadastral-demographics-purpose]');
+            fetchCadastral(false,demoSel?demoSel.value:'CADASTRAL_REGULARIZATION',true);
+            return;
+          }
+          if(ev.target.closest('[data-cadastral-hide-demographics]')){
+            if(cadastral&&cadastral.data&&cadastral.data.fields){
+              cadastral.data.fields.birthDate=null;
+              cadastral.data.fields.naturalness=null;
+              cadastral.data.fields.sex=null;
+              if(cadastral.data.demographicsAccess)cadastral.data.demographicsAccess.disclosed=false;
+              cadastral.data.demographicsDisclosed=false;
+            }
+            if(cadastral)cadastral.demographicsIncluded=false;
+            renderCadastralState();
             return;
           }
           if(ev.target.closest('[data-cadastral-hide-cpf]')){

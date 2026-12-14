@@ -1193,6 +1193,14 @@
       "generated": "build/typescript/institutional-directory.mjs"
     },
     {
+      "url": "/assets/act-ui/institutional-registry-workspace.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/institutional-registry-workspace.mjs"
+    },
+    {
       "url": "/assets/act-ui/institutional-directory.css",
       "environments": [
         "dev",
