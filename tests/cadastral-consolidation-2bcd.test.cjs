@@ -252,3 +252,170 @@ test('Review fixes: foreign subdivision PT-11 passes enrollmentFieldErrors, alph
   assert.deepEqual(optOutPatch.declinedComplementary, ['birthDate', 'sex']);
   assert.equal(optOutPatch.sex, '');
 });
+
+test('Review fixes PR #93: course-catalog P1 journal recovery, profile birthDate opt-out removal, all [data-profile-edit] buttons bound, and enrollment birthplace recovery diff', async () => {
+  const { profileEditHtml, profilePatch, bindProfile, renderProfile } = await import('../src/session/profile.mjs');
+
+  // 1. P2: removing birthDate opt-out when birthDate is null and declineBirthDate checkbox is unchecked
+  const htmlWithDeclined = profileEditHtml({
+    profileDetails: {
+      editableFields: ['sex', 'declinedComplementary', 'birthplace', 'contactEmail'],
+      declinedComplementary: ['birthDate'],
+      fields: { contactEmail: 'a@b.com', sex: '', birthDate: null, declinedComplementary: ['birthDate'] }
+    }
+  });
+  assert.ok(htmlWithDeclined.includes('name="declineBirthDatePresent"'));
+  const removedBdPatch = profilePatch([
+    ['declineBirthDatePresent', 'true'],
+    ['declineSexPresent', 'true'],
+    ['declineBirthplacePresent', 'true'],
+    ['contactEmail', 'a@b.com']
+  ], {
+    editableFields: ['sex', 'declinedComplementary', 'birthplace', 'contactEmail'],
+    declinedComplementary: ['birthDate'],
+    fields: { contactEmail: 'a@b.com', sex: '', birthDate: null, declinedComplementary: ['birthDate'] }
+  });
+  assert.deepEqual(removedBdPatch.declinedComplementary, []);
+
+  // 2. P2: bindProfile binds both header [data-profile-edit] and completeness banner CTA [data-profile-edit]
+  const dom = new JSDOM('<!doctype html><html><body><div id="p"></div><div id="c"></div></body></html>');
+  const prevWin = globalThis.window, prevDoc = globalThis.document, prevEl = globalThis.HTMLElement, prevFormData = globalThis.FormData;
+  globalThis.window = dom.window;
+  globalThis.document = dom.window.document;
+  globalThis.HTMLElement = dom.window.HTMLElement;
+  globalThis.FormData = dom.window.FormData;
+  try {
+    const pView = {
+      schemaVersion: 'safe-own-profile-v2',
+      idPessoa: 'PES-000010',
+      displayLabel: 'Lucas Ferreira Neto',
+      fullName: 'Lucas Ferreira Neto',
+      institutionalCode: 'GEAPA-000010',
+      sourceRevision: 1,
+      profileDetails: {
+        schemaVersion: 'member-own-profile-details-v1',
+        profileRevision: 1,
+        personRevision: 1,
+        cpf: null,
+        rga: '202411801001',
+        courseLabel: 'Agronomia',
+        missing: ['phone'],
+        completeness: { status: 'ESSENTIAL_PENDING', complete: false, essentialMissing: ['phone'], complementaryMissing: [] },
+        editableFields: ['phone'],
+        fields: { contactEmail: 'lucas@example.invalid', phone: '', sex: '', birthDate: null, city: '', stateCode: '', municipalityCode: '', countryCode: 'BR', optionalCommunications: false, interestAxisIds: [] }
+      }
+    };
+    const rendered = renderProfile(pView);
+    const target = dom.window.document.getElementById('p');
+    target.innerHTML = rendered;
+    bindProfile(target, pView, { save: async () => ({ ok: true }), reload: async () => {} });
+    const btns = target.querySelectorAll('[data-profile-edit]');
+    assert.equal(btns.length, 2);
+    btns[1].click();
+    assert.equal(target.dataset.editing, 'true');
+
+    // 3. P1: course-catalog persists journal before execute, recovers COMPLETED & NOT_ADMITTED via status, and blocks replacement while pending
+    const ccUrl = pathToFileURL(path.join(root, 'dist', 'prod', 'assets', 'act-ui', 'course-catalog.mjs')).href;
+    const { mountCourseCatalog } = await import(ccUrl);
+    const ccRoot = dom.window.document.getElementById('c');
+    const storeMap = new Map();
+    const fakeStorage = {
+      getItem: (k) => (storeMap.has(k) ? storeMap.get(k) : null),
+      setItem: (k, v) => { storeMap.set(k, String(v)); },
+      removeItem: (k) => { storeMap.delete(k); }
+    };
+    const calls = [];
+    let statusOutcome = { ok: true, data: { state: 'COMPLETED', targetId: 'AGR_NEW' } };
+    let execShouldFail = true;
+    const reqOpId = 'a'.repeat(32);
+    const reqDigest = 'b'.repeat(64);
+    const handle = mountCourseCatalog(ccRoot, {
+      storage: fakeStorage,
+      storageScope: 'scope-a',
+      apiGet: async (route) => {
+        calls.push({ kind: 'get', route });
+        return {
+          ok: true,
+          data: { schemaVersion: 'member-course-catalog-view-v1', policyRevision: 1, courses: [], primaryCourseId: null, warnings: [], canManageCourses: true }
+        };
+      },
+      apiPost: async (route, params) => {
+        const parsed = JSON.parse(params.payload);
+        calls.push({ kind: 'post', phase: parsed.phase, payload: parsed.payload });
+        if (parsed.phase === 'preview') {
+          return {
+            ok: true,
+            data: {
+              preview: { action: 'COURSE_UPSERT', targetId: 'AGR_NEW', beforeRevision: 0, afterRevision: 1, warnings: [] },
+              request: { operationId: reqOpId, digest: reqDigest, input: parsed.payload.input }
+            }
+          };
+        }
+        if (parsed.phase === 'execute') {
+          assert.ok(storeMap.get('geapa.courseCatalog.pending.v1.scope-a'), 'journal must be written BEFORE execute request');
+          if (execShouldFail) return { ok: false, errorCode: 'NETWORK_ERROR', message: 'Timeout' };
+          return { ok: true, data: { state: 'COMPLETED' } };
+        }
+        if (parsed.phase === 'status') {
+          return statusOutcome;
+        }
+        return { ok: false };
+      }
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    ccRoot.querySelector('[data-cc-new]').click();
+    const form = ccRoot.querySelector('[data-cc-form]');
+    form.elements.id.value = 'AGR_NEW';
+    form.elements.name.value = 'Agronomia Teste';
+    form.elements.primaryMask.value = '######801###';
+    form.elements.basis.value = 'Fundamento administrativo valido com mais de dez chars';
+    form.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    ccRoot.querySelector('[data-cc-execute]').click();
+    await new Promise((r) => setTimeout(r, 30));
+    assert.ok(calls.some((c) => c.kind === 'post' && c.phase === 'status'));
+    assert.equal(storeMap.get('geapa.courseCatalog.pending.v1.scope-a'), undefined);
+    handle.destroy();
+
+    // Unresolved pending journal on mount blocks replacement preview until NOT_ADMITTED clears it
+    storeMap.set('geapa.courseCatalog.pending.v1.scope-b', JSON.stringify({ operationId: reqOpId, digest: reqDigest, action: 'COURSE_UPSERT', targetId: 'AGR_NEW', savedAt: Date.now() }));
+    statusOutcome = { ok: false, message: 'Temporary unavailable' };
+    const blockedCalls = [];
+    const handle2 = mountCourseCatalog(ccRoot, {
+      storage: fakeStorage,
+      storageScope: 'scope-b',
+      apiGet: async () => ({ ok: true, data: { schemaVersion: 'member-course-catalog-view-v1', policyRevision: 1, courses: [], primaryCourseId: null, warnings: [], canManageCourses: true } }),
+      apiPost: async (route, params) => {
+        const parsed = JSON.parse(params.payload);
+        blockedCalls.push(parsed.phase);
+        return statusOutcome;
+      }
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    assert.ok(ccRoot.querySelector('[data-cc-recover]'));
+    ccRoot.querySelector('[data-cc-new]').click();
+    const f2 = ccRoot.querySelector('[data-cc-form]');
+    f2.elements.id.value = 'AGR_OTHER';
+    f2.elements.name.value = 'Outro Curso';
+    f2.elements.primaryMask.value = '######802###';
+    f2.elements.basis.value = 'Fundamento administrativo valido com mais de dez chars';
+    f2.dispatchEvent(new dom.window.Event('submit', { bubbles: true, cancelable: true }));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(blockedCalls.includes('preview'), false);
+    statusOutcome = { ok: true, data: { state: 'NOT_ADMITTED', operationId: reqOpId } };
+    ccRoot.querySelector('[data-cc-recover]').click();
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(storeMap.get('geapa.courseCatalog.pending.v1.scope-b'), undefined);
+    handle2.destroy();
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.HTMLElement = prevEl;
+    globalThis.FormData = prevFormData;
+    dom.window.close();
+  }
+
+  // 4. P2: enrollment recovery draft comparison includes birthplace
+  const enrollSrc = fs.readFileSync(path.join(root, 'src', 'session', 'enrollment.mjs'), 'utf8');
+  assert.match(enrollSrc, /profileEq=\(a,b\)=>JSON\.stringify\(\{[^}]*b:a\?\.birthplace\?\?null\}\)/);
+});
