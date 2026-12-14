@@ -193,11 +193,26 @@ export function renderHistoryModal(history:{revision:number;contentId:string;pub
  return '<section class="modal-panel geapa-axis-history-dialog" role="dialog" aria-modal="true" aria-labelledby="axis-history-title"><div class="modal-topbar"><h2 id="axis-history-title">Histórico de Versões dos Eixos</h2><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div><div class="geapa-axis-history-list">'+(history.length?history.map(h=>'<article class="geapa-record"><h3>Revisão '+h.revision+' · '+esc(h.contentId)+'</h3>'+detailFacts([['Data de publicação',formatAxisDate(h.publishedAt)||'Não informada'],['Publicado por',h.publishedBy||'—'],['Quantidade de eixos',h.itemCount??'—'],['Fundamentação',h.reason||'—'],['Referência à ata',h.minutesRef||'—']])+'</article>').join(''):'<p>Nenhum histórico anterior arquivado nesta sessão.</p>')+'</div><div class="geapa-form-actions"><button type="button" class="secondary-button" data-admin-modal-close>Fechar</button></div></section>';
 }
 
-export function buildOfficialAxisGuideDocument(directory:Directory):object{
+export type AxisGuideInstitutionalContext={
+ officialName?:string;
+ officialAcronym?:string;
+ universityAcronym?:string;
+ campus?:string;
+ instituteAcronym?:string;
+ principalContact?:string;
+ address?:string;
+};
+
+export function buildOfficialAxisGuideDocument(directory:Directory,institutional:AxisGuideInstitutionalContext|null=null):object{
  const items=directory.items;
+ const orgName=institutional?.officialName?.trim()||'Grupo de Estudos e Apoio à Produção Agrícola';
+ const acronym=institutional?.officialAcronym?.trim()||'GEAPA';
+ const unit=[institutional?.universityAcronym||'UFMT',institutional?.campus,institutional?.instituteAcronym].filter(Boolean).join(' · ');
  return {
-  documentTitle:'Guia Oficial de Eixos Temáticos — GEAPA',
-  institutionalReference:'Grupo de Estudos e Apoio à Produção Agrícola — GEAPA / UFMT',
+  documentTitle:`Guia Oficial de Eixos Temáticos — ${acronym}`,
+  institutionalReference:`${orgName} — ${acronym} / ${unit||'UFMT'}`,
+  ...(institutional?.address?{address:institutional.address}:{}),
+  ...(institutional?.principalContact?{principalContact:institutional.principalContact}:{}),
   nature:'ORIENTATIVE',
   orientativeNotice:'Conteúdo orientativo, sem valor normativo.',
   ...(directory.normativeReference?.trim()?{normativeReference:directory.normativeReference.trim()}:{}),
@@ -223,8 +238,10 @@ export function buildOfficialAxisGuideDocument(directory:Directory):object{
  };
 }
 
-export function renderOfficialAxisGuidePdf(directory:Directory,Pdf:typeof import('jspdf').jsPDF){
+export function renderOfficialAxisGuidePdf(directory:Directory,Pdf:typeof import('jspdf').jsPDF,institutional:AxisGuideInstitutionalContext|null=null){
  const pdf=new Pdf({unit:'mm',format:'a4'});let y=24;
+ const acronym=institutional?.officialAcronym?.trim()||'GEAPA';
+ const unit=[institutional?.universityAcronym||'UFMT',institutional?.campus].filter(Boolean).join(' · ');
  const line=(text:string,size=11)=>{
   pdf.setFontSize(size);
   for(const row of pdf.splitTextToSize(text,170) as string[]){
@@ -233,10 +250,12 @@ export function renderOfficialAxisGuidePdf(directory:Directory,Pdf:typeof import
   }
   y+=3;
  };
- pdf.setProperties({title:'Guia Oficial de Eixos Temáticos — GEAPA',subject:'Versão publicada '+directory.revision,author:'GEAPA'});
- line('GEAPA · Guia Oficial de Eixos Temáticos',19);
+ pdf.setProperties({title:`Guia Oficial de Eixos Temáticos — ${acronym}`,subject:'Versão publicada '+directory.revision,author:acronym});
+ line(`${acronym} · Guia Oficial de Eixos Temáticos`,19);
+ if(institutional?.officialName)line(`${institutional.officialName} (${unit})`,10);
  line('Versão publicada '+directory.revision+' · Conteúdo orientativo, sem valor normativo.');
  line('Documento gerado a partir do cadastro institucional vigente no Portal.');
+ if(institutional?.principalContact)line('Contato oficial: '+institutional.principalContact,9);
  if(directory.normativeReference?.trim())line('Referência normativa: '+directory.normativeReference.trim(),9);
  line('Hash de origem: '+directory.contentHash,9);
  line('Índice',15);
@@ -251,16 +270,22 @@ export function renderOfficialAxisGuidePdf(directory:Directory,Pdf:typeof import
   }
   if(x.complementaryInfo?.trim()){line('Informações complementares',13);line(x.complementaryInfo.trim());}
  }
- const pages=pdf.getNumberOfPages();for(let i=1;i<=pages;i++){pdf.setPage(i);pdf.setFontSize(8);pdf.text('GEAPA · Revisão '+directory.revision+' · '+i+' / '+pages,20,289);}
+ const pages=pdf.getNumberOfPages();for(let i=1;i<=pages;i++){pdf.setPage(i);pdf.setFontSize(8);pdf.text(`${acronym} · Revisão `+directory.revision+' · '+i+' / '+pages,20,289);}
  return pdf;
 }
 async function downloadGuide(){
  if(!current)return;const snapshot=current,epoch=generation;
  try{
   type PdfHost=Window&{jspdf?:{jsPDF:typeof import('jspdf').jsPDF}};
-  if(!(window as PdfHost).jspdf)await new Promise<void>((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/vendor/jspdf.umd.min.js';script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(Error('Não foi possível carregar a geração do PDF.'));};document.head.append(script);});
+  const pubUrl='/assets/act-command/public-pages.mjs';
+  const [_,inst]=await Promise.all([
+   !(window as PdfHost).jspdf?new Promise<void>((resolve,reject)=>{const script=document.createElement('script');script.src='/assets/vendor/jspdf.umd.min.js';script.onload=()=>resolve();script.onerror=()=>{script.remove();reject(Error('Não foi possível carregar a geração do PDF.'));};document.head.append(script);}):Promise.resolve(),
+   import(pubUrl).then((m:any)=>typeof m.readPublicInstitutional==='function'?m.readPublicInstitutional():null).catch(()=>null)
+  ]);
   if(epoch!==generation||current!==snapshot||snapshot.validUntil&&snapshot.validUntil<=Date.now())return;
-  renderOfficialAxisGuidePdf(snapshot,(window as PdfHost).jspdf!.jsPDF).save('GEAPA-Eixos-Tematicos-v'+snapshot.revision+'.pdf');
+  const ctx:AxisGuideInstitutionalContext|null=inst?{officialName:inst.identity?.officialName,officialAcronym:inst.identity?.officialAcronym,universityAcronym:inst.affiliation?.universityAcronym,campus:inst.affiliation?.campus,instituteAcronym:inst.affiliation?.instituteAcronym,address:inst.affiliation?.address,principalContact:inst.channels?.find((c:any)=>c.purpose==='PRINCIPAL_CONTACT')?.value||''}:null;
+  const prefix=ctx?.officialAcronym||'GEAPA';
+  renderOfficialAxisGuidePdf(snapshot,(window as PdfHost).jspdf!.jsPDF,ctx).save(prefix+'-Eixos-Tematicos-v'+snapshot.revision+'.pdf');
  }catch(e){const feedback=document.querySelector('[data-axis-count]');if(epoch===generation&&feedback)feedback.textContent=e instanceof Error?e.message:'Falha ao gerar o guia.';}
 }
 

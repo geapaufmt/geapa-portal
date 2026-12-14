@@ -439,3 +439,78 @@ test('Review fixes PR #93: course-catalog P1 journal recovery, profile birthDate
   const enrollSrc = fs.readFileSync(path.join(root, 'src', 'session', 'enrollment.mjs'), 'utf8');
   assert.match(enrollSrc, /profileEq=\(a,b\)=>JSON\.stringify\(\{[^}]*b:a\?\.birthplace\?\?null\}\)/);
 });
+
+test('Etapa 2B-2D closure UI renders separate academic labels, purpose-gated demographics, declinedComplementary, and socialName priority', async () => {
+  const dirUrl = pathToFileURL(path.join(root, 'dist', 'prod', 'assets', 'act-ui', 'people-directory.mjs')).href;
+  const dirMod = await import(dirUrl);
+
+  const hiddenDemoHtml = dirMod.renderCadastralPanel({
+    status: 'ready',
+    revealedVisible: false,
+    data: {
+      schemaVersion: 'people-cadastral-detail-v1',
+      idPessoa: 'PES-000010',
+      authorizedFields: ['displayName', 'course', 'birthDate', 'naturalness', 'sex', 'profileCompleteness'],
+      canRevealCpf: false,
+      cpfRevealed: false,
+      demographicsAccess: {
+        disclosed: false,
+        requiresAdministrativePurpose: true,
+        declinedComplementary: ['sex'],
+        notice: 'Dados demográficos individuais ocultos por padrão.'
+      },
+      fields: {
+        displayName: 'Lucas Ferreira Neto',
+        course: {
+          id: 'AGRONOMIA_UFMT_SINOP',
+          name: 'Agronomia',
+          shortName: 'Agronomia',
+          institution: 'UFMT',
+          campus: 'Câmpus Universitário de Sinop',
+          academicUnit: 'ICAA'
+        },
+        birthDate: null,
+        naturalness: null,
+        sex: null,
+        profileCompleteness: { status: 'VALID_COMPLEMENTARY_PENDING', essentialMissing: [], complementaryMissing: [], declinedComplementary: ['sex'] }
+      }
+    }
+  });
+  assert.ok(hiddenDemoHtml.includes('<dt>Instituição de ensino</dt><dd>UFMT</dd>'));
+  assert.ok(hiddenDemoHtml.includes('<dt>Campus</dt><dd>Câmpus Universitário de Sinop</dd>'));
+  assert.ok(hiddenDemoHtml.includes('<dt>Curso</dt><dd>Agronomia</dd>'));
+  assert.ok(hiddenDemoHtml.includes('<dt>Unidade acadêmica</dt><dd>ICAA</dd>'));
+  assert.ok(hiddenDemoHtml.includes('data-cadastral-reveal-demographics'));
+  assert.ok(hiddenDemoHtml.includes('Oculto até declaração de finalidade'));
+  assert.ok(hiddenDemoHtml.includes('Optou por não informar'));
+
+  const disclosedDemoHtml = dirMod.renderCadastralPanel({
+    status: 'ready',
+    revealedVisible: false,
+    data: {
+      schemaVersion: 'people-cadastral-detail-v1',
+      idPessoa: 'PES-000010',
+      authorizedFields: ['displayName', 'birthDate', 'naturalness', 'sex'],
+      canRevealCpf: false,
+      cpfRevealed: false,
+      demographicsAccess: { disclosed: true, requiresAdministrativePurpose: true, declinedComplementary: ['sex'] },
+      fields: {
+        displayName: 'Lucas Ferreira Neto',
+        birthDate: '2001-05-10',
+        naturalness: { municipalityName: 'Sinop', stateCode: 'MT', countryCode: 'BR', label: 'Sinop · MT · BR' },
+        sex: null
+      }
+    }
+  });
+  assert.ok(disclosedDemoHtml.includes('10/05/2001'));
+  assert.ok(disclosedDemoHtml.includes('Sinop · MT · BR'));
+  assert.ok(disclosedDemoHtml.includes('Optou por não informar'));
+  assert.ok(disclosedDemoHtml.includes('data-cadastral-hide-demographics'));
+
+  const atividadesSrc = fs.readFileSync(path.join(root, 'src', 'modules', 'atividades.js'), 'utf8');
+  assert.ok(atividadesSrc.includes('socialNameApresentador'));
+  assert.ok(atividadesSrc.includes('x.socialName'));
+
+  const rhSrc = fs.readFileSync(path.join(root, 'src', 'components', 'attendance-rh.mts'), 'utf8');
+  assert.ok(rhSrc.includes('row?.everydayName||row?.socialName'));
+});

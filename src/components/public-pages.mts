@@ -1,4 +1,96 @@
-import {esc,header,badge,statusBadge,formatDatePtBr} from './design-system.mjs';
+import {esc,header,badge,statusBadge,formatDatePtBr,detailFacts} from './design-system.mjs';
+
+export interface PublicInstitutional {
+  schemaVersion: string;
+  id: string;
+  sourceRevision?: number;
+  identity: {
+    officialName: string;
+    officialAcronym: string;
+    foundedAt: string;
+    institutionalNature: string;
+    purposes: string;
+    mission: string;
+    vision: string;
+    values: string;
+    slogan: string;
+    shortDescription: string;
+    institutionalDescription: string;
+    logoUrl: string;
+    logoAlt: string;
+    signatureText: string;
+  };
+  affiliation: {
+    university: string;
+    universityAcronym: string;
+    campus: string;
+    institute: string;
+    instituteAcronym: string;
+    municipality: string;
+    stateCode: string;
+    address: string;
+    meetingPlace: string;
+    primaryCourse: {id: string; name: string; shortName: string} | null;
+    institutionalLinks: Array<{id: string; label: string; url: string; unit: string}>;
+  };
+  channels: Array<{id: string; purpose: string; type: string; label: string; value: string; description: string; order: number}>;
+  customFields: Array<{id: string; key: string; label: string; type: string; value: string; scope: string; description: string}>;
+}
+
+export function renderPublicContactHtml(inst: PublicInstitutional | null): string {
+  if (!inst) {
+    return '<div class="geapa-board-notice" role="status"><p>Os canais públicos oficiais e endereços institucionais ainda não foram publicados na Área Pública.</p><p>Consulte a Secretaria ou os documentos oficiais em <a href="#/documentos">Documentos e normas</a>.</p></div>';
+  }
+  const channels = inst.channels || [];
+  const channelCards = channels.length
+    ? `<div class="geapa-record-grid">${channels.map(c => {
+        const isUrl = /^https:\/\//i.test(c.value);
+        const isEmail = c.type === 'EMAIL' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(c.value);
+        const valueHtml = isUrl
+          ? `<a href="${esc(c.value)}" target="_blank" rel="noopener noreferrer">${esc(c.value)}</a>`
+          : isEmail
+            ? `<a href="mailto:${esc(c.value)}">${esc(c.value)}</a>`
+            : `<strong>${esc(c.value)}</strong>`;
+        return `<article class="geapa-record" data-public-channel="${esc(c.id)}"><header class="geapa-record-head"><h3>${esc(c.label)}</h3>${badge(c.purpose === 'PRINCIPAL_CONTACT' ? 'Contato principal' : c.type === 'ADDRESS' ? 'Localização' : 'Canal público')}</header><p>${valueHtml}</p>${c.description ? `<p class="geapa-record-text">${esc(c.description)}</p>` : ''}</article>`;
+      }).join('')}</div>`
+    : '<p class="geapa-public-empty">Nenhum canal público divulgado no momento.</p>';
+
+  const aff = inst.affiliation;
+  const affPairs: Array<[string, string]> = [];
+  if (aff.university) affPairs.push(['Universidade', `${aff.university}${aff.universityAcronym ? ' (' + aff.universityAcronym + ')' : ''}`]);
+  if (aff.campus) affPairs.push(['Câmpus', aff.campus]);
+  if (aff.institute) affPairs.push(['Instituto', `${aff.institute}${aff.instituteAcronym ? ' (' + aff.instituteAcronym + ')' : ''}`]);
+  if (aff.primaryCourse?.name) affPairs.push(['Curso de vinculação principal', aff.primaryCourse.name]);
+  if (aff.municipality || aff.stateCode) affPairs.push(['Município / UF', [aff.municipality, aff.stateCode].filter(Boolean).join(' – ')]);
+  if (aff.address) affPairs.push(['Endereço institucional', aff.address]);
+  if (aff.meetingPlace) affPairs.push(['Local de atividades', aff.meetingPlace]);
+
+  const linksHtml = aff.institutionalLinks?.length
+    ? `<section class="geapa-card-section"><h3>Links oficiais das unidades vinculadas</h3><ul>${aff.institutionalLinks.map(l => `<li><a href="${esc(l.url)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>${l.unit ? ' · ' + esc(l.unit) : ''}</li>`).join('')}</ul></section>`
+    : '';
+
+  const customHtml = inst.customFields?.length
+    ? `<section class="geapa-card-section"><h3>Informações institucionais complementares</h3>${detailFacts(inst.customFields.map(f => [f.label, f.value]))}</section>`
+    : '';
+
+  return `<section class="geapa-card-section" aria-labelledby="contato-channels-heading"><h3 id="contato-channels-heading">Canais oficiais de contato e divulgação</h3>${channelCards}</section>` +
+    (affPairs.length ? `<section class="geapa-card-section" aria-labelledby="contato-aff-heading"><h3 id="contato-aff-heading">Vinculação acadêmica e institucional</h3>${detailFacts(affPairs)}</section>` : '') +
+    linksHtml + customHtml;
+}
+
+export function hydratePublicInstitutionalShell(root: ParentNode | null, inst: PublicInstitutional | null): void {
+  if (!root || !inst) return;
+  const acronym = inst.identity?.officialAcronym || 'GEAPA';
+  const univ = inst.affiliation?.universityAcronym || 'UFMT';
+  const brandStrong = root.querySelector('.portal-brand strong');
+  if (brandStrong) brandStrong.textContent = `Portal ${acronym}`;
+  const brandSmall = root.querySelector('.portal-brand small');
+  if (brandSmall) brandSmall.textContent = univ;
+  const homeEyebrow = root.querySelector('#tela-inicio .eyebrow');
+  if (homeEyebrow && inst.identity?.officialName) homeEyebrow.textContent = `${inst.identity.officialName} · ${univ}`;
+  const footerBrand = root.querySelector('.portal-footer > span:first-child');
+  if (footerBrand) footerBrand.textContent = inst.identity?.signatureText || `${acronym} · ${univ}`;
+}
 
 export const PUBLIC_SCHEMA_VERSION = 'geapa-public-v2.1';
 export const PUBLIC_DOCUMENT_SCHEMA_VERSION = 'geapa-public-document-v1';
@@ -470,14 +562,26 @@ type Host = Window & {
 };
 
 let generation = 0;
+let shellHydrated = false;
 const route = (): string => (typeof window === 'undefined' ? '' : (window as Host).PortalGeapaNavigation?.getRotaAtual() || '');
-const active = (): boolean => ['inicio', 'sobre', 'historia', 'normas'].includes(route());
+const active = (): boolean => ['inicio', 'sobre', 'historia', 'normas', 'contato'].includes(route());
 
 async function load(): Promise<void> {
   const currentRoute = route();
   if (!active()) return;
 
   const epoch = ++generation;
+  try {
+    const url = '/assets/act-command/public-pages.mjs';
+    const service = await import(url);
+    if (!shellHydrated && typeof service.readPublicInstitutional === 'function') {
+      const inst: PublicInstitutional | null = await service.readPublicInstitutional().catch(() => null);
+      if (inst && typeof document !== 'undefined') {
+        hydratePublicInstitutionalShell(document, inst);
+        shellHydrated = true;
+      }
+    }
+  } catch { /* fallback static shell preserved */ }
 
   if (currentRoute === 'inicio') {
     const homeEl = document.getElementById('home-editorial-content');
@@ -515,32 +619,47 @@ async function load(): Promise<void> {
     const service = await import(url);
 
     if (currentRoute === 'sobre') {
+      const inst: PublicInstitutional | null = typeof service.readPublicInstitutional === 'function' ? await service.readPublicInstitutional().catch(() => null) : null;
+      const defaultSubtitle = inst?.identity?.shortDescription || 'Grupo de Estudos e Apoio à Produção Agrícola da UFMT.';
       try {
         const pageData: PublicPage = await service.readPublicPage('about');
         if (epoch !== generation || route() !== 'sobre') return;
 
         el.innerHTML =
           header(
-            pageData.title || 'Sobre o GEAPA',
-            pageData.subtitle || 'Grupo de Estudos e Apoio à Produção Agrícola da UFMT.',
+            pageData.title || `Sobre o ${inst?.identity?.officialAcronym || 'GEAPA'}`,
+            pageData.subtitle || defaultSubtitle,
             '<button type="button" data-public-refresh>Atualizar</button>',
             'sobre-heading',
             'Área Pública'
           ) +
-          '<nav class="geapa-public-shortcuts" aria-label="Navegação rápida"><a href="#/historia">História / Linha do tempo</a> · <a href="#/eixos-tematicos">Eixos temáticos</a> · <a href="#/equipe">Equipe</a> · <a href="#/documentos">Documentos e normas</a></nav>' +
+          '<nav class="geapa-public-shortcuts" aria-label="Navegação rápida"><a href="#/historia">História / Linha do tempo</a> · <a href="#/eixos-tematicos">Eixos temáticos</a> · <a href="#/equipe">Equipe</a> · <a href="#/documentos">Documentos e normas</a> · <a href="#/contato">Contato</a></nav>' +
           renderPublicPageHtml(pageData);
       } catch (inner: unknown) {
         if (epoch !== generation || route() !== 'sobre') return;
         const code = (inner as {code?: string})?.code;
         if (code === 'PAGE_NOT_PUBLISHED') {
           el.innerHTML =
-            header('Sobre o GEAPA', 'Grupo de Estudos e Apoio à Produção Agrícola da UFMT.', '<button type="button" data-public-refresh>Atualizar</button>', 'sobre-heading', 'Área Pública') +
-            '<nav class="geapa-public-shortcuts" aria-label="Navegação rápida"><a href="#/historia">História / Linha do tempo</a> · <a href="#/eixos-tematicos">Eixos temáticos</a> · <a href="#/equipe">Equipe</a> · <a href="#/documentos">Documentos e normas</a></nav>' +
-            '<p role="status" class="geapa-public-empty">Conteúdo institucional ainda não publicado nesta seção.</p>';
+            header(`Sobre o ${inst?.identity?.officialAcronym || 'GEAPA'}`, defaultSubtitle, '<button type="button" data-public-refresh>Atualizar</button>', 'sobre-heading', 'Área Pública') +
+            '<nav class="geapa-public-shortcuts" aria-label="Navegação rápida"><a href="#/historia">História / Linha do tempo</a> · <a href="#/eixos-tematicos">Eixos temáticos</a> · <a href="#/equipe">Equipe</a> · <a href="#/documentos">Documentos e normas</a> · <a href="#/contato">Contato</a></nav>' +
+            (inst?.identity?.institutionalDescription ? `<section class="geapa-card-section"><p>${esc(inst.identity.institutionalDescription)}</p>${inst.identity.mission ? `<p><strong>Missão:</strong> ${esc(inst.identity.mission)}</p>` : ''}${inst.identity.vision ? `<p><strong>Visão:</strong> ${esc(inst.identity.vision)}</p>` : ''}</section>` : '<p role="status" class="geapa-public-empty">Conteúdo institucional ainda não publicado nesta seção.</p>');
           return;
         }
         throw inner;
       }
+    } else if (currentRoute === 'contato') {
+      const inst: PublicInstitutional | null = typeof service.readPublicInstitutional === 'function' ? await service.readPublicInstitutional().catch(() => null) : null;
+      if (epoch !== generation || route() !== 'contato') return;
+      el.innerHTML =
+        header(
+          'Contato e referências institucionais',
+          `${inst?.identity?.officialName || 'GEAPA'} · ${[inst?.affiliation?.universityAcronym || 'UFMT', inst?.affiliation?.campus].filter(Boolean).join(' — ')}`,
+          '<button type="button" data-public-refresh>Atualizar</button>',
+          'contato-heading',
+          'Área Pública'
+        ) +
+        '<nav class="geapa-public-shortcuts" aria-label="Navegação rápida"><a href="#/sobre">Sobre</a> · <a href="#/equipe">Equipe</a> · <a href="#/documentos">Documentos e normas</a> · <a href="#/eixos-tematicos">Eixos temáticos</a></nav>' +
+        renderPublicContactHtml(inst);
     } else if (currentRoute === 'historia') {
       const timelineItems: TimelineItem[] = await service.readPublicTimeline();
       if (epoch !== generation || route() !== 'historia') return;

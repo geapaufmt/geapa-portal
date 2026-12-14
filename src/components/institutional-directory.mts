@@ -8,13 +8,17 @@ import {parameterCards,parameterDetail,parameterForm,parameterEvidenceDetail,typ
 import {renderNormView,normDetail,visibilityForm,type NormRecord,type NormView} from './institutional-norms.mjs';
 import {mountNormManagement,type NormManagementView} from './institutional-norm-updates.mjs';
 import {suspendProtectedDialogs,esc,header,statusBadge,techDetails,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
+import {mountCourseCatalog} from './course-catalog.mjs';
+import {renderRegistryWorkspace,REGISTRY_TABS,type InstitutionalRegistryView,type RegistryTab} from './institutional-registry-workspace.mjs';
 export type InstitutionalRecord={parameter?:Parameter;parameterEvidence?:unknown;id:string;title:string;kind:string;status:string;classification:string;fields:{label:string;value:string}[];sources:{document:string;sheet:string;row:number;hash:string}[];issues:string[];canonical:null|{path:string;status:string;evidence:string}};
-export type InstitutionalDirectory={schemaVersion:'institutional-consultation-v1'|'institutional-instruments-view-v1';governance?:Governance;normManagement?:NormManagementView|null;section:string;revision:number;nature:string;sourceHash:string;items:InstitutionalRecord[];total:number;page:number;pages:number;kinds:string[];editingEnabled:boolean;editableFields?:string[];validUntil:number};
-export const institutionalSections=[['identity','Identidade e contatos'],['parameters','Parâmetros operacionais'],['norms','Normas e documentos'],['governance','Governança e deliberações']] as const;
+export type InstitutionalDirectory={schemaVersion:'institutional-consultation-v1'|'institutional-instruments-view-v1';governance?:Governance;normManagement?:NormManagementView|null;registry?:InstitutionalRegistryView|null;section:string;revision:number;nature:string;sourceHash:string;items:InstitutionalRecord[];total:number;page:number;pages:number;kinds:string[];editingEnabled:boolean;editableFields?:string[];validUntil:number};
+export const institutionalSections=[['identity','Identidade e referências institucionais'],['parameters','Parâmetros operacionais'],['norms','Normas e documentos'],['governance','Governança e deliberações']] as const;
 const classifications:Record<string,string>={EDITORIAL:'Editorial',CONFIGURABLE:'Operacional configurável',NORMATIVE_CONDITIONAL:'Normativamente condicionado',TECHNICAL_RESTRICTED:'Técnico / restrito'};
-export function renderInstitutionalDirectory(v:InstitutionalDirectory,query='',kind=''):string{
+let registryTab:RegistryTab='identity';
+export function renderInstitutionalDirectory(v:InstitutionalDirectory,query='',kind='',tab:RegistryTab=registryTab):string{
  if(v.section==='parameters'&&v.items.some(r=>!r.parameter))return header('Parâmetros operacionais','Atualize a consulta após a atualização compatível do Core.')+'<p>Os parâmetros documentais continuam vinculados a Normas e documentos.</p>';
  if(v.section==='parameters')return parameterCards(v.items as (InstitutionalRecord&{parameter:Parameter})[],query,kind,parameterFilters,parameterTab);
+ if(v.section==='identity'&&v.registry)return renderRegistryWorkspace(v.registry,tab,v.items?.length||0);
  const title=institutionalSections.find(([id])=>id===v.section)?.[1]||'Gestão Institucional';
  return '<div class="geapa-pattern geapa-pattern-list">'+header(title,'Gestão Institucional · consulta documental e referências canônicas.','<button type="button" data-institutional-refresh>Atualizar consulta</button>'+ (v.section==='identity'?'<button type="button" data-institutional-recover>Consultar último envio</button>':''))+
  '<p class="geapa-board-notice">Um registro documental não altera regras nem comprova aprovação por si só. Edição e publicação dependem de competência e autorização específicas.</p>'+
@@ -91,13 +95,15 @@ function navigateGovernance(tab:GovernanceSection,collection:ArchiveCollection,r
 }
 let governanceCleanup:(()=>void)|undefined;
 let normManagementCleanup:(()=>void)|undefined;
+let courseCatalogHandle:{reload:()=>Promise<void>;destroy:()=>void}|undefined;
 let generation=0,current:InstitutionalDirectory|undefined,timer:ReturnType<typeof setTimeout>|undefined,dialog:HTMLElement|undefined,query='',kind='',page=1,editing:InstitutionalRecord|undefined,prepared:any,busy=false;
 let loading=false,accessNotice:HTMLElement|undefined;
 let expiryTimer:ReturnType<typeof setTimeout>|undefined,renewing:Promise<void>|undefined;
 const section=()=>{const id=(window as Host).PortalGeapaNavigation?.getRotaAtual();return institutionalSections.find(([s])=>id==='institutional-'+s)?.[0];};
 let proofDownloads:(()=>void)[]=[];
  function close(){proofDownloads.forEach(f=>f());proofDownloads=[];const opened=dialog;if(opened){dialog=undefined;closeDetailDialog(opened,true);opened.remove();}}
-function clear(){accessNotice?.remove();accessNotice=undefined;loading=false;governanceCleanup?.();governanceCleanup=undefined;normManagementCleanup?.();normManagementCleanup=undefined;generation++;current=undefined;editing=undefined;prepared=undefined;clearTimeout(timer);clearTimeout(expiryTimer);renewing=undefined;close();}
+function clear(){accessNotice?.remove();accessNotice=undefined;loading=false;governanceCleanup?.();governanceCleanup=undefined;normManagementCleanup?.();normManagementCleanup=undefined;courseCatalogHandle?.destroy();courseCatalogHandle=undefined;generation++;current=undefined;editing=undefined;prepared=undefined;clearTimeout(timer);clearTimeout(expiryTimer);renewing=undefined;close();}
+function mountRegistryCourses(el:HTMLElement){courseCatalogHandle?.destroy();courseCatalogHandle=undefined;if(section()!=='identity'||registryTab!=='courses'||!current?.registry)return;const host=el.querySelector<HTMLElement>('[data-registry-courses-mount]'),api=(window as Host).PortalGeapaApi;if(!host||!api)return;courseCatalogHandle=mountCourseCatalog(host,{apiGet:(route,params)=>api.apiGet(route,(params||{}) as Record<string,string|number>),apiPost:(route,params)=>api.apiPost(route,params),onMutated:()=>{void load();}});}
 function expired(_el:HTMLElement,reason='PROOF_EXPIRED'){
  _el.hidden=true;
  if(section()==='governance'&&_el.after){
@@ -136,7 +142,7 @@ function scheduleExpiry(el:HTMLElement,epoch:number){
  timer=setTimeout(()=>{if(epoch===generation)void renew(el,epoch);},Math.max(0,remaining-Math.min(30000,remaining/2)));
 }
 async function load(){const s=section(),el=document.getElementById('placeholder-content');if(!s||!el)return;if(document.querySelector('[data-geapa-protect-draft][data-geapa-dirty="true"]')){await renew(el,generation);return;}clear();loading=true;el.hidden=false;const epoch=generation;el.classList.add('geapa-admin');const panel=s==='governance'?governanceShell(el):el;panel.textContent='Consultando informações institucionais…';
- try{const r=await (window as Host).PortalGeapaApi?.apiGet('/admin/gestao-institucional',readerParams());if(epoch!==generation||section()!==s)return;if(!r?.ok)throw Error(['AUTHORIZATION_DENIED','ACCESS_REVOKED','M13_AUTHZ_DENIED','PERMISSION_DENIED'].includes(r?.code||'')?'Conteúdo não autorizado para esta sessão.':['FEATURE_DISABLED','PILOT_DISABLED','PROJECTION_NOT_READY'].includes(r?.code||'')?'A consulta aguarda a aprovação de sua base documental e do escopo de acesso.':r?.message||'Consulta institucional indisponível.');if(!['institutional-consultation-v1','institutional-instruments-view-v1'].includes(r.data.schemaVersion)||r.data.validUntil<=Date.now())throw Error('A autorização da consulta expirou.');current=r.data;el.hidden=false;suspendProtectedDialogs(false);if(s==='governance')paintGovernance(panel,current);else{el.innerHTML=current.schemaVersion==='institutional-instruments-view-v1'?renderNormView(current as unknown as NormView,query,visibility):renderInstitutionalDirectory(current,query,kind);if(s==='norms'&&current.normManagement){normManagementCleanup?.();normManagementCleanup=mountNormManagement(el,current.normManagement,async(nextInst)=>{if(typeof nextInst==='string'){instrument=nextInst;page=1;}await load();});}}scheduleExpiry(el,epoch);}
+ try{const r=await (window as Host).PortalGeapaApi?.apiGet('/admin/gestao-institucional',readerParams());if(epoch!==generation||section()!==s)return;if(!r?.ok)throw Error(['AUTHORIZATION_DENIED','ACCESS_REVOKED','M13_AUTHZ_DENIED','PERMISSION_DENIED'].includes(r?.code||'')?'Conteúdo não autorizado para esta sessão.':['FEATURE_DISABLED','PILOT_DISABLED','PROJECTION_NOT_READY'].includes(r?.code||'')?'A consulta aguarda a aprovação de sua base documental e do escopo de acesso.':r?.message||'Consulta institucional indisponível.');if(!['institutional-consultation-v1','institutional-instruments-view-v1'].includes(r.data.schemaVersion)||r.data.validUntil<=Date.now())throw Error('A autorização da consulta expirou.');current=r.data;el.hidden=false;suspendProtectedDialogs(false);if(s==='governance')paintGovernance(panel,current);else{el.innerHTML=current.schemaVersion==='institutional-instruments-view-v1'?renderNormView(current as unknown as NormView,query,visibility):renderInstitutionalDirectory(current,query,kind);if(s==='identity'&&current.registry&&registryTab==='courses')mountRegistryCourses(el);if(s==='norms'&&current.normManagement){normManagementCleanup?.();normManagementCleanup=mountNormManagement(el,current.normManagement,async(nextInst)=>{if(typeof nextInst==='string'){instrument=nextInst;page=1;}await load();});}}scheduleExpiry(el,epoch);}
  catch(e){if(epoch===generation){el.hidden=false;panel.replaceChildren();const message=document.createElement('p');message.setAttribute('role','alert');message.textContent=e instanceof Error?e.message:'Consulta indisponível.';const button=document.createElement('button');button.type='button';button.dataset.institutionalRefresh='';button.textContent='Atualizar';panel.append(message,button);}}finally{if(epoch===generation)loading=false;}
 }
 export function renderInstitutionalEdit(r:InstitutionalRecord,revision:number):string{
@@ -199,5 +205,135 @@ if(typeof document!=='undefined'){
  document.addEventListener('submit',e=>{if(!(e.target instanceof HTMLFormElement)||!e.target.matches('[data-institutional-search]'))return;e.preventDefault();const data=new FormData(e.target);query=String(data.get('query')||'');kind=String(data.get('kind')||'');parameterFilters={type:String(data.get('parameterType')||''),status:String(data.get('parameterStatus')||''),competence:String(data.get('parameterCompetence')||'')};instrument=String(data.get('instrument')||'');visibility=String(data.get('visibility')||'VISIBLE');page=1;void load();});
  document.addEventListener('click',e=>{if(!section()||!(e.target instanceof Element)||e.defaultPrevented||e.button!==0||e.ctrlKey||e.metaKey||e.shiftKey)return;if(e.target.closest('[data-institutional-refresh]')){void load();return;}const pg=e.target.closest<HTMLElement>('[data-institutional-page]');if(pg){page=pg.dataset.institutionalPage==='prev'?Math.max(1,page-1):pg.dataset.institutionalPage==='next'?page+1:Number(pg.dataset.institutionalPage);void load();return;}const button=e.target.closest<HTMLElement>('[data-institutional-detail]'),card=e.target.closest<HTMLElement>('[data-institutional-card]');if(!card||(!button&&(e.target.closest('button,a,input,select')||window.getSelection()?.toString())))return;
   if(!current||current.validUntil<=Date.now()){void load();return;}const r=current.items[Number(button?.dataset.institutionalDetail??card.dataset.institutionalCard)];if(!r)return;close();if(!button)card.querySelector<HTMLElement>('button')?.focus();dialog=document.createElement('div');dialog.className='modal-backdrop';dialog.dataset.institutionalDialog='';dialog.hidden=true;editing=r;dialog.innerHTML=renderInstitutionalDetail(r,current.editingEnabled===true&&current.editableFields?.includes(r.id)===true);if(current.schemaVersion==='institutional-instruments-view-v1')dialog.querySelector('.modal-panel')?.insertAdjacentHTML('beforeend',normDetail(r as NormRecord));document.body.append(dialog);proofDownloads.push(mountDocumentManagement(dialog,r as NormRecord,load));for(const proof of (r as NormRecord).documentaryProofs||[]){const root=dialog.querySelector<HTMLElement>('[data-norm-proof="'+proof.id+'"]');if(root)proofDownloads.push(mountFileDownloads(root,proof,async(phase,payload)=>{const answer=await (window as Host).PortalGeapaApi?.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase,payload})});if(!answer?.ok)throw Error(answer?.message||'Arquivo indisponível.');return answer.data;}));}const opened=dialog;openDetailDialog(opened,()=>{proofDownloads.forEach(f=>f());proofDownloads=[];opened.remove();if(dialog===opened)dialog=undefined;});document.dispatchEvent(new CustomEvent('portal:institutional-dialog-opened'));
+ });
+
+ function registryFeedback(message:string,isError=false){
+  const box=document.querySelector<HTMLElement>('[data-registry-feedback]');
+  if(!box)return;
+  box.textContent=message;
+  box.className='geapa-board-notice'+(isError?' is-error':'');
+ }
+ async function runRegistryCommand(input:Record<string,unknown>,confirmReview=false){
+  const api=(window as Host).PortalGeapaApi;
+  if(!api||busy)return;
+  busy=true;
+  try{
+   registryFeedback('Preparando operação no Core…');
+   const prev=await api.apiPost('/admin/gestao-institucional/registro',{payload:JSON.stringify({phase:'preview',payload:input})});
+   if(!prev.ok)throw Error(prev.message||'A preparação da alteração foi recusada.');
+   const warnings:Array<{message:string}>=prev.data?.preview?.warnings||[];
+   if(confirmReview&&typeof window!=='undefined'&&warnings.length){
+    registryFeedback('Avisos do catálogo: '+warnings.map(w=>w.message).join(' ')+' Salvando…');
+   }
+   const exec=await api.apiPost('/admin/gestao-institucional/registro',{payload:JSON.stringify({phase:'execute',payload:prev.data.request})});
+   if(!exec.ok||exec.data?.state!=='COMPLETED')throw Error(exec.message||'Não foi possível confirmar a gravação.');
+   await load();
+   registryFeedback(exec.data.publicUpdate?'Registro atualizado e projeção pública sincronizada (revisão '+exec.data.revision+').':'Registro atualizado com sucesso (revisão '+exec.data.revision+').');
+  }catch(err){
+   registryFeedback(err instanceof Error?err.message:'Erro ao gravar no Core. Consulte o último envio antes de repetir.',true);
+  }finally{busy=false;}
+ }
+
+ document.addEventListener('click',e=>{
+  if(section()!=='identity'||!(e.target instanceof Element)||!current?.registry)return;
+  const reg=current.registry;
+  const tabBtn=e.target.closest<HTMLElement>('[data-registry-tab]');
+  if(tabBtn){
+   const next=tabBtn.dataset.registryTab as RegistryTab;
+   if(['identity','channels','affiliation','courses'].includes(next)){
+    registryTab=next;
+    courseCatalogHandle?.destroy();courseCatalogHandle=undefined;
+    const el=document.getElementById('placeholder-content');
+    if(el){
+     el.innerHTML=renderRegistryWorkspace(reg,registryTab,current.items?.length||0);
+     if(registryTab==='courses')mountRegistryCourses(el);
+     el.querySelector<HTMLElement>(`[data-registry-tab="${registryTab}"]`)?.focus();
+    }
+   }
+   return;
+  }
+  if(e.target.closest('[data-registry-recover]')){
+   const api=(window as Host).PortalGeapaApi;
+   if(api)void api.apiPost('/admin/gestao-institucional/registro',{payload:JSON.stringify({phase:'status',payload:{}})}).then(r=>{registryFeedback(r.ok?('Último envio: '+JSON.stringify(r.data)):(r.message||'Sem envio pendente.'),!r.ok);});
+   return;
+  }
+  const cfEdit=e.target.closest<HTMLElement>('[data-registry-cf-edit]');
+  if(cfEdit){
+   const f=reg.customFields.find(x=>x.id===cfEdit.dataset.registryCfEdit);if(!f)return;
+   const b=document.querySelector<HTMLDetailsElement>(`[data-cf-builder="${f.scope}"]`);if(b)b.open=true;
+   const form=b?.querySelector<HTMLFormElement>('[data-registry-cf-form]');if(!form)return;
+   (['id','key','label','type','visibility','value','description'] as const).forEach(k=>{const el=form.elements.namedItem(k) as HTMLInputElement|HTMLSelectElement|null;if(el)el.value=String(f[k]??'');});
+   const act=form.elements.namedItem('active') as HTMLInputElement|null;if(act)act.checked=f.active;
+   form.querySelector<HTMLElement>('input[name="label"]')?.focus();
+   return;
+  }
+  if(e.target.closest('[data-registry-cf-reset]')){e.target.closest('form')?.reset();const hid=e.target.closest('form')?.querySelector<HTMLInputElement>('[name="id"]');if(hid)hid.value='';return;}
+  const cfRemove=e.target.closest<HTMLElement>('[data-registry-cf-remove]');
+  if(cfRemove){void runRegistryCommand({action:'CUSTOM_FIELD_REMOVE',expectedRevision:reg.revision,fieldId:cfRemove.dataset.registryCfRemove});return;}
+  const cfMove=e.target.closest<HTMLElement>('[data-registry-cf-move]');
+  if(cfMove){
+   const id=cfMove.dataset.registryCfMove||'',dir=Number(cfMove.dataset.dir||'0'),target=reg.customFields.find(x=>x.id===id);if(!target)return;
+   const scoped=reg.customFields.filter(x=>x.scope===target.scope).sort((a,b)=>a.order-b.order).map(x=>x.id);
+   const idx=scoped.indexOf(id),swap=idx+dir;if(idx<0||swap<0||swap>=scoped.length)return;
+   [scoped[idx],scoped[swap]]=[scoped[swap]!,scoped[idx]!];
+   void runRegistryCommand({action:'CUSTOM_FIELD_REORDER',expectedRevision:reg.revision,scope:target.scope,orderedIds:scoped});return;
+  }
+  const chEdit=e.target.closest<HTMLElement>('[data-registry-ch-edit]');
+  if(chEdit){
+   const ch=reg.channels.find(x=>x.id===chEdit.dataset.registryChEdit);if(!ch)return;
+   const form=document.querySelector<HTMLFormElement>('[data-registry-channel-form]');if(!form)return;
+   (['id','purpose','type','visibility','label','value','description'] as const).forEach(k=>{const el=form.elements.namedItem(k) as HTMLInputElement|HTMLSelectElement|null;if(el)el.value=String(ch[k]??'');});
+   (['active','showInPublic','showInMemberArea','showInCommunications'] as const).forEach(k=>{const el=form.elements.namedItem(k) as HTMLInputElement|null;if(el)el.checked=ch[k]===true;});
+   const ing=form.elements.namedItem('audienceIngressante') as HTMLInputElement|null;if(ing)ing.checked=ch.audienceTypes.includes('MEMBRO_INGRESSANTE');
+   const efe=form.elements.namedItem('audienceEfetivo') as HTMLInputElement|null;if(efe)efe.checked=ch.audienceTypes.includes('MEMBRO_EFETIVO');
+   form.querySelector<HTMLElement>('[name="label"]')?.focus();
+   return;
+  }
+  if(e.target.closest('[data-registry-ch-reset]')){const form=document.querySelector<HTMLFormElement>('[data-registry-channel-form]');form?.reset();const hid=form?.querySelector<HTMLInputElement>('[name="id"]');if(hid)hid.value='';return;}
+  const chToggle=e.target.closest<HTMLElement>('[data-registry-ch-toggle]');
+  if(chToggle){void runRegistryCommand({action:'CHANNEL_SET_ACTIVE',expectedRevision:reg.revision,channelId:chToggle.dataset.registryChToggle,active:chToggle.dataset.nextActive==='true'});return;}
+  const chRemove=e.target.closest<HTMLElement>('[data-registry-ch-remove]');
+  if(chRemove){void runRegistryCommand({action:'CHANNEL_REMOVE',expectedRevision:reg.revision,channelId:chRemove.dataset.registryChRemove});return;}
+  const chMove=e.target.closest<HTMLElement>('[data-registry-ch-move]');
+  if(chMove){
+   const id=chMove.dataset.registryChMove||'',dir=Number(chMove.dataset.dir||'0');
+   const ordered=[...reg.channels].sort((a,b)=>a.order-b.order).map(c=>c.id);
+   const idx=ordered.indexOf(id),swap=idx+dir;if(idx<0||swap<0||swap>=ordered.length)return;
+   [ordered[idx],ordered[swap]]=[ordered[swap]!,ordered[idx]!];
+   void runRegistryCommand({action:'CHANNEL_REORDER',expectedRevision:reg.revision,orderedIds:ordered});return;
+  }
+ });
+
+ document.addEventListener('keydown',e=>{
+  if(section()!=='identity'||!(e.target instanceof HTMLElement)||!e.target.matches('[data-registry-tab]'))return;
+  const ids=REGISTRY_TABS.map(([id])=>id),i=ids.indexOf(registryTab);
+  const next:Record<string,number>={Home:0,End:ids.length-1,ArrowRight:(i+1)%ids.length,ArrowLeft:(i+tabsLengthFallback(ids.length)-1)%ids.length};
+  function tabsLengthFallback(n:number){return n;}
+  if(Object.hasOwn(next,e.key)){e.preventDefault();document.querySelector<HTMLElement>(`[data-registry-tab="${ids[next[e.key]!]!}"]`)?.click();}
+ });
+
+ document.addEventListener('submit',e=>{
+  if(section()!=='identity'||!(e.target instanceof HTMLFormElement)||!current?.registry)return;
+  const reg=current.registry,form=e.target;
+  if(form.matches('[data-registry-editorial-form]')){
+   e.preventDefault();const f=new FormData(form),s=(k:string)=>String(f.get(k)||'').trim();
+   void runRegistryCommand({action:'IDENTITY_EDITORIAL_UPDATE',expectedRevision:reg.revision,patch:{mission:s('mission'),vision:s('vision'),values:s('values'),slogan:s('slogan'),shortDescription:s('shortDescription'),institutionalDescription:s('institutionalDescription'),logoUrl:s('logoUrl'),logoAlt:s('logoAlt'),brandIdentity:{primaryColor:s('primaryColor'),secondaryColor:s('secondaryColor'),accentColor:s('accentColor'),darkColor:s('darkColor'),signatureText:s('signatureText')}}});
+  }else if(form.matches('[data-registry-constitutive-form]')){
+   e.preventDefault();const f=new FormData(form),s=(k:string)=>String(f.get(k)||'').trim();
+   void runRegistryCommand({action:'IDENTITY_CONSTITUTIVE_UPDATE',expectedRevision:reg.revision,basis:s('basis'),confirmBasis:f.get('confirmBasis')==='on',patch:{officialName:s('officialName'),officialAcronym:s('officialAcronym'),foundedAt:s('foundedAt'),institutionalNature:s('institutionalNature'),purposes:s('purposes')}},true);
+  }else if(form.matches('[data-registry-cf-form]')){
+   e.preventDefault();const f=new FormData(form),s=(k:string)=>String(f.get(k)||'').trim(),id=s('id');
+   void runRegistryCommand({action:'CUSTOM_FIELD_UPSERT',expectedRevision:reg.revision,customField:{...(id?{id}:{}),key:s('key'),label:s('label'),type:s('type'),visibility:s('visibility'),value:s('value'),description:s('description'),scope:s('scope'),active:f.get('active')==='on'}});
+  }else if(form.matches('[data-registry-channel-form]')){
+   e.preventDefault();const f=new FormData(form),s=(k:string)=>String(f.get(k)||'').trim(),id=s('id');
+   const audienceTypes=[...(f.get('audienceIngressante')==='on'?['MEMBRO_INGRESSANTE']:[]),...(f.get('audienceEfetivo')==='on'?['MEMBRO_EFETIVO']:[])];
+   void runRegistryCommand({action:'CHANNEL_UPSERT',expectedRevision:reg.revision,channel:{...(id?{id}:{}),purpose:s('purpose'),type:s('type'),visibility:s('visibility'),label:s('label'),value:s('value'),description:s('description'),active:f.get('active')==='on',showInPublic:f.get('showInPublic')==='on',showInMemberArea:f.get('showInMemberArea')==='on',showInCommunications:f.get('showInCommunications')==='on',audienceTypes}});
+  }else if(form.matches('[data-registry-affiliation-form]')){
+   e.preventDefault();const f=new FormData(form),s=(k:string)=>String(f.get(k)||'').trim();
+   const links=s('institutionalLinksRaw').split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>{const [label='',url='',unit='']=l.split('|').map(x=>x.trim());return {label,url,unit};});
+   const others=s('otherAffiliationsRaw').split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>{const [label='',acronym='',unitType='',url='']=l.split('|').map(x=>x.trim());return {label,acronym,unitType,url};});
+   const basis=s('basis');
+   void runRegistryCommand({action:'AFFILIATION_UPDATE',expectedRevision:reg.revision,...(basis?{basis}:{}),affiliation:{university:s('university'),universityAcronym:s('universityAcronym'),campus:s('campus'),institute:s('institute'),instituteAcronym:s('instituteAcronym'),primaryCourseId:s('primaryCourseId')||null,otherAffiliations:others,municipality:s('municipality'),stateCode:s('stateCode'),address:s('address'),meetingPlace:s('meetingPlace'),institutionalLinks:links,publicVisibility:{showAddress:f.get('showAddress')==='on',showUniversity:f.get('showUniversity')==='on',showInstitute:f.get('showInstitute')==='on',showPrimaryCourse:f.get('showPrimaryCourse')==='on'}}},!!basis);
+  }
  });
 }

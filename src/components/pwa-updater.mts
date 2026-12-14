@@ -154,6 +154,7 @@ const PENDING_JOURNAL_PREFIXES = [
   'geapa.editorial.media.v1.',
   'geapa.editorial.pending.v1.',
   'geapa.institutional.pending.v1.',
+  'geapa.institutional.registry.pending.v1.',
   'geapa.institutional.governance.pending.v1.',
   'geapa.institutional.norm.pending.v1.',
   'geapa.institutional.parameter.pending.v1.',
@@ -169,6 +170,7 @@ function journalLabelForKey(key: string): string {
   if (key.startsWith('geapa.storage.flow.v1.')) return 'envio de arquivo';
   if (key.startsWith('geapa.editorial.media.v1.')) return 'envio de mídia editorial';
   if (key.startsWith('geapa.editorial.pending.v1.')) return 'publicação editorial';
+  if (key.startsWith('geapa.institutional.registry.pending.v1.')) return 'cadastro institucional';
   return 'operação institucional';
 }
 

@@ -5,8 +5,9 @@ export type PersonRelation={id:string;type:string;label:string;startDate:string|
 export type PersonFunction={id?:string;roleKey:string;group?:string;boardId?:string;boardName?:string;startDate:string;endDate:string|null;responsibleDirectorName?:string|null};
 export type PersonEvent={id:string;type:string;effectiveDate:string;endDate?:string|null;linkId?:string};
 export type DirectoryPerson={idPessoa:string;displayLabel:string;givenNames?:string;familyNames?:string|null;everydayName?:string;nickname?:string;institutionalCode?:string;preferredName?:string;entryDate?:string|null;state?:string;categories?:string[];functions?:PersonFunction[];relations?:PersonRelation[];history?:{links:{id:string;type:string;startDate:string;endDate:string|null}[];functions:PersonFunction[];events?:PersonEvent[]};presentation?:TenurePresentation;privateFieldsAvailable?:boolean};
-export type CadastralDetail={schemaVersion:'people-cadastral-detail-v1';idPessoa:string;institutionalCode?:string|null;purpose?:string;legalBasis?:string;authorizedFields:string[];canRevealCpf:boolean;cpfRevealed:boolean;fields:Record<string,unknown>};
-export type CadastralPanelState={status:'idle'|'loading'|'ready'|'error';message?:string;data?:CadastralDetail;revealedVisible?:boolean;purpose?:string;cpfPending?:boolean};
+export type DemographicsAccessView={disclosed?:boolean;requiresAdministrativePurpose?:boolean;hasBirthDate?:boolean;hasNaturalness?:boolean;hasSex?:boolean;declinedComplementary?:string[];notice?:string};
+export type CadastralDetail={schemaVersion:'people-cadastral-detail-v1';idPessoa:string;institutionalCode?:string|null;purpose?:string;legalBasis?:string;authorizedFields:string[];allowedRevealPurposes?:string[];canRevealCpf:boolean;cpfRevealed:boolean;demographicsDisclosed?:boolean;demographicsAccess?:DemographicsAccessView;fields:Record<string,unknown>};
+export type CadastralPanelState={status:'idle'|'loading'|'ready'|'error';message?:string;data?:CadastralDetail;revealedVisible?:boolean;demographicsIncluded?:boolean;demographicsPending?:boolean;purpose?:string;demographicsPurpose?:string;cpfPending?:boolean};
 const labels:Record<string,string>={MEMBER:'Membros',EGRESS:'Egressos',ACADEMIC:'Colaboradores acadêmicos',EXTERNAL:'Participantes externos',UNCLASSIFIED:'Relação a conferir',MEMBRO_EFETIVO:'Membro efetivo',MEMBRO_INGRESSANTE:'Membro ingressante',MEMBRO_EM_ESPERA:'Membro em espera',SUSPENSO:'Suspenso',DESLIGADO:'Desligado',EGRESSO:'Egresso',SEM_VINCULO:'Sem vínculo de membro vigente',PRESIDENTE:'Presidente',VICE_PRESIDENTE:'Vice-Presidente',DIRETOR_ADMINISTRATIVO:'Diretoria Administrativa',DIRETOR_RECURSOS_HUMANOS:'Diretoria de Recursos Humanos',TESOUREIRO:'Diretoria Financeira',DIRETOR_COMUNICACAO:'Diretoria de Comunicação',DIRETOR_EXTENSAO:'Diretoria de Extensão',DIRETOR_EVENTOS:'Diretoria de Eventos',DIRETOR_TEMPORARIO:'Diretor Temporário',SECRETARIO_EXECUTIVO:'Secretaria Executiva',SECRETARIO_GERAL:'Secretaria Geral',CONSELHEIRO_CONSULTIVO:'Conselho Consultivo',ASSESSOR_ADMINISTRATIVO_1:'Assessoria Administrativa',ASSESSOR_ADMINISTRATIVO_2:'Assessoria Administrativa II',ASSESSOR_COMUNICACAO_1:'Assessoria de Comunicação I',ASSESSOR_COMUNICACAO_2:'Assessoria de Comunicação II',ASSESSOR_EVENTOS_1:'Assessoria de Eventos',ASSESSOR_EXTENSAO_1:'Assessoria de Extensão',ASSESSOR_FINANCEIRO_1:'Assessoria Financeira',COORDINATOR:'Coordenação',ACADEMIC_COLLABORATOR:'Colaboração acadêmica',EXTERNAL_PARTICIPANT:'Participação externa',PROFESSOR:'Professor',ADVISOR:'Orientador',SPEAKER:'Palestrante',INGRESSO:'Ingresso',EFETIVACAO:'Efetivação',ESPERA:'Colocação em espera',SUSPENSAO:'Suspensão',DESLIGAMENTO:'Desligamento',RETORNO:'Retorno ao grupo',RETIFICACAO:'Retificação cadastral'};
 const CADASTRAL_PURPOSES:readonly [string,string][]=[['CIVIL_IDENTITY_VERIFICATION','Conferência de identidade civil'],['CADASTRAL_REGULARIZATION','Regularização cadastral'],['DUPLICATE_VERIFICATION','Verificação de duplicidade'],['INGRESS_PROCEDURES','Procedimentos de ingresso'],['TENURE_MANAGEMENT','Gestão de vínculos'],['DOCUMENT_AND_CERTIFICATE_ISSUANCE','Emissão de documentos e certificados']];
 const MISSING_FIELD_LABELS:Record<string,string>={givenNames:'Nome(s)',cpf:'CPF',rga:'RGA',courseId:'Curso',entrySemester:'Semestre de ingresso',phone:'Telefone/WhatsApp',contactEmail:'E-mail de contato',sex:'Sexo',birthDate:'Data de nascimento',birthplace:'Naturalidade',countryCode:'País de origem',city:'Cidade',stateCode:'UF'};
@@ -32,7 +33,17 @@ export function renderCadastralPanel(state:CadastralPanelState):string {
   if(val===null||val===undefined||val==='')return `<div><dt>${esc(label)}</dt><dd><span class="geapa-field-state">Não cadastrado</span></dd></div>`;
   return `<div><dt>${esc(label)}</dt><dd>${esc(format?format(val):String(val))}</dd></div>`;
  };
- const courseHtml=row('Curso','course',(v:any)=>typeof v==='object'&&v?([v.name||v.id,v.institution,v.campus].filter(Boolean).join(' · ')||'Não informado'):String(v));
+ const courseObj=fields.course&&typeof fields.course==='object'?fields.course as {id?:string;name?:string;shortName?:string;institution?:string;campus?:string;academicUnit?:string}:null;
+ const courseHtml=authSet.has('course')
+  ? (fields.course===null||fields.course===undefined||fields.course===''
+    ? row('Instituição de ensino','course')+row('Campus','course')+row('Curso','course')+row('Unidade acadêmica','course')
+    : [
+        ['Instituição de ensino',courseObj?.institution],
+        ['Campus',courseObj?.campus],
+        ['Curso',courseObj?.name||courseObj?.shortName||courseObj?.id||(typeof fields.course==='string'?fields.course:null)],
+        ['Unidade acadêmica',courseObj?.academicUnit]
+      ].map(([lbl,val])=>`<div><dt>${esc(lbl!)}</dt><dd>${val?esc(String(val)):'<span class="geapa-field-state">Não cadastrado</span>'}</dd></div>`).join(''))
+  : row('Curso','course');
  const comp=fields.profileCompleteness as {complete?:boolean;status?:string;essentialMissing?:string[];complementaryMissing?:string[];missingFields?:string[]}|null|undefined;
  const completenessHtml=row('Preenchimento cadastral','profileCompleteness',()=>{
   if(!comp||typeof comp!=='object')return 'Não disponível';
@@ -73,7 +84,30 @@ export function renderCadastralPanel(state:CadastralPanelState):string {
   if(!v||typeof v!=='object'||typeof v.optionalCommunications!=='boolean')return 'Não cadastrado';
   return v.optionalCommunications?'Comunicações opcionais autorizadas':'Comunicações opcionais não autorizadas';
  };
- const civilItems=cpfBlock+row('Data de nascimento','birthDate',(v:unknown)=>formatDatePtBr(String(v),'Não informado'))+row('Naturalidade','naturalness',nat)+row('Sexo','sex',(v:unknown)=>personLabel(String(v)))+row('Autorizações individuais','individualAuthorizations',indAuth);
+ const demoAccess=d.demographicsAccess;
+ const hasAnyDemoAuth=authSet.has('birthDate')||authSet.has('naturalness')||authSet.has('sex');
+ const demoDisclosed=demoAccess?demoAccess.disclosed===true:(d.demographicsDisclosed===true||Boolean(fields.birthDate)||Boolean(fields.naturalness)||Boolean(fields.sex));
+ const declinedList=Array.isArray(demoAccess?.declinedComplementary)?demoAccess!.declinedComplementary!:Array.isArray((fields.profileCompleteness as {declinedComplementary?:string[]}|undefined)?.declinedComplementary)?(fields.profileCompleteness as {declinedComplementary:string[]}).declinedComplementary:[];
+ const declinedSet=new Set(declinedList);
+ const demoPurposes=CADASTRAL_PURPOSES.slice(0,5);
+ const selectedDemoPurpose=demoPurposes.some(([k])=>k===state.demographicsPurpose)?state.demographicsPurpose!:(demoAccess?.requiresAdministrativePurpose?'CADASTRAL_REGULARIZATION':'CIVIL_IDENTITY_VERIFICATION');
+ const demoRow=(label:string,key:string,declKey:string,format?:(v:unknown)=>string)=>{
+  if(!authSet.has(key))return `<div><dt>${esc(label)}</dt><dd><span class="geapa-field-state">Não autorizado</span></dd></div>`;
+  if(!demoDisclosed&&demoAccess?.requiresAdministrativePurpose){
+   return `<div><dt>${esc(label)}</dt><dd><span class="geapa-field-state">${declinedSet.has(declKey)?'Optou por não informar':'Oculto até declaração de finalidade'}</span></dd></div>`;
+  }
+  const val=fields[key];
+  if((val===null||val===undefined||val==='')&&declinedSet.has(declKey)){
+   return `<div><dt>${esc(label)}</dt><dd><span class="geapa-field-state">Optou por não informar</span></dd></div>`;
+  }
+  return row(label,key,format);
+ };
+ const demoActionHtml=hasAnyDemoAuth&&demoAccess?.requiresAdministrativePurpose
+  ? (demoDisclosed
+    ? `<div class="geapa-cadastral-cpf-row"><button type="button" class="secondary-button" data-cadastral-hide-demographics>${icon('lock',16)} Ocultar dados demográficos</button></div>`
+    : `<div class="geapa-cadastral-cpf-row"><label>Finalidade para dados demográficos<select name="demographicsPurpose" data-cadastral-demographics-purpose>${demoPurposes.map(([k,l])=>`<option value="${esc(k)}"${k===selectedDemoPurpose?' selected':''}>${esc(l)}</option>`).join('')}</select></label><button type="button" class="secondary-button" data-cadastral-reveal-demographics${state.demographicsPending?' disabled':''}>${icon('eye',16)} ${state.demographicsPending?'Consultando…':'Consultar dados demográficos'}</button></div>`)
+  : '';
+ const civilItems=cpfBlock+demoRow('Data de nascimento','birthDate','birthDate',(v:unknown)=>formatDatePtBr(String(v),'Não informado'))+demoRow('Naturalidade','naturalness','birthplace',nat)+demoRow('Sexo','sex','sex',(v:unknown)=>personLabel(String(v)))+demoActionHtml+row('Autorizações individuais','individualAuthorizations',indAuth);
  const idNamesHtml=authSet.has('givenNames')
   ?row('Nome(s)','givenNames')+row('Sobrenome(s)','familyNames',(v:unknown)=>v===null?'Não possui (monônimo)':String(v))+row('Nome completo','displayName')
   :row('Nome completo','displayName');

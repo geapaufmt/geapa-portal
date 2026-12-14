@@ -2242,9 +2242,13 @@
     return valor ? montarFato(rotulo, valor) : '';
   }
 
-  function formatarNomeCotidiano(nome, nomePreferencia, everydayName) {
+  function formatarNomeCotidiano(nome, nomePreferencia, everydayName, socialName, nickname) {
     var canonical = String(everydayName || '').trim();
     if (canonical) return canonical;
+    var social = String(socialName || '').trim();
+    if (social) return social;
+    var nick = String(nickname || '').trim();
+    if (nick) return nick;
     var dsRoot = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null;
     if (dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.shortName === 'function') {
       return dsRoot.PortalDesign.shortName(nome, nomePreferencia);
@@ -2256,7 +2260,9 @@
     var nomeBruto = obterCampoTextoAtividade(atividade, ['nomePessoaPrincipalPublico', 'pessoaPrincipalPublica']);
     var pref = obterCampoTextoAtividade(atividade, ['nomePreferencia', 'nomePreferenciaApresentador']);
     var everyday = obterCampoTextoAtividade(atividade, ['everydayNameApresentador', 'everydayName']);
-    var nome = formatarNomeCotidiano(nomeBruto, pref, everyday);
+    var social = obterCampoTextoAtividade(atividade, ['socialNameApresentador', 'socialName']);
+    var nick = obterCampoTextoAtividade(atividade, ['nicknameApresentador', 'nickname']);
+    var nome = formatarNomeCotidiano(nomeBruto, pref, everyday, social, nick);
     var papel = obterCampoTextoAtividade(atividade, ['papelPessoaPrincipal', 'papelApresentador']);
     var tipo = obterCampoTextoAtividade(atividade, ['tipoPessoaPrincipal', 'tipoApresentador']);
     var complemento = [papel, tipo]
@@ -4007,6 +4013,8 @@
     var nomesCurtos = dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.disambiguateShortNames === 'function'
       ? dsRoot.PortalDesign.disambiguateShortNames(listaBaseParticipantes, { admin: true })
       : listaBaseParticipantes.map(function (x) {
+          var directSocial = String(x.everydayName || x.socialName || x.nickname || '').trim();
+          if (directSocial) return directSocial;
           if (dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.shortName === 'function') {
             return dsRoot.PortalDesign.shortName(x.name, x.preferredName) || x.name;
           }
@@ -5014,8 +5022,10 @@
     var apresentadorBruto = obterCampoTextoAtividade(apresentacao, ['nomeApresentador', 'apresentadorPublico', 'nomePessoaPrincipalPublico', 'nomePublico', 'nome']);
     var apresentadorPref = obterCampoTextoAtividade(apresentacao, ['nomePreferenciaApresentador', 'nomePreferencia']);
     var apresentadorEveryday = obterCampoTextoAtividade(apresentacao, ['everydayNameApresentador', 'everydayName']);
+    var apresentadorSocial = obterCampoTextoAtividade(apresentacao, ['socialNameApresentador', 'socialName']);
+    var apresentadorNick = obterCampoTextoAtividade(apresentacao, ['nicknameApresentador', 'nickname']);
     var dsRoot = typeof window !== 'undefined' ? window : typeof globalThis !== 'undefined' ? globalThis : null;
-    var apresentador = apresentadorEveryday || (dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.shortName === 'function'
+    var apresentador = apresentadorEveryday || apresentadorSocial || apresentadorNick || (dsRoot && dsRoot.PortalDesign && typeof dsRoot.PortalDesign.shortName === 'function'
       ? dsRoot.PortalDesign.shortName(apresentadorBruto, apresentadorPref)
       : String(apresentadorPref || apresentadorBruto || '').trim());
     var titulo = obterTituloApresentacao(apresentacao);

@@ -81,4 +81,34 @@
 .norm-version-card { display: grid; gap: 10px; }
 .geapa-document-history { margin-top: 10px; font-size: var(--geapa-text-sm); }
 .geapa-document-history ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }
+
+.institutional-registry-workspace { display: grid; gap: 16px; min-width: 0; max-width: 100%; }
+.institutional-registry-workspace, .institutional-registry-workspace * { box-sizing: border-box; min-width: 0; }
+.geapa-registry-competence { display: grid; gap: 8px; padding: 12px 14px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-md); background: var(--geapa-surface-subtle); }
+.geapa-registry-scope { font-size: var(--geapa-text-sm); color: var(--geapa-text-secondary); }
+.geapa-card-section { display: grid; gap: 12px; padding: 16px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-md); background: var(--geapa-surface-card); }
+.geapa-section-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.geapa-section-head h3, .geapa-section-head h4 { margin: 0; }
+.geapa-registry-form { display: grid; gap: 12px; }
+.geapa-registry-form label { display: grid; gap: 6px; font-weight: 500; }
+.geapa-registry-form input, .geapa-registry-form select, .geapa-registry-form textarea { min-height: 44px; width: 100%; box-sizing: border-box; }
+.geapa-registry-form textarea { min-height: 76px; }
+.geapa-registry-fieldset { border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); padding: 12px; }
+.geapa-registry-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.geapa-registry-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.geapa-registry-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.geapa-registry-checkbox-group { display: flex; flex-wrap: wrap; gap: 14px; align-items: center; }
+.geapa-checkbox-row { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; font-weight: 500; cursor: pointer; }
+.geapa-checkbox-row input[type="checkbox"] { width: 20px; height: 20px; min-height: 20px; margin: 0; }
+.geapa-registry-row-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.geapa-registry-builder { border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); padding: 12px; background: var(--geapa-surface-subtle); }
+.geapa-registry-builder > summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.geapa-registry-inline-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+.geapa-registry-inline-form label { display: grid; gap: 6px; flex: 1 1 220px; }
+.geapa-registry-inline-form input { min-height: 44px; box-sizing: border-box; }
+.geapa-badge-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.geapa-channel-value { overflow-wrap: anywhere; }
+.geapa-registry-hint { margin: 0; font-size: var(--geapa-text-sm); color: var(--geapa-text-secondary); }
+@media(max-width:768px) { .geapa-registry-grid-3, .geapa-registry-grid-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media(max-width:640px) { .geapa-registry-grid-2, .geapa-registry-grid-3, .geapa-registry-grid-4 { grid-template-columns: 1fr; } }
 }
