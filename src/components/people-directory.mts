@@ -89,8 +89,8 @@ export function renderCadastralPanel(state:CadastralPanelState):string {
  const demoDisclosed=demoAccess?demoAccess.disclosed===true:(d.demographicsDisclosed===true||Boolean(fields.birthDate)||Boolean(fields.naturalness)||Boolean(fields.sex));
  const declinedList=Array.isArray(demoAccess?.declinedComplementary)?demoAccess!.declinedComplementary!:Array.isArray((fields.profileCompleteness as {declinedComplementary?:string[]}|undefined)?.declinedComplementary)?(fields.profileCompleteness as {declinedComplementary:string[]}).declinedComplementary:[];
  const declinedSet=new Set(declinedList);
- const demoPurposes=CADASTRAL_PURPOSES.slice(0,5);
- const selectedDemoPurpose=demoPurposes.some(([k])=>k===state.demographicsPurpose)?state.demographicsPurpose!:(demoAccess?.requiresAdministrativePurpose?'CADASTRAL_REGULARIZATION':'CIVIL_IDENTITY_VERIFICATION');
+ const demoPurposes=purposeOptions;
+ const selectedDemoPurpose=demoPurposes.some(([k])=>k===state.demographicsPurpose)?state.demographicsPurpose!:(demoPurposes.some(([k])=>k==='CADASTRAL_REGULARIZATION')?'CADASTRAL_REGULARIZATION':(demoPurposes[0]?.[0]||'CIVIL_IDENTITY_VERIFICATION'));
  const demoRow=(label:string,key:string,declKey:string,format?:(v:unknown)=>string)=>{
   if(!authSet.has(key))return `<div><dt>${esc(label)}</dt><dd><span class="geapa-field-state">Não autorizado</span></dd></div>`;
   if(!demoDisclosed&&demoAccess?.requiresAdministrativePurpose){

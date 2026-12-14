@@ -404,13 +404,17 @@ export async function readPublicDocuments() {
 let cachedInstitutional;
 export async function readPublicInstitutional(force = false) {
   if (!force && cachedInstitutional) return cachedInstitutional;
-  cachedInstitutional = (async () => {
+  const req = (async () => {
     try {
       const reader = await getReader();
-      return await reader.getInstitutional();
+      const res = await reader.getInstitutional();
+      if (!res && cachedInstitutional === req) cachedInstitutional = null;
+      return res;
     } catch {
+      if (cachedInstitutional === req) cachedInstitutional = null;
       return null;
     }
   })();
-  return cachedInstitutional;
+  cachedInstitutional = req;
+  return req;
 }

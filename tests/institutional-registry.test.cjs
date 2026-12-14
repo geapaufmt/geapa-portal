@@ -206,9 +206,15 @@ test('admin workspace renders all 4 sub-areas, configurable mask strip, auto len
   assert(htmlChannels.includes('Valor restrito ao escopo autorizado'));
   assert(!htmlChannels.includes('PRIVATE_SECRET_LINK'));
 
-  const htmlAff = wsMod.renderRegistryWorkspace(sampleRegistryView(), 'affiliation');
+  const htmlAff = wsMod.renderRegistryWorkspace(sampleRegistryView({
+    affiliation: {
+      ...sampleRegistryView().affiliation,
+      otherAffiliations: [{ id: 'AFF_1', label: 'Núcleo Parceiro', acronym: '', unitType: 'LABORATORIO', url: 'https://example.org/lab', notes: '' }]
+    }
+  }), 'affiliation');
   assert(htmlAff.includes('Universidade Federal de Mato Grosso'));
   assert(htmlAff.includes('ICAA'));
+  assert(htmlAff.includes('Núcleo Parceiro |  | LABORATORIO | https://example.org/lab'), 'Positional empty columns must be preserved in textarea');
 
   const htmlCourses = wsMod.renderRegistryWorkspace(sampleRegistryView(), 'courses');
   assert(htmlCourses.includes('Catálogo Acadêmico Institucional'));

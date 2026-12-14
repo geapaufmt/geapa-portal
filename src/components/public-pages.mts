@@ -566,7 +566,7 @@ let shellHydrated = false;
 const route = (): string => (typeof window === 'undefined' ? '' : (window as Host).PortalGeapaNavigation?.getRotaAtual() || '');
 const active = (): boolean => ['inicio', 'sobre', 'historia', 'normas', 'contato'].includes(route());
 
-async function load(): Promise<void> {
+async function load(force = false): Promise<void> {
   const currentRoute = route();
   if (!active()) return;
 
@@ -574,14 +574,16 @@ async function load(): Promise<void> {
   try {
     const url = '/assets/act-command/public-pages.mjs';
     const service = await import(url);
-    if (!shellHydrated && typeof service.readPublicInstitutional === 'function') {
-      const inst: PublicInstitutional | null = await service.readPublicInstitutional().catch(() => null);
+    if ((force || !shellHydrated) && typeof service.readPublicInstitutional === 'function') {
+      const inst: PublicInstitutional | null = await service.readPublicInstitutional(force).catch(() => null);
+      if (epoch !== generation || route() !== currentRoute) return;
       if (inst && typeof document !== 'undefined') {
         hydratePublicInstitutionalShell(document, inst);
         shellHydrated = true;
       }
     }
   } catch { /* fallback static shell preserved */ }
+  if (epoch !== generation || route() !== currentRoute) return;
 
   if (currentRoute === 'inicio') {
     const homeEl = document.getElementById('home-editorial-content');
@@ -619,7 +621,8 @@ async function load(): Promise<void> {
     const service = await import(url);
 
     if (currentRoute === 'sobre') {
-      const inst: PublicInstitutional | null = typeof service.readPublicInstitutional === 'function' ? await service.readPublicInstitutional().catch(() => null) : null;
+      const inst: PublicInstitutional | null = typeof service.readPublicInstitutional === 'function' ? await service.readPublicInstitutional(force).catch(() => null) : null;
+      if (epoch !== generation || route() !== 'sobre') return;
       const defaultSubtitle = inst?.identity?.shortDescription || 'Grupo de Estudos e Apoio à Produção Agrícola da UFMT.';
       try {
         const pageData: PublicPage = await service.readPublicPage('about');
@@ -648,7 +651,7 @@ async function load(): Promise<void> {
         throw inner;
       }
     } else if (currentRoute === 'contato') {
-      const inst: PublicInstitutional | null = typeof service.readPublicInstitutional === 'function' ? await service.readPublicInstitutional().catch(() => null) : null;
+      const inst: PublicInstitutional | null = typeof service.readPublicInstitutional === 'function' ? await service.readPublicInstitutional(force).catch(() => null) : null;
       if (epoch !== generation || route() !== 'contato') return;
       el.innerHTML =
         header(
@@ -705,13 +708,15 @@ if (typeof document !== 'undefined') {
 
   document.addEventListener('portal:public-content-updated', () => {
     generation++;
-    if (active()) void load();
+    shellHydrated = false;
+    if (active()) void load(true);
   });
 
   document.addEventListener('click', e => {
     if (!active() || !(e.target instanceof Element)) return;
     if (e.target.closest('[data-public-refresh]')) {
-      void load();
+      shellHydrated = false;
+      void load(true);
     }
   });
 

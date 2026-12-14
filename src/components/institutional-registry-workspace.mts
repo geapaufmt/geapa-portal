@@ -401,8 +401,8 @@ function renderAffiliationTab(v: InstitutionalRegistryView): string {
   const canEdit = v.registryEnabled && v.editingPermissions.canEditAffiliation;
   const dis = !canEdit;
   const activeCourses = (v.courses || []).filter(c => c.active);
-  const linksText = (a.institutionalLinks || []).map(l => [l.label, l.url, l.unit].filter(Boolean).join(' | ')).join('\n');
-  const otherText = (a.otherAffiliations || []).map(o => [o.label, o.acronym, o.unitType, o.url].filter(Boolean).join(' | ')).join('\n');
+  const linksText = (a.institutionalLinks || []).map(l => l.unit ? `${l.label || ''} | ${l.url || ''} | ${l.unit}` : [l.label || '', l.url || ''].join(' | ')).join('\n');
+  const otherText = (a.otherAffiliations || []).map(o => [o.label || '', o.acronym || '', o.unitType || '', o.url || ''].join(' | ')).join('\n');
 
   return `<section class="geapa-card-section" aria-labelledby="aff-heading">` +
     `<div class="geapa-section-head"><h3 id="aff-heading">Vinculação acadêmica e institucional</h3>${statusBadge(a.universityAcronym || 'UFMT', 'info')}</div>` +

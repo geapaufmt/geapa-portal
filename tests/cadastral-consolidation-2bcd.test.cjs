@@ -444,6 +444,23 @@ test('Etapa 2B-2D closure UI renders separate academic labels, purpose-gated dem
   const dirUrl = pathToFileURL(path.join(root, 'dist', 'prod', 'assets', 'act-ui', 'people-directory.mjs')).href;
   const dirMod = await import(dirUrl);
 
+  const daDemoHtml = dirMod.renderCadastralPanel({
+    status: 'ready',
+    revealedVisible: false,
+    data: {
+      schemaVersion: 'people-cadastral-detail-v1',
+      idPessoa: 'PES-000010',
+      authorizedFields: ['displayName', 'birthDate', 'naturalness', 'sex'],
+      allowedRevealPurposes: ['CIVIL_IDENTITY_VERIFICATION', 'CADASTRAL_REGULARIZATION', 'DUPLICATE_VERIFICATION', 'INGRESS_PROCEDURES', 'TENURE_MANAGEMENT', 'DOCUMENT_AND_CERTIFICATE_ISSUANCE'],
+      canRevealCpf: true,
+      cpfRevealed: false,
+      demographicsAccess: { disclosed: false, requiresAdministrativePurpose: true },
+      fields: { displayName: 'Lucas Ferreira Neto', birthDate: null, naturalness: null, sex: null }
+    }
+  });
+  assert.ok(daDemoHtml.includes('data-cadastral-demographics-purpose'));
+  assert.ok(daDemoHtml.match(/data-cadastral-demographics-purpose[\s\S]*DOCUMENT_AND_CERTIFICATE_ISSUANCE/));
+
   const hiddenDemoHtml = dirMod.renderCadastralPanel({
     status: 'ready',
     revealedVisible: false,

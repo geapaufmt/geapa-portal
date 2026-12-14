@@ -268,15 +268,16 @@ if(typeof document!=='undefined'){
    return;
   }
   if(e.target.closest('[data-registry-cf-reset]')){e.target.closest('form')?.reset();const hid=e.target.closest('form')?.querySelector<HTMLInputElement>('[name="id"]');if(hid)hid.value='';return;}
+  const renderedRevision = (el?:Element|null)=>Number(el?.closest('[data-registry-workspace]')?.getAttribute('data-registry-revision')??reg.revision);
   const cfRemove=e.target.closest<HTMLElement>('[data-registry-cf-remove]');
-  if(cfRemove){void runRegistryCommand({action:'CUSTOM_FIELD_REMOVE',expectedRevision:reg.revision,fieldId:cfRemove.dataset.registryCfRemove});return;}
+  if(cfRemove){void runRegistryCommand({action:'CUSTOM_FIELD_REMOVE',expectedRevision:renderedRevision(cfRemove),fieldId:cfRemove.dataset.registryCfRemove});return;}
   const cfMove=e.target.closest<HTMLElement>('[data-registry-cf-move]');
   if(cfMove){
    const id=cfMove.dataset.registryCfMove||'',dir=Number(cfMove.dataset.dir||'0'),target=reg.customFields.find(x=>x.id===id);if(!target)return;
    const scoped=reg.customFields.filter(x=>x.scope===target.scope).sort((a,b)=>a.order-b.order).map(x=>x.id);
    const idx=scoped.indexOf(id),swap=idx+dir;if(idx<0||swap<0||swap>=scoped.length)return;
    [scoped[idx],scoped[swap]]=[scoped[swap]!,scoped[idx]!];
-   void runRegistryCommand({action:'CUSTOM_FIELD_REORDER',expectedRevision:reg.revision,scope:target.scope,orderedIds:scoped});return;
+   void runRegistryCommand({action:'CUSTOM_FIELD_REORDER',expectedRevision:renderedRevision(cfMove),scope:target.scope,orderedIds:scoped});return;
   }
   const chEdit=e.target.closest<HTMLElement>('[data-registry-ch-edit]');
   if(chEdit){
@@ -291,16 +292,16 @@ if(typeof document!=='undefined'){
   }
   if(e.target.closest('[data-registry-ch-reset]')){const form=document.querySelector<HTMLFormElement>('[data-registry-channel-form]');form?.reset();const hid=form?.querySelector<HTMLInputElement>('[name="id"]');if(hid)hid.value='';return;}
   const chToggle=e.target.closest<HTMLElement>('[data-registry-ch-toggle]');
-  if(chToggle){void runRegistryCommand({action:'CHANNEL_SET_ACTIVE',expectedRevision:reg.revision,channelId:chToggle.dataset.registryChToggle,active:chToggle.dataset.nextActive==='true'});return;}
+  if(chToggle){void runRegistryCommand({action:'CHANNEL_SET_ACTIVE',expectedRevision:renderedRevision(chToggle),channelId:chToggle.dataset.registryChToggle,active:chToggle.dataset.nextActive==='true'});return;}
   const chRemove=e.target.closest<HTMLElement>('[data-registry-ch-remove]');
-  if(chRemove){void runRegistryCommand({action:'CHANNEL_REMOVE',expectedRevision:reg.revision,channelId:chRemove.dataset.registryChRemove});return;}
+  if(chRemove){void runRegistryCommand({action:'CHANNEL_REMOVE',expectedRevision:renderedRevision(chRemove),channelId:chRemove.dataset.registryChRemove});return;}
   const chMove=e.target.closest<HTMLElement>('[data-registry-ch-move]');
   if(chMove){
    const id=chMove.dataset.registryChMove||'',dir=Number(chMove.dataset.dir||'0');
    const ordered=[...reg.channels].sort((a,b)=>a.order-b.order).map(c=>c.id);
    const idx=ordered.indexOf(id),swap=idx+dir;if(idx<0||swap<0||swap>=ordered.length)return;
    [ordered[idx],ordered[swap]]=[ordered[swap]!,ordered[idx]!];
-   void runRegistryCommand({action:'CHANNEL_REORDER',expectedRevision:reg.revision,orderedIds:ordered});return;
+   void runRegistryCommand({action:'CHANNEL_REORDER',expectedRevision:renderedRevision(chMove),orderedIds:ordered});return;
   }
  });
 
@@ -315,25 +316,26 @@ if(typeof document!=='undefined'){
  document.addEventListener('submit',e=>{
   if(section()!=='identity'||!(e.target instanceof HTMLFormElement)||!current?.registry)return;
   const reg=current.registry,form=e.target;
+  const expectedRevision=Number(form.closest('[data-registry-workspace]')?.getAttribute('data-registry-revision')??reg.revision);
   if(form.matches('[data-registry-editorial-form]')){
    e.preventDefault();const f=new FormData(form),s=(k:string)=>String(f.get(k)||'').trim();
-   void runRegistryCommand({action:'IDENTITY_EDITORIAL_UPDATE',expectedRevision:reg.revision,patch:{mission:s('mission'),vision:s('vision'),values:s('values'),slogan:s('slogan'),shortDescription:s('shortDescription'),institutionalDescription:s('institutionalDescription'),logoUrl:s('logoUrl'),logoAlt:s('logoAlt'),brandIdentity:{primaryColor:s('primaryColor'),secondaryColor:s('secondaryColor'),accentColor:s('accentColor'),darkColor:s('darkColor'),signatureText:s('signatureText')}}});
+   void runRegistryCommand({action:'IDENTITY_EDITORIAL_UPDATE',expectedRevision,patch:{mission:s('mission'),vision:s('vision'),values:s('values'),slogan:s('slogan'),shortDescription:s('shortDescription'),institutionalDescription:s('institutionalDescription'),logoUrl:s('logoUrl'),logoAlt:s('logoAlt'),brandIdentity:{primaryColor:s('primaryColor'),secondaryColor:s('secondaryColor'),accentColor:s('accentColor'),darkColor:s('darkColor'),signatureText:s('signatureText')}}});
   }else if(form.matches('[data-registry-constitutive-form]')){
    e.preventDefault();const f=new FormData(form),s=(k:string)=>String(f.get(k)||'').trim();
-   void runRegistryCommand({action:'IDENTITY_CONSTITUTIVE_UPDATE',expectedRevision:reg.revision,basis:s('basis'),confirmBasis:f.get('confirmBasis')==='on',patch:{officialName:s('officialName'),officialAcronym:s('officialAcronym'),foundedAt:s('foundedAt'),institutionalNature:s('institutionalNature'),purposes:s('purposes')}},true);
+   void runRegistryCommand({action:'IDENTITY_CONSTITUTIVE_UPDATE',expectedRevision,basis:s('basis'),confirmBasis:f.get('confirmBasis')==='on',patch:{officialName:s('officialName'),officialAcronym:s('officialAcronym'),foundedAt:s('foundedAt'),institutionalNature:s('institutionalNature'),purposes:s('purposes')}},true);
   }else if(form.matches('[data-registry-cf-form]')){
    e.preventDefault();const f=new FormData(form),s=(k:string)=>String(f.get(k)||'').trim(),id=s('id');
-   void runRegistryCommand({action:'CUSTOM_FIELD_UPSERT',expectedRevision:reg.revision,customField:{...(id?{id}:{}),key:s('key'),label:s('label'),type:s('type'),visibility:s('visibility'),value:s('value'),description:s('description'),scope:s('scope'),active:f.get('active')==='on'}});
+   void runRegistryCommand({action:'CUSTOM_FIELD_UPSERT',expectedRevision,customField:{...(id?{id}:{}),key:s('key'),label:s('label'),type:s('type'),visibility:s('visibility'),value:s('value'),description:s('description'),scope:s('scope'),active:f.get('active')==='on'}});
   }else if(form.matches('[data-registry-channel-form]')){
    e.preventDefault();const f=new FormData(form),s=(k:string)=>String(f.get(k)||'').trim(),id=s('id');
    const audienceTypes=[...(f.get('audienceIngressante')==='on'?['MEMBRO_INGRESSANTE']:[]),...(f.get('audienceEfetivo')==='on'?['MEMBRO_EFETIVO']:[])];
-   void runRegistryCommand({action:'CHANNEL_UPSERT',expectedRevision:reg.revision,channel:{...(id?{id}:{}),purpose:s('purpose'),type:s('type'),visibility:s('visibility'),label:s('label'),value:s('value'),description:s('description'),active:f.get('active')==='on',showInPublic:f.get('showInPublic')==='on',showInMemberArea:f.get('showInMemberArea')==='on',showInCommunications:f.get('showInCommunications')==='on',audienceTypes}});
+   void runRegistryCommand({action:'CHANNEL_UPSERT',expectedRevision,channel:{...(id?{id}:{}),purpose:s('purpose'),type:s('type'),visibility:s('visibility'),label:s('label'),value:s('value'),description:s('description'),active:f.get('active')==='on',showInPublic:f.get('showInPublic')==='on',showInMemberArea:f.get('showInMemberArea')==='on',showInCommunications:f.get('showInCommunications')==='on',audienceTypes}});
   }else if(form.matches('[data-registry-affiliation-form]')){
    e.preventDefault();const f=new FormData(form),s=(k:string)=>String(f.get(k)||'').trim();
    const links=s('institutionalLinksRaw').split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>{const [label='',url='',unit='']=l.split('|').map(x=>x.trim());return {label,url,unit};});
    const others=s('otherAffiliationsRaw').split(/\r?\n/).map(l=>l.trim()).filter(Boolean).map(l=>{const [label='',acronym='',unitType='',url='']=l.split('|').map(x=>x.trim());return {label,acronym,unitType,url};});
    const basis=s('basis');
-   void runRegistryCommand({action:'AFFILIATION_UPDATE',expectedRevision:reg.revision,...(basis?{basis}:{}),affiliation:{university:s('university'),universityAcronym:s('universityAcronym'),campus:s('campus'),institute:s('institute'),instituteAcronym:s('instituteAcronym'),primaryCourseId:s('primaryCourseId')||null,otherAffiliations:others,municipality:s('municipality'),stateCode:s('stateCode'),address:s('address'),meetingPlace:s('meetingPlace'),institutionalLinks:links,publicVisibility:{showAddress:f.get('showAddress')==='on',showUniversity:f.get('showUniversity')==='on',showInstitute:f.get('showInstitute')==='on',showPrimaryCourse:f.get('showPrimaryCourse')==='on'}}},!!basis);
+   void runRegistryCommand({action:'AFFILIATION_UPDATE',expectedRevision,...(basis?{basis}:{}),affiliation:{university:s('university'),universityAcronym:s('universityAcronym'),campus:s('campus'),institute:s('institute'),instituteAcronym:s('instituteAcronym'),primaryCourseId:s('primaryCourseId')||null,otherAffiliations:others,municipality:s('municipality'),stateCode:s('stateCode'),address:s('address'),meetingPlace:s('meetingPlace'),institutionalLinks:links,publicVisibility:{showAddress:f.get('showAddress')==='on',showUniversity:f.get('showUniversity')==='on',showInstitute:f.get('showInstitute')==='on',showPrimaryCourse:f.get('showPrimaryCourse')==='on'}}},!!basis);
   }
  });
 }
