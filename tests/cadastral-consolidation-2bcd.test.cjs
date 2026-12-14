@@ -186,3 +186,69 @@ test('enrollment allows non-blocking opt-out of complementary demographics while
   assert.equal(prof.birthplace, null);
   assert.equal(prof.city, '');
 });
+
+test('Review fixes: foreign subdivision PT-11 passes enrollmentFieldErrors, alphanumeric RGA + MIGRATED/UNCONFIRMED pass profile-fields, and profile allows declineBirthDate + sex opt-out', async () => {
+  const { enrollmentFieldErrors } = await import('../src/session/enrollment.mjs');
+  const { decodeProfileDetails, validateProfilePatch } = await import('../src/services/profile-fields.mjs');
+  const { profileEditHtml, profilePatch } = await import('../src/session/profile.mjs');
+
+  assert.deepEqual(enrollmentFieldErrors({ countryCode: 'PT', stateCode: 'PT-11', entrySemester: '2025/1' }), {});
+  assert.equal(Boolean(enrollmentFieldErrors({ countryCode: 'BR', stateCode: 'PT-11' }).stateCode), true);
+
+  validateProfilePatch({ phoneConfirmationStatus: 'UNCONFIRMED', entrySemesterSource: 'MIGRATED', academicHistory: 'A'.repeat(3000) }, false);
+  const decoded = decodeProfileDetails({
+    schemaVersion: 'safe-own-profile-v2',
+    idPessoa: 'PES-000099',
+    displayLabel: 'Pessoa Teste',
+    sourceRevision: 1,
+    profileDetails: {
+      schemaVersion: 'member-own-profile-details-v1',
+      profileRevision: 1,
+      personRevision: 1,
+      cpf: null,
+      rga: 'UNEMAT202401',
+      courseLabel: 'Zootecnia',
+      missing: [],
+      editableFields: ['sex', 'declinedComplementary'],
+      fields: {
+        contactEmail: 'pessoa@example.invalid',
+        academicReference: 'UNEMAT202401',
+        phone: '',
+        preferredName: '',
+        instagram: '',
+        lattes: '',
+        orcid: '',
+        linkedin: '',
+        website: '',
+        photoUrl: '',
+        academicBio: '',
+        interestAxisIds: [],
+        optionalCommunications: false,
+        stateCode: 'PT-11',
+        city: 'Lisboa',
+        municipalityCode: '',
+        birthDate: null,
+        countryCode: 'PT',
+        courseId: ''
+      }
+    }
+  });
+  assert.equal(decoded.profileDetails.rga, 'UNEMAT202401');
+
+  const editHtml = profileEditHtml({
+    profileDetails: {
+      editableFields: ['sex', 'declinedComplementary'],
+      declinedComplementary: [],
+      fields: { sex: 'Masculino', declinedComplementary: [], birthDate: null }
+    }
+  });
+  assert.ok(editHtml.includes('declineBirthDate'));
+
+  const optOutPatch = profilePatch([['declineSex', 'true'], ['declineBirthDate', 'true'], ['sex', 'Masculino']], {
+    editableFields: ['sex', 'declinedComplementary'],
+    declinedComplementary: [],
+    fields: { sex: 'Masculino', birthDate: null }
+  });
+  assert.deepEqual(optOutPatch.declinedComplementary, ['birthDate', 'sex']);
+  assert.equal(optOutPatch.sex, '');
+});

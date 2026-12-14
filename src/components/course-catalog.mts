@@ -283,6 +283,11 @@ export function mountCourseCatalog(
                       ? `<button type="button" class="secondary-button compact-button" data-cc-primary="${esc(c.id)}">Definir principal</button>`
                       : ''
                   }
+                  ${
+                    c.active && !c.isPrimaryAffiliation
+                      ? `<button type="button" class="secondary-button compact-button" data-cc-deactivate="${esc(c.id)}">Desativar</button>`
+                      : ''
+                  }
                 </div>
               </footer>
             </article>`;
@@ -314,6 +319,7 @@ export function mountCourseCatalog(
             </div>
             <div class="geapa-cc-test-row">
               <label><span>Testar definição de máscara</span><input type="text" data-cc-test-mask placeholder="Ex: ######801###" maxlength="40"></label>
+              <label><span>Instituição</span><input type="text" data-cc-test-inst value="UFMT" maxlength="80"></label>
               <button type="button" class="secondary-button" data-cc-run-test-mask>Analisar máscara</button>
             </div>
             <div data-cc-test-output>${testOutputHtml}</div>
@@ -358,12 +364,22 @@ export function mountCourseCatalog(
         testOutputHtml = `<p class="geapa-detail-note" role="alert">${esc(res?.message || 'Não foi possível validar o RGA.')}</p>`;
       } else {
         const d = res.data as Record<string, unknown>;
+        const crs = (d.course && typeof d.course === 'object' ? d.course : {}) as Record<string, unknown>;
+        const isEligible = d.classification === 'ELIGIBLE';
+        const hasCourse = Boolean(crs.id || crs.name);
         testOutputHtml = callout({
-          tone: d.recognized ? 'completed' : 'info',
-          title: d.recognized ? 'RGA reconhecido pelo catálogo' : 'RGA sem correspondência direta',
-          message: d.recognized
-            ? `Curso: ${String(d.courseName || d.courseId || '')} · Instituição: ${String(d.institution || '')}${d.entrySemester ? ' · Semestre estimado: ' + String(d.entrySemester) : ''}${d.ambiguous ? ' (ambíguo entre instituições)' : ''}`
-            : `Motivo: ${String(d.errorCode || 'Sem correspondência para os padrões cadastrados')}`
+          tone: isEligible ? 'completed' : d.ambiguous ? 'pending' : 'info',
+          title: isEligible
+            ? 'RGA reconhecido pelo catálogo (elegível)'
+            : d.classification === 'KNOWN_NOT_ELIGIBLE'
+              ? 'RGA identificado (curso não elegível para ingresso)'
+              : d.ambiguous
+                ? 'RGA ambíguo entre instituições/cursos'
+                : 'RGA sem correspondência ativa',
+          message:
+            (hasCourse
+              ? `Curso: ${String(crs.name || crs.id || '')} · Instituição: ${String(crs.university || '')}${crs.campus ? ' · ' + String(crs.campus) : ''}${d.derivedEntrySemester ? ' · Semestre estimado: ' + String(d.derivedEntrySemester) : ''}`
+              : '') || String(d.message || d.classification || 'Sem correspondência para os padrões cadastrados')
         });
       }
       render();
@@ -371,16 +387,21 @@ export function mountCourseCatalog(
 
     container.querySelector('[data-cc-run-test-mask]')?.addEventListener('click', async () => {
       const testMask = cleanStr((container.querySelector('[data-cc-test-mask]') as HTMLInputElement | null)?.value);
+      const inst = cleanStr((container.querySelector('[data-cc-test-inst]') as HTMLInputElement | null)?.value) || 'UFMT';
       if (!testMask) return;
-      const res = await apiGet('/admin/ingressos-membros/rga', { testMask });
+      const res = await apiGet('/admin/ingressos-membros/rga', { testMask: { mask: testMask, institution: inst } });
       if (!res?.ok || !res.data) {
         testOutputHtml = `<p class="geapa-detail-note" role="alert">${esc(res?.message || 'Máscara inválida.')}</p>`;
       } else {
         const d = res.data as Record<string, unknown>;
+        const a = (d.analysis && typeof d.analysis === 'object' ? d.analysis : {}) as Record<string, unknown>;
+        const overlap = (d.overlapError && typeof d.overlapError === 'object' ? d.overlapError : null) as Record<string, unknown> | null;
         testOutputHtml = callout({
-          tone: d.valid !== false ? 'completed' : 'pending',
-          title: `Análise da máscara ${String(d.mask || testMask)}`,
-          message: `Comprimento ${String(d.length ?? 0)} · Fixos ${String(d.fixedCount ?? 0)} · Variáveis ${String(d.variableCount ?? 0)}`
+          tone: d.valid !== false && !overlap ? 'completed' : 'pending',
+          title: `Análise da máscara ${String(a.mask || testMask)}`,
+          message: d.valid === false
+            ? String(d.errorMessage || d.errorCode || 'Máscara inválida.')
+            : `Comprimento ${String(a.length ?? 0)} · Fixos ${String(a.fixedCount ?? 0)} · Variáveis ${String(a.variableCount ?? 0)}${overlap?.message ? ' · Conflito: ' + String(overlap.message) : ''}`
         });
       }
       render();
@@ -396,12 +417,14 @@ export function mountCourseCatalog(
       const existingRest = existing && existing.patterns.length > 1
         ? existing.patterns.slice(1).map(stripPatternForMutation)
         : [];
+      const firstBase = existing?.patterns?.[0] ? stripPatternForMutation(existing.patterns[0]) : {};
       const firstPattern: CoursePatternInput = {
+        ...firstBase,
         ...(existing?.patterns?.[0]?.id ? { id: existing.patterns[0].id } : {}),
         mask: cleanStr(fd.get('primaryMask')).toUpperCase(),
         institution: cleanStr(fd.get('institution')),
         campus: cleanStr(fd.get('campus')),
-        active: true
+        active: existing?.patterns?.[0] ? existing.patterns[0].active !== false : true
       };
       const input = buildCourseUpsertInput(view.policyRevision, existing, {
         id,
@@ -412,7 +435,7 @@ export function mountCourseCatalog(
         academicUnit: cleanStr(fd.get('academicUnit')),
         level: cleanStr(fd.get('level')) || 'GRADUACAO',
         patterns: [firstPattern, ...existingRest],
-        active: true,
+        active: existing ? existing.active : true,
         eligibleForIngress: Boolean(form.elements.namedItem('eligibleForIngress') && (form.elements.namedItem('eligibleForIngress') as HTMLInputElement).checked),
         isPrimaryAffiliation: Boolean(form.elements.namedItem('isPrimaryAffiliation') && (form.elements.namedItem('isPrimaryAffiliation') as HTMLInputElement).checked),
         supportsDocumentaryIdentification: Boolean(form.elements.namedItem('supportsDocumentaryIdentification') && (form.elements.namedItem('supportsDocumentaryIdentification') as HTMLInputElement).checked),
@@ -455,6 +478,25 @@ export function mountCourseCatalog(
         if (basis.length < 10) return;
         await runPreview({
           action: 'COURSE_SET_PRIMARY',
+          courseId: c.id,
+          expectedCourseRevision: c.revision,
+          expectedPolicyRevision: view.policyRevision,
+          basis
+        });
+      });
+    });
+
+    container.querySelectorAll<HTMLElement>('[data-cc-deactivate]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        if (!view) return;
+        const c = view.courses.find((x) => x.id === btn.dataset.ccDeactivate);
+        if (!c) return;
+        const basis = typeof window !== 'undefined' && typeof window.prompt === 'function'
+          ? cleanStr(window.prompt('Informe o fundamento para desativar este curso (mín. 10 caracteres):', 'Desativação administrativa de curso no catálogo'))
+          : 'Desativação administrativa de curso no catálogo';
+        if (basis.length < 10) return;
+        await runPreview({
+          action: 'COURSE_DEACTIVATE',
           courseId: c.id,
           expectedCourseRevision: c.revision,
           expectedPolicyRevision: view.policyRevision,

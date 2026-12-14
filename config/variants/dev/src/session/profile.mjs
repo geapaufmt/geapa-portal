@@ -3,7 +3,7 @@ import {bindCorrections} from './profile-corrections.mjs';
 // interaction. Only the DTO and writer behind that flow are canonical.
 const escape=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const labels={givenNames:'Nome(s)',cpf:'CPF',rga:'RGA',courseId:'Curso',entrySemester:'Semestre de ingresso acadêmico',phone:'Telefone/WhatsApp',contactEmail:'E-mail de contato',birthDate:'Data de nascimento',countryCode:'País de origem',stateCode:'UF de origem',city:'Cidade de origem',birthplace:'Naturalidade',sex:'Sexo'};
-const DECLINE_FIELDS={declineSex:'sex',declineBirthplace:'birthplace'};
+ const DECLINE_FIELDS={declineSex:'sex',declineBirthDate:'birthDate',declineBirthplace:'birthplace'};
 function formatDate(v){const s=String(v||'').trim();const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s);return m?m[3]+'/'+m[2]+'/'+m[1]:s;}
 function formatPhone(v){const s=String(v||'').trim();const m=/^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(s.replace(/\s+/g,''));return m?'('+m[1]+') '+m[2]+'-'+m[3]:s;}
 function item(label,value){const empty=value===null||value===undefined||String(value).trim()==='';return '<div class="summary-item"><dt>'+escape(label)+'</dt><dd>'+(empty?'<span class="geapa-empty-value">Não informado</span>':escape(value))+'</dd></div>';}
@@ -79,20 +79,25 @@ export function profileEditHtml(v){
  const sexField=allowed.includes('sex')
   ?'<div><label><span>Sexo (complementar)</span><select name="sex"><option value="">Não informado</option>'+['Feminino','Masculino','Outro'].map(o=>'<option value="'+o+'"'+(f.sex===o?' selected':'')+'>'+o+'</option>').join('')+'</select></label>'+(allowed.includes('declinedComplementary')?'<label class="member-registration-check"><input type="checkbox" name="declineSex" value="true"'+(declined.has('sex')?' checked':'')+'><span>Prefiro não informar sexo</span></label>':'')+'</div>'
   :'';
+ const birthDeclineHtml=allowed.includes('declinedComplementary')
+  ?'<div class="profile-form-wide"><label class="member-registration-check"><input type="checkbox" name="declineBirthDate" value="true"'+(declined.has('birthDate')?' checked':'')+'><span>Prefiro não informar data de nascimento (comprovação dispensada para estatística)</span></label></div>'
+  :'';
  const geoFallback=allowed.includes('birthplace')||allowed.includes('city')||allowed.includes('countryCode')
   ?'<div class="profile-form-wide"><h4>Naturalidade (complementar)</h4><div data-geo-picker-root><div class="profile-form-grid">'+(allowed.includes('city')?'<label><span>Cidade/Município de naturalidade</span><input name="city" type="text" maxlength="180" value="'+escape(f.city||f.birthCity||'')+'"></label>':'')+(allowed.includes('stateCode')?'<label><span>UF de naturalidade</span><input name="stateCode" type="text" maxlength="2" value="'+escape(f.stateCode||'')+'"></label>':'')+'</div></div>'+(allowed.includes('declinedComplementary')?'<label class="member-registration-check"><input type="checkbox" name="declineBirthplace" value="true"'+(declined.has('birthplace')?' checked':'')+'><span>Prefiro não informar naturalidade</span></label>':'')+'</div>'
   :'';
- const commToggle=allowed.includes('optionalCommunications')?'<label class="member-registration-check profile-form-wide"><input type="checkbox" name="optionalCommunications" value="true"'+(f.optionalCommunications===true?' checked':'')+'><span>Desejo receber comunicações institucionais não essenciais (opcional)</span></label>':'';
- return '<div class="member-header"><div><p class="geapa-eyebrow">Atualização cadastral</p><p class="simulation-title">Editar meu perfil</p><p class="member-subtitle">Atualizações ordinárias não exigem justificativa nem aprovação administrativa. Campos de identificação protegida podem ser contestados via solicitação de correção.</p></div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div><div class="geapa-pattern geapa-pattern-form"><div class="geapa-pattern-form-surface"><form class="profile-edit-form" data-profile-edit-form><div class="profile-form-grid">'+baseFields+sexField+'</div>'+geoFallback+(allowed.includes('academicBio')?'<label class="profile-form-wide"><span>Biografia acadêmica (opcional)</span><textarea name="academicBio" rows="4" maxlength="3000">'+escape(f.academicBio||'')+'</textarea></label>':'')+(allowed.includes('academicHistory')?'<label class="profile-form-wide"><span>Histórico de atividades acadêmicas anteriores (opcional)</span><textarea name="academicHistory" rows="4" maxlength="5000">'+escape(f.academicHistory||'')+'</textarea></label>':'')+commToggle+'<div class="profile-form-actions"><button class="secondary-button" type="button" data-profile-cancel>Cancelar</button><button class="primary-button" type="submit">Salvar alterações</button></div></form></div></div>';
+ const commToggle=allowed.includes('optionalCommunications')?'<input type="hidden" name="optionalCommunicationsPresent" value="true"><label class="member-registration-check profile-form-wide"><input type="checkbox" name="optionalCommunications" value="true"'+(f.optionalCommunications===true?' checked':'')+'><span>Desejo receber comunicações institucionais não essenciais (opcional)</span></label>':'';
+ return '<div class="member-header"><div><p class="geapa-eyebrow">Atualização cadastral</p><p class="simulation-title">Editar meu perfil</p><p class="member-subtitle">Atualizações ordinárias não exigem justificativa nem aprovação administrativa. Campos de identificação protegida podem ser contestados via solicitação de correção.</p></div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div><div class="geapa-pattern geapa-pattern-form"><div class="geapa-pattern-form-surface"><form class="profile-edit-form" data-profile-edit-form><div class="profile-form-grid">'+baseFields+sexField+'</div>'+birthDeclineHtml+geoFallback+(allowed.includes('academicBio')?'<label class="profile-form-wide"><span>Biografia acadêmica (opcional)</span><textarea name="academicBio" rows="4" maxlength="3000">'+escape(f.academicBio||'')+'</textarea></label>':'')+(allowed.includes('academicHistory')?'<label class="profile-form-wide"><span>Histórico de atividades acadêmicas anteriores (opcional)</span><textarea name="academicHistory" rows="4" maxlength="3000">'+escape(f.academicHistory||'')+'</textarea></label>':'')+commToggle+'<div class="profile-form-actions"><button class="secondary-button" type="button" data-profile-cancel>Cancelar</button><button class="primary-button" type="submit">Salvar alterações</button></div></form></div></div>';
 }
 export function profilePatch(entries,details){
  const patch={};
  const rows=Array.isArray(entries)?entries:[...entries];
  const declined=new Set(Array.isArray(details.declinedComplementary)?details.declinedComplementary:(Array.isArray(details.fields?.declinedComplementary)?details.fields.declinedComplementary:[]));
- let hasCommField=false,commChecked=false,hasDeclineSex=false,hasDeclineBp=false,birthplaceJson='';
+ let hasCommField=false,commChecked=false,hasDeclineSex=false,hasDeclineBd=false,hasDeclineBp=false,birthplaceJson='';
  for(const [k,raw]of rows){
   if(k==='optionalCommunications'){hasCommField=true;commChecked=Boolean(raw);continue;}
+  if(k==='optionalCommunicationsPresent'){hasCommField=true;continue;}
   if(k==='declineSex'){hasDeclineSex=true;if(raw)declined.add('sex');continue;}
+  if(k==='declineBirthDate'){hasDeclineBd=true;if(raw)declined.add('birthDate');continue;}
   if(k==='declineBirthplace'){hasDeclineBp=true;if(raw)declined.add('birthplace');continue;}
   if(k==='birthplaceJson'){birthplaceJson=String(raw||'').trim();continue;}
   if(k==='subdivisionName')continue;
@@ -107,9 +112,11 @@ export function profilePatch(entries,details){
   }
   if(value!==(details.fields[k]||''))patch[k]=value;
  }
- if(!rows.some(([k,r])=>k==='declineSex'&&r)&&hasDeclineSex===false&&rows.some(([k])=>k==='sex')){declined.delete('sex');}
- if(rows.some(([k,r])=>k==='sex'&&String(r||'').trim()!==''))declined.delete('sex');
- if(!rows.some(([k,r])=>k==='declineBirthplace'&&r)&&hasDeclineBp===false&&birthplaceJson&&birthplaceJson!=='null'){declined.delete('birthplace');}
+ if(!hasDeclineSex&&rows.some(([k])=>k==='sex')){declined.delete('sex');}
+ if(!hasDeclineSex&&rows.some(([k,r])=>k==='sex'&&String(r||'').trim()!==''))declined.delete('sex');
+ if(!hasDeclineBd&&details.fields.birthDate===null&&!hasDeclineBd&&rows.some(([k])=>k==='contactEmail'||k==='nickname')){/* preserve explicit declined birthDate only when checkbox rendered vs omitted */ }
+ if(hasDeclineBd===false&&details.editableFields.includes('declinedComplementary')&&details.fields.birthDate!==null&&declined.has('birthDate'))declined.delete('birthDate');
+ if(!hasDeclineBp&&birthplaceJson&&birthplaceJson!=='null'){declined.delete('birthplace');}
  if(details.editableFields.includes('optionalCommunications')&&hasCommField||rows.some(([k])=>k==='contactEmail'||k==='nickname')){
   if(details.editableFields.includes('optionalCommunications')){
    const prevComm=Boolean(details.fields.optionalCommunications);
@@ -163,6 +170,11 @@ export function bindProfile(target,v,{save,reload,readCorrections,writeCorrectio
   });
   const geoRoot=target.querySelector('[data-geo-picker-root]');
   const declineBp=form?.elements?.declineBirthplace;
+  const declineSexEl=form?.elements?.declineSex;
+  if(declineSexEl&&form?.elements?.sex){
+   form.elements.sex.disabled=Boolean(declineSexEl.checked);
+   declineSexEl.addEventListener('change',()=>{form.elements.sex.disabled=Boolean(declineSexEl.checked);});
+  }
   if(geoRoot&&globalThis.PortalGeoPicker?.mountGeoPicker){
    const d=v.profileDetails,f=d.fields||{};
    void globalThis.PortalGeoPicker.mountGeoPicker(geoRoot,{

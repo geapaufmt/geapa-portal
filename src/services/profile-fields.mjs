@@ -24,9 +24,9 @@ export function validateProfilePatch(p,self=true){
   }else if(k==='phoneConfirmedAt')check(v===null||(Number.isSafeInteger(v)&&v>0));
   else if(k==='familyNames'||k==='socialName')check(v===null||(typeof v==='string'&&v.length<=(k==='socialName'?180:120)&&!/[\x00-\x08\x0b\x0c\x0e-\x1f<>]/.test(v)));
   else if(k==='entrySemester'){check(typeof v==='string'&&(v===''||/^\d{4}\/[12]$/.test(v)));}
-  else if(k==='entrySemesterSource'){check(v===null||['RGA_DERIVED','DECLARED','HISTORICAL'].includes(v));}
-  else if(k==='phoneConfirmationStatus'){check(v===null||['HISTORICAL_UNCONFIRMED','CONFIRMED','MISSING'].includes(v));}
-  else {check(typeof v==='string'&&v.length<=(k==='academicHistory'?5000:k==='academicBio'?3000:['lattes','linkedin','website','photoUrl'].includes(k)?2000:k==='nickname'?80:180)&&!/[\x00-\x08\x0b\x0c\x0e-\x1f<>]/.test(v));
+  else if(k==='entrySemesterSource'){check(v===null||['RGA_DERIVED','DECLARED','MIGRATED','HISTORICAL'].includes(v));}
+  else if(k==='phoneConfirmationStatus'){check(v===null||['HISTORICAL_UNCONFIRMED','CONFIRMED','UNCONFIRMED','MISSING'].includes(v));}
+  else {check(typeof v==='string'&&v.length<=(k==='academicHistory'?3000:k==='academicBio'?3000:['lattes','linkedin','website','photoUrl'].includes(k)?2000:k==='nickname'?80:180)&&!/[\x00-\x08\x0b\x0c\x0e-\x1f<>]/.test(v));
    if(['lattes','linkedin','website','photoUrl'].includes(k)&&v)check(/^https:\/\/[^\s/@]+(?:\/[^\s]*)?$/.test(v));
    if(k==='sex')check(v.length<=60);
    if(k==='contactEmail')check(/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(v));
@@ -44,7 +44,8 @@ export function decodeProfileDetails(v){
  const dOpt=d&&typeof d==='object'?['completeness','declinedComplementary','naturalness','derivedEntrySemester','courseInstitution','courseCampus'].filter(k=>Object.hasOwn(d,k)):[];
  check(d&&Object.keys(d).sort().join()===['schemaVersion','profileRevision','personRevision','cpf','rga','fields','missing','editableFields','courseLabel',...dOpt].sort().join()&&d.schemaVersion==='member-own-profile-details-v1'&&Number.isSafeInteger(d.profileRevision)&&d.profileRevision>=0&&d.personRevision===v.sourceRevision);
  check(d.courseLabel===null||typeof d.courseLabel==='string'&&d.courseLabel.length<=240);
- for(const k of ['cpf','rga'])check(d[k]===null||typeof d[k]==='string'&&/^\d{1,30}$/.test(d[k]));
+ check(d.cpf===null||typeof d.cpf==='string'&&/^\d{1,30}$/.test(d.cpf));
+ check(d.rga===null||typeof d.rga==='string'&&/^[A-Z0-9]{5,30}$/.test(d.rga));
  check(Array.isArray(d.editableFields)&&new Set(d.editableFields).size===d.editableFields.length&&d.editableFields.every(k=>editableProfileFields.includes(k)));
  const keys=[...editableProfileFields,...sensitiveProfileFields,'academicReference'];check(d.fields&&Object.keys(d.fields).every(k=>keys.includes(k))&&keys.filter(k=>!LEGACY_OPT_DETAIL_FIELDS.has(k)).every(k=>Object.hasOwn(d.fields,k)));
  for(const [k,x]of Object.entries(d.fields))if(x!==null&&!(k==='contactEmail'&&x===''))validateProfilePatch({[k]:x},false);

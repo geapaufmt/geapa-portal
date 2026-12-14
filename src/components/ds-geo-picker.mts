@@ -499,7 +499,9 @@ export async function mountGeoPicker(
   return {
     getValue,
     setDisabled(nextDisabled: boolean): void {
-      disabled = Boolean(nextDisabled);
+      const nextBool = Boolean(nextDisabled);
+      if (nextBool === disabled) return;
+      disabled = nextBool;
       render();
       emit();
     },

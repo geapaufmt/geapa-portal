@@ -559,10 +559,10 @@
         if (reqId !== rgaReqGen || !rgaBox.isConnected) return;
         if (!res || !res.ok || !res.data) { rgaBox.innerHTML = ''; return; }
         var d = res.data;
-        if (d.classification === 'AMBIGUOUS_COURSE' && Array.isArray(d.candidates) && d.candidates.length) {
+        if (d.classification === 'AMBIGUOUS_COURSE' && Array.isArray(d.matchedCourses) && d.matchedCourses.length) {
           rgaBox.innerHTML = '<div class="geapa-rga-preview-box"><strong>Mais de um curso corresponde a este RGA. Selecione a instituição/campus:</strong><select data-rga-disambiguate><option value="">Selecione para desambiguar</option>' +
-            d.candidates.map(function(c, i) {
-              return '<option value="' + i + '" data-inst="' + esc(c.institution || '') + '" data-camp="' + esc(c.campus || '') + '">' + esc([c.courseName || c.name, c.institution, c.campus].filter(Boolean).join(' · ')) + '</option>';
+            d.matchedCourses.map(function(c, i) {
+              return '<option value="' + i + '" data-inst="' + esc(c.university || c.institution || '') + '" data-camp="' + esc(c.campus || '') + '">' + esc([c.name || c.id, c.university || c.institution, c.campus].filter(Boolean).join(' · ')) + '</option>';
             }).join('') + '</select></div>';
           var sel = rgaBox.querySelector('[data-rga-disambiguate]');
           if (sel) sel.addEventListener('change', function() {
@@ -575,18 +575,21 @@
           });
           return;
         }
-        if (d.course || d.recognized) {
-          var cname = (d.course && (d.course.name || d.course.id)) || d.courseName || '';
-          var inst = (d.course && d.course.institution) || d.institution || '';
+        if (d.classification === 'KNOWN_NOT_ELIGIBLE' || d.classification === 'INVALID_FORMAT' || d.classification === 'UNKNOWN_COURSE') {
+          var blockedName = d.course && (d.course.name || d.course.id) ? ' (' + d.course.name + ')' : '';
+          var blockedMsg = d.message || (d.classification === 'KNOWN_NOT_ELIGIBLE' ? 'O curso correspondente' + blockedName + ' não está elegível para novos ingressos no catálogo.' : 'O RGA informado não corresponde ao formato cadastrado para o curso.');
+          rgaBox.innerHTML = '<div class="geapa-rga-preview-box"><span>' + esc(blockedMsg) + '</span></div>';
+          return;
+        }
+        if (d.classification === 'ELIGIBLE' || (!d.classification && d.course)) {
+          var cname = (d.course && (d.course.name || d.course.id)) || '';
+          var inst = (d.course && (d.course.university || d.course.institution)) || d.institution || '';
           var camp = (d.course && d.course.campus) || d.campus || '';
-          var sem = d.entrySemester ? (d.entrySemester.year ? d.entrySemester.year + '/' + d.entrySemester.semester : String(d.entrySemester)) : '';
+          var rawSem = d.derivedEntrySemester || d.entrySemester;
+          var sem = rawSem ? (rawSem.year ? rawSem.year + '/' + rawSem.semester : String(rawSem)) : '';
           if (inst && form.elements.instituicaoAcademica && !form.elements.instituicaoAcademica.value) form.elements.instituicaoAcademica.value = inst;
           if (camp && form.elements.campusAcademico && !form.elements.campusAcademico.value) form.elements.campusAcademico.value = camp;
           rgaBox.innerHTML = '<div class="geapa-rga-preview-box"><strong>Identificação acadêmica reconhecida pelo catálogo</strong><span>' + esc([cname, inst, camp, sem ? 'Semestre estimado: ' + sem : ''].filter(Boolean).join(' · ')) + '</span></div>';
-          return;
-        }
-        if (d.classification === 'INVALID_FORMAT' || d.classification === 'NOT_ELIGIBLE') {
-          rgaBox.innerHTML = '<div class="geapa-rga-preview-box"><span>' + esc(d.classification === 'NOT_ELIGIBLE' ? 'O curso correspondente não está elegível para novos ingressos no catálogo.' : 'O RGA informado não corresponde ao formato cadastrado para o curso.') + '</span></div>';
           return;
         }
         rgaBox.innerHTML = '';
