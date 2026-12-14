@@ -98,11 +98,15 @@ let normManagementCleanup:(()=>void)|undefined;
 let courseCatalogHandle:{reload:()=>Promise<void>;destroy:()=>void}|undefined;
 let generation=0,current:InstitutionalDirectory|undefined,timer:ReturnType<typeof setTimeout>|undefined,dialog:HTMLElement|undefined,query='',kind='',page=1,editing:InstitutionalRecord|undefined,prepared:any,busy=false;
 let loading=false,accessNotice:HTMLElement|undefined;
+const registryDrafts=new Map<RegistryTab,Record<string,string|boolean>>();
+function registryFormKey(el:Element):string{const form=el.closest('form');if(!form)return '';return [...form.attributes].find(a=>a.name.startsWith('data-registry-')&&a.name.endsWith('-form'))?.name||'';}
+function saveRegistryFieldDraft(target:Element){const form=target.closest('form');if(!form)return;const name=(target as HTMLInputElement).name;if(!name)return;const fKey=registryFormKey(target);if(!fKey)return;const bucket=registryDrafts.get(registryTab)||{};bucket[fKey+'::'+name]=target instanceof HTMLInputElement&&target.type==='checkbox'?target.checked:(target as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement).value;registryDrafts.set(registryTab,bucket);}
+function restoreRegistryDraft(container:Element,tab:RegistryTab){const bucket=registryDrafts.get(tab);if(!bucket)return;let restored=0;for(const [k,val] of Object.entries(bucket)){const sep=k.indexOf('::');if(sep<0)continue;const fKey=k.slice(0,sep),name=k.slice(sep+2);const form=container.querySelector<HTMLFormElement>(`form[${fKey}]`);const field=form?.elements.namedItem(name);if(field instanceof HTMLInputElement&&field.type==='checkbox'){field.checked=Boolean(val);restored++;}else if(field instanceof HTMLInputElement||field instanceof HTMLSelectElement||field instanceof HTMLTextAreaElement){field.value=String(val);restored++;}}if(restored>0){const box=container.querySelector<HTMLElement>('[data-registry-feedback]');if(box){box.textContent='Rascunho não salvo desta aba restaurado. Salve ou limpe o formulário quando concluir.';box.className='geapa-board-notice';}}}
 let expiryTimer:ReturnType<typeof setTimeout>|undefined,renewing:Promise<void>|undefined;
 const section=()=>{const id=(window as Host).PortalGeapaNavigation?.getRotaAtual();return institutionalSections.find(([s])=>id==='institutional-'+s)?.[0];};
 let proofDownloads:(()=>void)[]=[];
  function close(){proofDownloads.forEach(f=>f());proofDownloads=[];const opened=dialog;if(opened){dialog=undefined;closeDetailDialog(opened,true);opened.remove();}}
-function clear(){accessNotice?.remove();accessNotice=undefined;loading=false;governanceCleanup?.();governanceCleanup=undefined;normManagementCleanup?.();normManagementCleanup=undefined;courseCatalogHandle?.destroy();courseCatalogHandle=undefined;generation++;current=undefined;editing=undefined;prepared=undefined;clearTimeout(timer);clearTimeout(expiryTimer);renewing=undefined;close();}
+function clear(){registryDrafts.clear();accessNotice?.remove();accessNotice=undefined;loading=false;governanceCleanup?.();governanceCleanup=undefined;normManagementCleanup?.();normManagementCleanup=undefined;courseCatalogHandle?.destroy();courseCatalogHandle=undefined;generation++;current=undefined;editing=undefined;prepared=undefined;clearTimeout(timer);clearTimeout(expiryTimer);renewing=undefined;close();}
 function mountRegistryCourses(el:HTMLElement){courseCatalogHandle?.destroy();courseCatalogHandle=undefined;if(section()!=='identity'||registryTab!=='courses'||!current?.registry)return;const host=el.querySelector<HTMLElement>('[data-registry-courses-mount]'),api=(window as Host).PortalGeapaApi;if(!host||!api)return;courseCatalogHandle=mountCourseCatalog(host,{apiGet:(route,params)=>api.apiGet(route,(params||{}) as Record<string,string|number>),apiPost:(route,params)=>api.apiPost(route,params),onMutated:()=>{void load();}});}
 function expired(_el:HTMLElement,reason='PROOF_EXPIRED'){
  _el.hidden=true;
@@ -176,7 +180,8 @@ if(typeof document!=='undefined'){
  document.addEventListener('click',e=>{if(!(e.target instanceof Element)||!e.target.closest('[data-institutional-visibility]'))return;const r=editing as NormRecord;if(!r?.canChangePresentation||!current||current.validUntil<=Date.now())return;prepared=undefined;close();dialog=document.createElement('div');dialog.className='modal-backdrop';dialog.dataset.institutionalDialog='';dialog.hidden=true;dialog.setAttribute('data-geapa-protect-draft','');dialog.innerHTML=visibilityForm(r);document.body.append(dialog);const opened=dialog;openDetailDialog(opened,()=>{opened.remove();if(dialog===opened)dialog=undefined;});});
 
  document.addEventListener('submit',e=>{if(!(e.target instanceof HTMLFormElement)||!e.target.matches('[data-institutional-edit-form]'))return;e.preventDefault();if(!current||!editing||current.validUntil<=Date.now())return;const f=new FormData(e.target);void editAction('preview',{fieldId:editing.id,value:String(f.get('value')||'').trim(),reason:String(f.get('reason')||'').trim(),expectedRevision:Number(e.target.dataset.sourceRevision)});});
- document.addEventListener('input',e=>{if(e.target instanceof Element&&e.target.closest('[data-institutional-edit-form],[data-institutional-visibility-form],[data-parameter-form]')){prepared=undefined;dialog?.querySelector('[data-institutional-edit-feedback]')?.replaceChildren();}});
+ document.addEventListener('input',e=>{if(e.target instanceof Element&&e.target.closest('[data-institutional-edit-form],[data-institutional-visibility-form],[data-parameter-form]')){prepared=undefined;dialog?.querySelector('[data-institutional-edit-feedback]')?.replaceChildren();}if(section()==='identity'&&e.target instanceof Element&&e.target.closest('[data-registry-workspace] form')){saveRegistryFieldDraft(e.target);}});
+ document.addEventListener('change',e=>{if(section()==='identity'&&e.target instanceof Element&&e.target.closest('[data-registry-workspace] form')){saveRegistryFieldDraft(e.target);}});
  document.addEventListener('click',e=>{if(!(e.target instanceof Element)||!section())return;if(e.target.closest('[data-institutional-recover]')){void editAction('status',{});return;}if(e.target.closest('[data-institutional-confirm]')){if(prepared)void editAction('execute',prepared);return;}if(e.target.closest('[data-institutional-edit]')&&editing&&current&&current.validUntil>Date.now()&&current.editableFields?.includes(editing.id)&&dialog){prepared=undefined;const html=renderInstitutionalEdit(editing,current.revision);close();dialog=document.createElement('div');dialog.className='modal-backdrop';dialog.dataset.institutionalDialog='';dialog.hidden=true;dialog.setAttribute('data-geapa-protect-draft','');dialog.innerHTML=html;document.body.append(dialog);const opened=dialog;openDetailDialog(opened,()=>{opened.remove();if(dialog===opened)dialog=undefined;});dialog.querySelector<HTMLElement>('input')?.focus();}});
  document.addEventListener('click',event=>{
   if(!(event.target instanceof Element))return;
@@ -241,12 +246,14 @@ if(typeof document!=='undefined'){
   if(tabBtn){
    const next=tabBtn.dataset.registryTab as RegistryTab;
    if(['identity','channels','affiliation','courses'].includes(next)){
+    if(next===registryTab)return;
     registryTab=next;
     courseCatalogHandle?.destroy();courseCatalogHandle=undefined;
     const el=document.getElementById('placeholder-content');
     if(el){
      el.innerHTML=renderRegistryWorkspace(reg,registryTab,current.items?.length||0);
      if(registryTab==='courses')mountRegistryCourses(el);
+     else restoreRegistryDraft(el,registryTab);
      el.querySelector<HTMLElement>(`[data-registry-tab="${registryTab}"]`)?.focus();
     }
    }
@@ -267,7 +274,7 @@ if(typeof document!=='undefined'){
    form.querySelector<HTMLElement>('input[name="label"]')?.focus();
    return;
   }
-  if(e.target.closest('[data-registry-cf-reset]')){e.target.closest('form')?.reset();const hid=e.target.closest('form')?.querySelector<HTMLInputElement>('[name="id"]');if(hid)hid.value='';return;}
+  if(e.target.closest('[data-registry-cf-reset]')){registryDrafts.delete(registryTab);e.target.closest('form')?.reset();const hid=e.target.closest('form')?.querySelector<HTMLInputElement>('[name="id"]');if(hid)hid.value='';return;}
   const renderedRevision = (el?:Element|null)=>Number(el?.closest('[data-registry-workspace]')?.getAttribute('data-registry-revision')??reg.revision);
   const cfRemove=e.target.closest<HTMLElement>('[data-registry-cf-remove]');
   if(cfRemove){void runRegistryCommand({action:'CUSTOM_FIELD_REMOVE',expectedRevision:renderedRevision(cfRemove),fieldId:cfRemove.dataset.registryCfRemove});return;}
@@ -290,7 +297,7 @@ if(typeof document!=='undefined'){
    form.querySelector<HTMLElement>('[name="label"]')?.focus();
    return;
   }
-  if(e.target.closest('[data-registry-ch-reset]')){const form=document.querySelector<HTMLFormElement>('[data-registry-channel-form]');form?.reset();const hid=form?.querySelector<HTMLInputElement>('[name="id"]');if(hid)hid.value='';return;}
+  if(e.target.closest('[data-registry-ch-reset]')){registryDrafts.delete(registryTab);const form=document.querySelector<HTMLFormElement>('[data-registry-channel-form]');form?.reset();const hid=form?.querySelector<HTMLInputElement>('[name="id"]');if(hid)hid.value='';return;}
   const chToggle=e.target.closest<HTMLElement>('[data-registry-ch-toggle]');
   if(chToggle){void runRegistryCommand({action:'CHANNEL_SET_ACTIVE',expectedRevision:renderedRevision(chToggle),channelId:chToggle.dataset.registryChToggle,active:chToggle.dataset.nextActive==='true'});return;}
   const chRemove=e.target.closest<HTMLElement>('[data-registry-ch-remove]');

@@ -367,3 +367,70 @@ test('institutional-directory CSS uses zero hex literals and workspace contains 
   const workspaceTs = fs.readFileSync(path.join(root, 'src/components/institutional-registry-workspace.mts'), 'utf8');
   assert(!/[\u{1F300}-\u{1FAFF}]/u.test(workspaceTs), 'Workspace TS must not use functional emojis');
 });
+
+test('institutional-directory preserves unsaved registry form edits across tab switches', async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="placeholder-content"></div></body></html>', { url: 'https://geapa-convergencia-dev.web.app/#/admin/gestao-institucional' });
+  const prevGlobals = {
+    window: globalThis.window,
+    document: globalThis.document,
+    Element: globalThis.Element,
+    HTMLElement: globalThis.HTMLElement,
+    HTMLFormElement: globalThis.HTMLFormElement,
+    HTMLSelectElement: globalThis.HTMLSelectElement,
+    HTMLInputElement: globalThis.HTMLInputElement,
+    HTMLTextAreaElement: globalThis.HTMLTextAreaElement,
+    CustomEvent: globalThis.CustomEvent,
+    FormData: globalThis.FormData
+  };
+  Object.assign(globalThis, {
+    window: dom.window,
+    document: dom.window.document,
+    Element: dom.window.Element,
+    HTMLElement: dom.window.HTMLElement,
+    HTMLFormElement: dom.window.HTMLFormElement,
+    HTMLSelectElement: dom.window.HTMLSelectElement,
+    HTMLInputElement: dom.window.HTMLInputElement,
+    HTMLTextAreaElement: dom.window.HTMLTextAreaElement,
+    CustomEvent: dom.window.CustomEvent,
+    FormData: dom.window.FormData
+  });
+  dom.window.PortalGeapaNavigation = { getRotaAtual: () => 'institutional-identity' };
+  dom.window.PortalGeapaApi = {
+    apiGet: async () => ({
+      ok: true,
+      data: {
+        schemaVersion: 'institutional-consultation-v1',
+        section: 'identity',
+        validUntil: Date.now() + 60000,
+        revision: 3,
+        items: [],
+        editingEnabled: true,
+        editableFields: [],
+        registry: sampleRegistryView()
+      }
+    }),
+    apiPost: async () => ({ ok: true, data: {} })
+  };
+  try {
+    await import(pathToFileURL(path.join(root, 'dist/prod/assets/act-ui/institutional-directory.mjs')).href + '?v=' + Date.now());
+    dom.window.document.dispatchEvent(new dom.window.Event('portal:navigationchange'));
+    await new Promise(r => setTimeout(r, 30));
+    const sloganInput = dom.window.document.querySelector('[data-registry-editorial-form] input[name="slogan"]');
+    assert.ok(sloganInput, 'Expected editorial form slogan input');
+    sloganInput.value = 'Rascunho não salvo em edição';
+    sloganInput.dispatchEvent(new dom.window.Event('input', { bubbles: true }));
+
+    dom.window.document.querySelector('[data-registry-tab="channels"]').click();
+    assert.ok(dom.window.document.querySelector('[data-registry-channel-form]'), 'Switches to channels tab');
+
+    dom.window.document.querySelector('[data-registry-tab="identity"]').click();
+    const restoredInput = dom.window.document.querySelector('[data-registry-editorial-form] input[name="slogan"]');
+    assert.equal(restoredInput.value, 'Rascunho não salvo em edição', 'Unsaved draft value must be preserved when returning to original tab');
+  } finally {
+    dom.window.document.dispatchEvent(new dom.window.Event('portal:act-session-cleared'));
+    for (const [k, v] of Object.entries(prevGlobals)) {
+      if (v === undefined) delete globalThis[k];
+      else globalThis[k] = v;
+    }
+  }
+});
