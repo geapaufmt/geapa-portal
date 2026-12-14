@@ -285,7 +285,7 @@ export function createEnrollmentView({target,client,auth,onActivated}){
    }
    if(result?.status==='COMPLETED'||result?.dto?.receipt?.state==='COMPLETED'){
     const currentDraft=captureFormDraft();
-    const profileEq=(a,b)=>JSON.stringify({v:a?.values,o:a?.optionalCommunications,x:a?.interestAxisIds,d:a?.declinedComplementary})===JSON.stringify({v:b?.values,o:b?.optionalCommunications,x:b?.interestAxisIds,d:b?.declinedComplementary});
+    const profileEq=(a,b)=>JSON.stringify({v:a?.values,o:a?.optionalCommunications,x:a?.interestAxisIds,d:a?.declinedComplementary,b:a?.birthplace??null})===JSON.stringify({v:b?.values,o:b?.optionalCommunications,x:b?.interestAxisIds,d:b?.declinedComplementary,b:b?.birthplace??null});
     const hasNewerEdits=Boolean(currentDraft)&&(actionKind!=='SAVE'||!pendingFormSnapshot||!profileEq(currentDraft,pendingFormSnapshot));
     pendingAction=null;pendingFormSnapshot=null;
     if(actionKind==='COMPLETE'){

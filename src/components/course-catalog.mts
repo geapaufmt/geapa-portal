@@ -66,6 +66,16 @@ export interface CourseCatalogMountOptions {
   apiGet: (route: string, params?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown; message?: string }>;
   apiPost: (route: string, params: { payload: string }) => Promise<{ ok: boolean; data?: unknown; message?: string }>;
   onMutated?: () => void;
+  storage?: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  storageScope?: string;
+}
+
+interface PendingCatalogJournal {
+  operationId: string;
+  digest: string;
+  action: string;
+  targetId: string;
+  savedAt: number;
 }
 
 function cleanStr(v: unknown): string {
@@ -153,7 +163,7 @@ export function buildCourseUpsertInput(
 
 export function mountCourseCatalog(
   container: HTMLElement,
-  { apiGet, apiPost, onMutated }: CourseCatalogMountOptions
+  { apiGet, apiPost, onMutated, storage, storageScope }: CourseCatalogMountOptions
 ): { reload: () => Promise<void>; destroy: () => void } {
   let destroyed = false;
   let view: CourseCatalogView | null = null;
@@ -162,9 +172,108 @@ export function mountCourseCatalog(
   let testOutputHtml = '';
   let editingId: string | null = null;
   let pendingPreview: { input: Record<string, unknown>; request: Record<string, unknown>; preview: Record<string, unknown> } | null = null;
+  let pendingRecovery: PendingCatalogJournal | null = null;
 
-  async function load(): Promise<void> {
+  const resolvedStorage = storage !== undefined
+    ? storage
+    : (typeof globalThis !== 'undefined' && 'localStorage' in globalThis ? globalThis.localStorage : null);
+  const resolvedScope = cleanStr(
+    storageScope
+    || (typeof window !== 'undefined' ? (window as unknown as { PortalDevContext?: { identityScope?: string } }).PortalDevContext?.identityScope : '')
+    || 'default'
+  );
+  const journalKey = `geapa.courseCatalog.pending.v1.${resolvedScope}`;
+
+  function readJournal(): PendingCatalogJournal | null {
+    if (!resolvedStorage) return null;
+    try {
+      const raw = resolvedStorage.getItem(journalKey);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as Partial<PendingCatalogJournal>;
+      if (
+        !parsed ||
+        typeof parsed !== 'object' ||
+        !/^[a-f0-9]{32}$/.test(String(parsed.operationId || '')) ||
+        !/^[a-f0-9]{64}$/.test(String(parsed.digest || ''))
+      ) {
+        resolvedStorage.removeItem(journalKey);
+        return null;
+      }
+      return {
+        operationId: String(parsed.operationId),
+        digest: String(parsed.digest),
+        action: cleanStr(parsed.action),
+        targetId: cleanStr(parsed.targetId),
+        savedAt: Number(parsed.savedAt || 0)
+      };
+    } catch {
+      return null;
+    }
+  }
+
+  function writeJournal(entry: PendingCatalogJournal): boolean {
+    if (!resolvedStorage) return true;
+    try {
+      resolvedStorage.setItem(journalKey, JSON.stringify(entry));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  function clearJournal(): void {
+    pendingRecovery = null;
+    if (!resolvedStorage) return;
+    try {
+      resolvedStorage.removeItem(journalKey);
+    } catch {}
+  }
+
+  async function recoverPending(silentNotFound = false): Promise<'NONE' | 'COMPLETED' | 'NOT_ADMITTED' | 'PENDING'> {
+    const entry = readJournal() || pendingRecovery;
+    if (!entry) return 'NONE';
+    pendingRecovery = entry;
+    try {
+      const res = await apiPost('/admin/ingressos-membros/cursos/salvar', {
+        payload: JSON.stringify({
+          phase: 'status',
+          payload: { operationId: entry.operationId, digest: entry.digest }
+        })
+      });
+      if (destroyed) return 'PENDING';
+      const st = res?.ok && res.data && typeof res.data === 'object'
+        ? String((res.data as Record<string, unknown>).state || '')
+        : '';
+      if (st === 'COMPLETED') {
+        clearJournal();
+        pendingPreview = null;
+        editingId = null;
+        statusTone = 'completed';
+        statusText = 'Alteração anterior no catálogo confirmada com sucesso.';
+        onMutated?.();
+        await load(true);
+        return 'COMPLETED';
+      }
+      if (st === 'NOT_ADMITTED') {
+        clearJournal();
+        if (!silentNotFound) {
+          statusTone = 'info';
+          statusText = 'A tentativa anterior não chegou a ser gravada. Você pode preparar uma nova alteração.';
+          render();
+        }
+        return 'NOT_ADMITTED';
+      }
+    } catch {}
+    pendingRecovery = entry;
+    statusTone = 'pending';
+    statusText = 'Há uma operação anterior pendente de confirmação no catálogo. Consulte o status antes de iniciar outra alteração.';
+    render();
+    return 'PENDING';
+  }
+
+  async function load(skipRecoveryCheck = false): Promise<void> {
     if (destroyed) return;
+    pendingRecovery = readJournal();
     container.innerHTML = skeleton(4) + '<p role="status">Carregando catálogo acadêmico de cursos e máscaras de RGA…</p>';
     const res = await apiGet('/admin/ingressos-membros/cursos', {});
     if (destroyed) return;
@@ -181,6 +290,9 @@ export function mountCourseCatalog(
     }
     view = res.data as CourseCatalogView;
     render();
+    if (!skipRecoveryCheck && pendingRecovery) {
+      await recoverPending(true);
+    }
   }
 
   function renderTokenStrip(mask: string): string {
@@ -199,7 +311,18 @@ export function mountCourseCatalog(
       ? null
       : (view.courses.find((c) => c.id === editingId) || null);
 
-    const previewPanelHtml = pendingPreview
+    const recoveryBannerHtml = pendingRecovery
+      ? `<section class="geapa-cc-preview" role="region" aria-label="Recuperação de operação pendente">
+          ${callout({
+            tone: 'pending',
+            title: 'Operação pendente de confirmação no Core',
+            message: `Operação ${esc(pendingRecovery.action || 'CATALOG')}${pendingRecovery.targetId ? ' (' + esc(pendingRecovery.targetId) + ')' : ''}. Verifique o status antes de preparar outra alteração.`,
+            actionHtml: `<button type="button" class="primary-button" data-cc-recover>Verificar operação pendente</button>`
+          })}
+        </section>`
+      : '';
+
+    const previewPanelHtml = !pendingRecovery && pendingPreview
       ? `<section class="geapa-cc-preview" role="region" aria-label="Prévia da alteração">
           ${callout({
             tone: 'pending',
@@ -308,6 +431,7 @@ export function mountCourseCatalog(
           </div>
         </div>
         ${statusText ? callout({ tone: statusTone, title: statusTone === 'unavailable' ? 'Atenção' : 'Situação', message: statusText }) : ''}
+        ${recoveryBannerHtml}
         ${previewPanelHtml}
         <details class="geapa-cc-help">
           <summary>${icon('sliders', 15)} Testar RGA ou validar sintaxe de máscara (#/@/*)</summary>
@@ -505,6 +629,10 @@ export function mountCourseCatalog(
       });
     });
 
+    container.querySelector('[data-cc-recover]')?.addEventListener('click', () => {
+      void recoverPending(false);
+    });
+
     container.querySelector('[data-cc-cancel-preview]')?.addEventListener('click', () => {
       pendingPreview = null;
       render();
@@ -512,25 +640,59 @@ export function mountCourseCatalog(
 
     container.querySelector('[data-cc-execute]')?.addEventListener('click', async () => {
       if (!pendingPreview) return;
-      const res = await apiPost('/admin/ingressos-membros/cursos/salvar', {
-        payload: JSON.stringify({ phase: 'execute', payload: pendingPreview.request })
-      });
-      if (!res?.ok || !res.data) {
+      if (readJournal() || pendingRecovery) {
+        await recoverPending(false);
+        return;
+      }
+      const req = pendingPreview.request;
+      const opId = cleanStr(req.operationId);
+      const dig = cleanStr(req.digest);
+      const entry: PendingCatalogJournal = {
+        operationId: opId,
+        digest: dig,
+        action: cleanStr(pendingPreview.preview.action),
+        targetId: cleanStr(pendingPreview.preview.targetId),
+        savedAt: Date.now()
+      };
+      if (!writeJournal(entry)) {
         statusTone = 'unavailable';
-        statusText = res?.message || 'Não foi possível confirmar a alteração no catálogo.';
+        statusText = 'Não foi possível registrar a operação no armazenamento local antes do envio. Nenhuma alteração foi enviada.';
         render();
         return;
       }
+      pendingRecovery = entry;
+      let res: { ok: boolean; data?: unknown; message?: string } | null = null;
+      try {
+        res = await apiPost('/admin/ingressos-membros/cursos/salvar', {
+          payload: JSON.stringify({ phase: 'execute', payload: req })
+        });
+      } catch {
+        res = null;
+      }
+      if (!res?.ok || !res.data) {
+        const rec = await recoverPending(false);
+        if (rec === 'NOT_ADMITTED') {
+          statusTone = 'unavailable';
+          statusText = res?.message || 'Não foi possível confirmar a alteração no catálogo.';
+          render();
+        }
+        return;
+      }
+      clearJournal();
       pendingPreview = null;
       editingId = null;
       statusTone = 'completed';
       statusText = 'Catálogo acadêmico atualizado com sucesso.';
       onMutated?.();
-      await load();
+      await load(true);
     });
   }
 
   async function runPreview(input: Record<string, unknown>): Promise<void> {
+    if (readJournal() || pendingRecovery) {
+      await recoverPending(false);
+      return;
+    }
     const operationId = crypto.randomUUID().replaceAll('-', '');
     const res = await apiPost('/admin/ingressos-membros/cursos/salvar', {
       payload: JSON.stringify({ phase: 'preview', payload: { operationId, input } })
@@ -555,7 +717,7 @@ export function mountCourseCatalog(
   void load();
 
   return {
-    reload: load,
+    reload: () => load(false),
     destroy(): void {
       destroyed = true;
       container.innerHTML = '';

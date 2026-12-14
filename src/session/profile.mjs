@@ -77,13 +77,13 @@ export function profileEditHtml(v){
   return '<label><span>'+n+'</span><input name="'+k+'" type="'+t+'" maxlength="'+max+'" value="'+escape(k==='contactEmail'?(f[k]||''):(f[k]||''))+'">'+extra+'</label>';
  }).join('');
  const sexField=allowed.includes('sex')
-  ?'<div><label><span>Sexo (complementar)</span><select name="sex"><option value="">Não informado</option>'+['Feminino','Masculino','Outro'].map(o=>'<option value="'+o+'"'+(f.sex===o?' selected':'')+'>'+o+'</option>').join('')+'</select></label>'+(allowed.includes('declinedComplementary')?'<label class="member-registration-check"><input type="checkbox" name="declineSex" value="true"'+(declined.has('sex')?' checked':'')+'><span>Prefiro não informar sexo</span></label>':'')+'</div>'
+  ?'<div><label><span>Sexo (complementar)</span><select name="sex"><option value="">Não informado</option>'+['Feminino','Masculino','Outro'].map(o=>'<option value="'+o+'"'+(f.sex===o?' selected':'')+'>'+o+'</option>').join('')+'</select></label>'+(allowed.includes('declinedComplementary')?'<input type="hidden" name="declineSexPresent" value="true"><label class="member-registration-check"><input type="checkbox" name="declineSex" value="true"'+(declined.has('sex')?' checked':'')+'><span>Prefiro não informar sexo</span></label>':'')+'</div>'
   :'';
  const birthDeclineHtml=allowed.includes('declinedComplementary')
-  ?'<div class="profile-form-wide"><label class="member-registration-check"><input type="checkbox" name="declineBirthDate" value="true"'+(declined.has('birthDate')?' checked':'')+'><span>Prefiro não informar data de nascimento (comprovação dispensada para estatística)</span></label></div>'
+  ?'<div class="profile-form-wide"><input type="hidden" name="declineBirthDatePresent" value="true"><label class="member-registration-check"><input type="checkbox" name="declineBirthDate" value="true"'+(declined.has('birthDate')?' checked':'')+'><span>Prefiro não informar data de nascimento (comprovação dispensada para estatística)</span></label></div>'
   :'';
  const geoFallback=allowed.includes('birthplace')||allowed.includes('city')||allowed.includes('countryCode')
-  ?'<div class="profile-form-wide"><h4>Naturalidade (complementar)</h4><div data-geo-picker-root><div class="profile-form-grid">'+(allowed.includes('city')?'<label><span>Cidade/Município de naturalidade</span><input name="city" type="text" maxlength="180" value="'+escape(f.city||f.birthCity||'')+'"></label>':'')+(allowed.includes('stateCode')?'<label><span>UF de naturalidade</span><input name="stateCode" type="text" maxlength="2" value="'+escape(f.stateCode||'')+'"></label>':'')+'</div></div>'+(allowed.includes('declinedComplementary')?'<label class="member-registration-check"><input type="checkbox" name="declineBirthplace" value="true"'+(declined.has('birthplace')?' checked':'')+'><span>Prefiro não informar naturalidade</span></label>':'')+'</div>'
+  ?'<div class="profile-form-wide"><h4>Naturalidade (complementar)</h4><div data-geo-picker-root><div class="profile-form-grid">'+(allowed.includes('city')?'<label><span>Cidade/Município de naturalidade</span><input name="city" type="text" maxlength="180" value="'+escape(f.city||f.birthCity||'')+'"></label>':'')+(allowed.includes('stateCode')?'<label><span>UF de naturalidade</span><input name="stateCode" type="text" maxlength="2" value="'+escape(f.stateCode||'')+'"></label>':'')+'</div></div>'+(allowed.includes('declinedComplementary')?'<input type="hidden" name="declineBirthplacePresent" value="true"><label class="member-registration-check"><input type="checkbox" name="declineBirthplace" value="true"'+(declined.has('birthplace')?' checked':'')+'><span>Prefiro não informar naturalidade</span></label>':'')+'</div>'
   :'';
  const commToggle=allowed.includes('optionalCommunications')?'<input type="hidden" name="optionalCommunicationsPresent" value="true"><label class="member-registration-check profile-form-wide"><input type="checkbox" name="optionalCommunications" value="true"'+(f.optionalCommunications===true?' checked':'')+'><span>Desejo receber comunicações institucionais não essenciais (opcional)</span></label>':'';
  return '<div class="member-header"><div><p class="geapa-eyebrow">Atualização cadastral</p><p class="simulation-title">Editar meu perfil</p><p class="member-subtitle">Atualizações ordinárias não exigem justificativa nem aprovação administrativa. Campos de identificação protegida podem ser contestados via solicitação de correção.</p></div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div><div class="geapa-pattern geapa-pattern-form"><div class="geapa-pattern-form-surface"><form class="profile-edit-form" data-profile-edit-form><div class="profile-form-grid">'+baseFields+sexField+'</div>'+birthDeclineHtml+geoFallback+(allowed.includes('academicBio')?'<label class="profile-form-wide"><span>Biografia acadêmica (opcional)</span><textarea name="academicBio" rows="4" maxlength="3000">'+escape(f.academicBio||'')+'</textarea></label>':'')+(allowed.includes('academicHistory')?'<label class="profile-form-wide"><span>Histórico de atividades acadêmicas anteriores (opcional)</span><textarea name="academicHistory" rows="4" maxlength="3000">'+escape(f.academicHistory||'')+'</textarea></label>':'')+commToggle+'<div class="profile-form-actions"><button class="secondary-button" type="button" data-profile-cancel>Cancelar</button><button class="primary-button" type="submit">Salvar alterações</button></div></form></div></div>';
@@ -92,10 +92,13 @@ export function profilePatch(entries,details){
  const patch={};
  const rows=Array.isArray(entries)?entries:[...entries];
  const declined=new Set(Array.isArray(details.declinedComplementary)?details.declinedComplementary:(Array.isArray(details.fields?.declinedComplementary)?details.fields.declinedComplementary:[]));
- let hasCommField=false,commChecked=false,hasDeclineSex=false,hasDeclineBd=false,hasDeclineBp=false,birthplaceJson='';
+ let hasCommField=false,commChecked=false,hasDeclineSex=false,hasDeclineBd=false,hasDeclineBp=false,hasDeclineSexPresent=false,hasDeclineBdPresent=false,hasDeclineBpPresent=false,birthplaceJson='';
  for(const [k,raw]of rows){
   if(k==='optionalCommunications'){hasCommField=true;commChecked=Boolean(raw);continue;}
   if(k==='optionalCommunicationsPresent'){hasCommField=true;continue;}
+  if(k==='declineSexPresent'){hasDeclineSexPresent=true;continue;}
+  if(k==='declineBirthDatePresent'){hasDeclineBdPresent=true;continue;}
+  if(k==='declineBirthplacePresent'){hasDeclineBpPresent=true;continue;}
   if(k==='declineSex'){hasDeclineSex=true;if(raw)declined.add('sex');continue;}
   if(k==='declineBirthDate'){hasDeclineBd=true;if(raw)declined.add('birthDate');continue;}
   if(k==='declineBirthplace'){hasDeclineBp=true;if(raw)declined.add('birthplace');continue;}
@@ -112,11 +115,10 @@ export function profilePatch(entries,details){
   }
   if(value!==(details.fields[k]||''))patch[k]=value;
  }
- if(!hasDeclineSex&&rows.some(([k])=>k==='sex')){declined.delete('sex');}
+ if(!hasDeclineSex&&(hasDeclineSexPresent||rows.some(([k])=>k==='sex'))){declined.delete('sex');}
  if(!hasDeclineSex&&rows.some(([k,r])=>k==='sex'&&String(r||'').trim()!==''))declined.delete('sex');
- if(!hasDeclineBd&&details.fields.birthDate===null&&!hasDeclineBd&&rows.some(([k])=>k==='contactEmail'||k==='nickname')){/* preserve explicit declined birthDate only when checkbox rendered vs omitted */ }
- if(hasDeclineBd===false&&details.editableFields.includes('declinedComplementary')&&details.fields.birthDate!==null&&declined.has('birthDate'))declined.delete('birthDate');
- if(!hasDeclineBp&&birthplaceJson&&birthplaceJson!=='null'){declined.delete('birthplace');}
+ if(!hasDeclineBd&&details.editableFields.includes('declinedComplementary')&&(hasDeclineBdPresent||details.fields.birthDate!==null))declined.delete('birthDate');
+ if(!hasDeclineBp&&((hasDeclineBpPresent)||(birthplaceJson&&birthplaceJson!=='null'))){declined.delete('birthplace');}
  if(details.editableFields.includes('optionalCommunications')&&hasCommField||rows.some(([k])=>k==='contactEmail'||k==='nickname')){
   if(details.editableFields.includes('optionalCommunications')){
    const prevComm=Boolean(details.fields.optionalCommunications);
@@ -148,7 +150,7 @@ export function bindProfile(target,v,{save,reload,readCorrections,writeCorrectio
  let disposeCorrections=()=>{},geoHandle=null;const corrections=()=>{disposeCorrections();disposeCorrections=bindCorrections(target,v,{read:readCorrections,write:writeCorrections,isCurrent});};
  function message(text){const el=target.querySelector('#profile-persistent-feedback');if(el){el.hidden=false;el.textContent=text;}}
  function bindViewButtons(){
-  target.querySelector('[data-profile-edit]')?.addEventListener('click',edit);
+  target.querySelectorAll('[data-profile-edit]').forEach(btn=>btn.addEventListener('click',edit));
   target.querySelector('[data-phone-confirm-oneclick]')?.addEventListener('click',async ev=>{
    const btn=ev.currentTarget;btn.disabled=true;message('Confirmando telefone…');
    try{
