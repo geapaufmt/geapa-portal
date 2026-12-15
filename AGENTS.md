@@ -45,3 +45,9 @@ As notas registradas devem:
 - Descrever exclusivamente mudanças efetivamente implementadas e publicadas.
 - Evitar dados privados, credenciais, identificadores internos sensíveis e detalhes de segurança/regras que não devam ser expostos publicamente.
 - Organizar as melhorias por categoria (`design` para Design e experiência, `functional` para Melhorias funcionais e `technical` para Melhorias técnicas).
+
+## Governança de convergência
+
+- A documentação transversal oficial (roadmap, inventário, decisões, estado operacional e protocolo) reside em `geapaufmt/geapa-core` (`docs/governance/`), referenciada neste repositório por [docs/CONVERGENCE-GOVERNANCE.md](docs/CONVERGENCE-GOVERNANCE.md). Não duplicar o registro canônico aqui.
+- Campanhas funcionais relevantes devem: (1) consultar as decisões aplicáveis; (2) identificar trabalhos anteriores aproveitáveis; (3) verificar dependências e conflitos; (4) iniciar sempre a partir da baseline oficial atual de `main`; e (5) coordenar a atualização dos registros transversais afetados no Core ao concluir entregas materiais.
+- Ajustes cosméticos, editoriais ou internos sem impacto funcional, arquitetural ou de baseline não exigem atualização do roadmap nem do registro. Não há etapas intermediárias adicionais de aprovação para decisões técnicas ordinárias.
