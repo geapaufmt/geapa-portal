@@ -3799,6 +3799,7 @@ body:has([data-axis-public]) #session-retry { display: none; }
   .geapa-footer-links a,
   .geapa-footer-auth-nav a,
   .geapa-footer-changelog-btn {
+    min-height: var(--geapa-control-min-height);
     padding-block: 6px;
   }
 }

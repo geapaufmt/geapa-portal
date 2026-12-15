@@ -140,6 +140,7 @@ test('Public and authenticated footers dynamically surface published policy link
   const css = fs.readFileSync(path.join(root, 'src/styles/design-system.css'), 'utf8');
   assert(css.includes('.portal-footer {') && css.includes('position: static;'));
   assert(css.includes('@media (max-width: 899px)') && css.includes('@media (max-width: 599px)') && css.includes('@media (max-width: 359px)'));
+  assert(css.includes('@media (pointer: coarse)') && css.includes('min-height: var(--geapa-control-min-height)'));
   assert(css.includes('.geapa-footer-identity') && css.includes('grid-column: 1 / -1'));
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
   assert(!html.includes('secondary-button compact-button geapa-footer-changelog-btn'));
