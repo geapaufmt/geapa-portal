@@ -57,3 +57,19 @@ test('archive renewal retains the consultation-only controls',async()=>{
  a.equal(refreshed.records[0].actions.length,0);
  a.equal(data.governance.records[0].actions.length,1);
 });
+
+test('navigating from a suspended institutional route to a non-institutional route unhides #placeholder-content and discards late renewal',async()=>{
+ const f=failedListingFixture();let route='institutional-identity',release;
+ f.win.PortalGeapaNavigation.getRotaAtual=()=>route;
+ f.win.PortalGeapaApi.apiGet=()=>new Promise(r=>{release=r;});
+ f.listeners['portal:act-context-ready']();
+ f.listeners['portal:act-session-suspended']();
+ a.equal(f.el.hidden,true);
+ route='admin-atividades';
+ f.listeners['portal:navigationchange']();
+ a.equal(f.el.hidden,false);
+ release({ok:true,data:{schemaVersion:'institutional-consultation-v1',validUntil:60000,items:[]}});
+ await flush();
+ a.equal(f.el.hidden,false);
+ a.equal(vm.runInContext('current',f.context),undefined);
+});
