@@ -1,6 +1,7 @@
 // Presentation only: routes remain resolved by the existing navigation contract.
 import { esc, greetingName, icon, statusBadge, statusToneFor } from './design-system.mjs';
 import { openChangelogDialog } from './changelog-viewer.mjs';
+import { mountPortalFooter } from './portal-footer.mjs';
 import { setupNotificationsBell } from './notifications-bell.mjs';
 
 type Route = { id: string; label: string; grupoMenu: string; status: string };
@@ -415,5 +416,6 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
   // Real header height is shared by drawer and backdrop, including zoom/rotation.
   new ResizeObserver(() => document.documentElement.style.setProperty('--portal-header-height', header.getBoundingClientRect().height + 'px')).observe(header);
   setupNotificationsBell({ nav, context });
+  mountPortalFooter();
   update();
 }

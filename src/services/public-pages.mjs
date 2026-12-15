@@ -135,16 +135,48 @@ export function normalizeTimelineItem(raw) {
   });
 }
 
-function normalizePublicDocumentVersion(raw) {
+function sanitizeStructuredContent(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  if (raw.schemaVersion !== 'institutional-doc-content-v1' || raw.format !== 'SECTIONS_V1') return null;
+  if (!Array.isArray(raw.sections) || !raw.sections.length || raw.sections.length > 40) return null;
+  const sections = raw.sections.map(s => {
+    if (!s || typeof s !== 'object' || Array.isArray(s)) return null;
+    const id = sanitizeText(s.id, 48);
+    const heading = sanitizeText(s.heading, 160);
+    const body = sanitizeText(s.body, 8000);
+    const items = Array.isArray(s.items) ? s.items.slice(0, 40).map(x => sanitizeText(x, 500)).filter(Boolean) : [];
+    const links = Array.isArray(s.links) ? s.links.slice(0, 15).map(l => {
+      if (!l || typeof l !== 'object') return null;
+      const label = sanitizeText(l.label, 120);
+      const href = sanitizeUrl(l.href, false);
+      return label && href ? Object.freeze({ label, href }) : null;
+    }).filter(Boolean) : [];
+    if (!id || !heading || (!body && !items.length)) return null;
+    return Object.freeze({ id, heading, body, items: Object.freeze(items), links: Object.freeze(links) });
+  }).filter(Boolean);
+  if (!sections.length) return null;
+  const preamble = sanitizeText(raw.preamble, 2000);
+  return Object.freeze({
+    schemaVersion: 'institutional-doc-content-v1',
+    format: 'SECTIONS_V1',
+    ...(preamble ? { preamble } : {}),
+    sections: Object.freeze(sections)
+  });
+}
+
+function normalizePublicDocumentVersion(raw, category = 'NORMATIVE') {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const candidateUrl = sanitizeUrl(raw.publicUrl, false);
   const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
   const versionId = sanitizeText(raw.versionId, 80);
-  if (!versionId || !publicUrl) return null;
+  const structuredContent = category !== 'NORMATIVE' ? sanitizeStructuredContent(raw.structuredContent) : null;
+  const hasStructured = !!structuredContent;
+  if (!versionId || (!publicUrl && !(category !== 'NORMATIVE' && hasStructured))) return null;
   const sha = /^[a-f0-9]{64}$/.test(String(raw.officialSha256 || '')) ? String(raw.officialSha256) : '';
   return Object.freeze({
     versionId,
     versionLabel: sanitizeText(raw.versionLabel, 40),
+    versionNumber: sanitizeText(raw.versionNumber, 24),
     officialDenomination: sanitizeText(raw.officialDenomination || raw.versionLabel || '', 200),
     editorialRevision: Number.isInteger(raw.editorialRevision) && raw.editorialRevision > 0 ? raw.editorialRevision : 1,
     approvedOn: sanitizeCivilDate(raw.approvedOn),
@@ -152,6 +184,7 @@ function normalizePublicDocumentVersion(raw) {
     publishedAt: Number.isSafeInteger(raw.publishedAt) ? raw.publishedAt : 0,
     summary: sanitizeText(raw.summary, 2000),
     publicUrl,
+    structuredContent,
     officialSha256: sha,
     status: raw.status === 'VIGENCIA_FUTURA' ? 'VIGENCIA_FUTURA' : raw.status === 'SUBSTITUIDA' ? 'SUBSTITUIDA' : 'HISTORICA'
   });
@@ -175,16 +208,19 @@ export function normalizePublicDocument(raw) {
   if (raw.schemaVersion !== PUBLIC_DOCUMENT_SCHEMA_VERSION) throw Error('SCHEMA_VERSION_MISMATCH');
   if (raw.published !== true || raw.sanitized !== true || !['VIGENTE', 'VIGENCIA_FUTURA'].includes(raw.status)) return null;
   const id = sanitizeText(raw.id, 100);
+  const rawCat = sanitizeText(raw.documentCategory || 'NORMATIVE', 32);
+  const documentCategory = ['NORMATIVE', 'POLICY', 'GUIDANCE', 'REFERENCE'].includes(rawCat) ? rawCat : 'NORMATIVE';
+  const structuredContent = documentCategory !== 'NORMATIVE' ? sanitizeStructuredContent(raw.structuredContent) : null;
   const candidateUrl = sanitizeUrl(raw.publicUrl, false);
   const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
-  if (!id || !publicUrl) return null;
+  if (!id || (!publicUrl && !(documentCategory !== 'NORMATIVE' && structuredContent))) return null;
   const year = Number(raw.year);
   if (!Number.isInteger(year) || year < 1900 || year > 2200) return null;
   const order = Number(raw.order);
   if (!Number.isFinite(order)) return null;
-  const upcomingVersion = raw.upcomingVersion ? normalizePublicDocumentVersion(raw.upcomingVersion) : null;
+  const upcomingVersion = raw.upcomingVersion ? normalizePublicDocumentVersion(raw.upcomingVersion, documentCategory) : null;
   const historicalVersions = Array.isArray(raw.historicalVersions)
-    ? raw.historicalVersions.slice(0, 30).map(normalizePublicDocumentVersion).filter(Boolean)
+    ? raw.historicalVersions.slice(0, 30).map(v => normalizePublicDocumentVersion(v, documentCategory)).filter(Boolean)
     : [];
   const pendingEffectiveUpdate = raw.pendingEffectiveUpdate ? normalizePendingEffectiveUpdate(raw.pendingEffectiveUpdate) : null;
   const replacedInstruments = Array.isArray(raw.replacedInstruments)
@@ -198,7 +234,7 @@ export function normalizePublicDocument(raw) {
           title: sanitizeText(r.title, 240),
           status: 'SUBSTITUIDA',
           replacedEffectiveFrom: sanitizeCivilDate(r.replacedEffectiveFrom),
-          versions: Array.isArray(r.versions) ? r.versions.slice(0, 20).map(normalizePublicDocumentVersion).filter(Boolean) : []
+          versions: Array.isArray(r.versions) ? r.versions.slice(0, 20).map(v => normalizePublicDocumentVersion(v, 'NORMATIVE')).filter(Boolean) : []
         });
       }).filter(Boolean)
     : [];
@@ -211,6 +247,8 @@ export function normalizePublicDocument(raw) {
     correspondenceStatus: 'EXTERNAL_URL_DECLARED_UNVERIFIED_BYTES',
     note: sanitizeText(rawInt?.note || 'O SHA-256 certifica exclusivamente o PDF oficial sob custódia imutável do Core; o Core não busca nem verifica os bytes da URL pública externa.', 400)
   }) : null;
+  const rawSlug = sanitizeText(raw.publicSlug || '', 64);
+  const publicSlug = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(rawSlug) ? rawSlug : '';
 
   return Object.freeze({
     id,
@@ -218,6 +256,15 @@ export function normalizePublicDocument(raw) {
     published: true,
     sanitized: true,
     type: sanitizeText(raw.type, 100),
+    documentCategory,
+    documentSubtype: sanitizeText(raw.documentSubtype || '', 64),
+    publicSlug,
+    canonicalFormat: sanitizeText(raw.canonicalFormat || '', 32),
+    structuredContent,
+    manifestationMode: sanitizeText(raw.manifestationMode || '', 32),
+    parentDocumentId: sanitizeText(raw.parentDocumentId || '', 64),
+    annexLabel: sanitizeText(raw.annexLabel || '', 80),
+    versionNumber: sanitizeText(raw.versionNumber || '', 24),
     title: sanitizeText(raw.title, 240),
     summary: sanitizeText(raw.summary, 2000),
     status: raw.status,

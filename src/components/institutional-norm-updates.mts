@@ -1,5 +1,52 @@
 import {esc,badge,statusBadge,actionDisclosure,techDetails,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
 import {checkedBlob} from './institutional-document-files.mjs';
+import {buildDocPayload,renderDocActionModal,renderSectionEditorRow,syncDocFormatRequirements} from './institutional-documents-workspace.mjs';
+
+export interface NormSection {
+ id: string;
+ heading: string;
+ body: string;
+ items?: string[];
+ links?: Array<{ label: string; href: string }>;
+}
+
+export interface NormStructuredContent {
+ schemaVersion: string;
+ format: string;
+ preamble?: string;
+ sections: NormSection[];
+}
+
+export interface NormManifestationConfig {
+ mode: 'NONE' | 'ACCEPTANCE' | 'ACKNOWLEDGMENT' | 'SPECIFIC_CONSENT';
+ targetAudiences: string[];
+ blockingEnforced: boolean;
+ note?: string;
+}
+
+export interface NormActiveDraft {
+ draftRevision: number;
+ title: string;
+ shortName?: string | null;
+ description: string;
+ accessLevel: string;
+ publicOrder?: number;
+ publicSlug?: string | null;
+ parentDocumentId?: string | null;
+ annexLabel?: string | null;
+ canonicalFormat: string;
+ changeNature: 'MATERIAL' | 'EDITORIAL';
+ summary: string;
+ effectiveFrom: string;
+ approvalReference?: string | null;
+ publicUrl?: string;
+ structuredContent?: NormStructuredContent | null;
+ contentSha256?: string | null;
+ officialFile?: NormFileDescriptor | null;
+ manifestationConfig?: NormManifestationConfig;
+ updatedAt?: number;
+ updatedByPersonId?: string;
+}
 
 export interface NormFileDescriptor {
  fileId: string;
@@ -61,7 +108,18 @@ export interface NormEditorialRevision {
 export interface NormVersionView {
  id: string;
  instrumentId: string;
+ documentCategory?: 'NORMATIVE' | 'POLICY' | 'GUIDANCE' | 'REFERENCE';
+ documentSubtype?: string;
  version: string;
+ versionNumber?: string | null;
+ changeNature?: 'MATERIAL' | 'EDITORIAL' | null;
+ canonicalFormat?: string;
+ structuredContent?: NormStructuredContent | null;
+ contentSha256?: string | null;
+ pairedContentSha256?: string | null;
+ versionBindingKey?: string | null;
+ approvalReference?: string | null;
+ manifestationConfig?: NormManifestationConfig | null;
  officialDenomination?: string;
  editorialRevision: number;
  status: string;
@@ -172,6 +230,8 @@ export interface NormMetadataHistoryEntry {
 export interface NormInstrumentView {
  id: string;
  revision: number;
+ documentCategory?: 'NORMATIVE' | 'POLICY' | 'GUIDANCE' | 'REFERENCE';
+ documentSubtype?: string;
  kind: 'REGIMENTO' | 'NORMA_COMPLEMENTAR' | 'OUTRO';
  code: string;
  number?: string | null;
@@ -183,7 +243,16 @@ export interface NormInstrumentView {
  description: string;
  publicAccess: string;
  publicOrder?: number;
- lifecycleState: 'ACTIVE' | 'REVOKED' | 'REPLACED';
+ publicSlug?: string | null;
+ parentDocumentId?: string | null;
+ annexLabel?: string | null;
+ canonicalFormat?: string;
+ versionNumber?: string | null;
+ manifestationConfig?: NormManifestationConfig;
+ activeDraft?: NormActiveDraft | null;
+ structuredContent?: NormStructuredContent | null;
+ archival?: { archivedAt: number; summary: string; operationId: string } | null;
+ lifecycleState: 'ACTIVE' | 'DRAFT' | 'ARCHIVED' | 'REVOKED' | 'REPLACED';
  currentVersionId: string | null;
  latestPublishedVersionId: string | null;
  activeUpdateId: string | null;
@@ -310,11 +379,12 @@ function instrumentDisplayTitle(inst: NormInstrumentView): string {
 }
 
 export function renderNormManagementOverview(m: NormManagementView, selectedInstrumentId: string): string {
- const selected = m.instruments.find(i => i.id === selectedInstrumentId) || null;
+ const normInstruments = m.instruments.filter(i => !i.documentCategory || i.documentCategory === 'NORMATIVE');
+ const selected = normInstruments.find(i => i.id === selectedInstrumentId) || null;
  const topAction = m.canInitiateUpdate
   ? '<button type="button" data-norm-action="register">Registrar nova Norma Complementar</button>'
   : '';
- const cards = m.instruments.map(inst => {
+ const cards = normInstruments.map(inst => {
   const current = inst.versions.find(v => v.validityState === 'VIGENTE') || null;
   const upcoming = inst.versions.find(v => v.validityState === 'VIGENCIA_FUTURA') || null;
   const activeUpd = inst.activeUpdateId ? inst.updates.find(u => u.id === inst.activeUpdateId) || null : null;
@@ -720,7 +790,12 @@ async function readPdfFile(file: File): Promise<{name: string; mime: string; bas
  return {name: file.name, mime: 'application/pdf', base64: btoa(binary), sha256, origin: 'LOCAL_UPLOAD', caption: file.name};
 }
 
-export function mountNormManagement(root: HTMLElement, m: NormManagementView, reload: (instrumentId?: string) => Promise<void>): () => void {
+export function mountNormManagement(
+ root: HTMLElement,
+ m: NormManagementView,
+ reload: (instrumentId?: string) => Promise<void>,
+ onCommandSuccess?: (res: Record<string, unknown>) => void
+): () => void {
  let active = true, busy = false, dialog: HTMLElement | undefined, prepared: unknown;
  const urls: string[] = [];
  const uploadedFiles: Record<string, {name: string; mime: string; base64: string; sha256: string; origin: string; caption: string}> = {};
@@ -771,13 +846,16 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
     }
    } else if (res.state === 'COMPLETED') {
     const instId = res.instrumentId;
+    onCommandSuccess?.(res);
     closeModal();
+    delete uploadedFiles.docRegister;
+    delete uploadedFiles.docDraft;
     await reload(instId);
     const out = document.getElementById('placeholder-content');
     if (out) {
      const p = document.createElement('p');
      p.setAttribute('role', 'status');
-     p.textContent = `Operação normativa confirmada (${res.updateState || res.action}). Recibo ${res.operationId}.`;
+     p.textContent = `Operação documental confirmada (${res.updateState || res.action}). Recibo ${res.operationId}.`;
      out.prepend(p);
     }
    } else if (fb) {
@@ -967,6 +1045,30 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
       description: val('description'),
       reason: val('reason')
      }, modal);
+    } else if (e.target.matches('[data-doc-publish-form]')) {
+     void runCommand('preview', {
+      action: 'DOC_PUBLISH',
+      boardId: m.boardId,
+      instrumentId: e.target.dataset.instrumentId,
+      expectedInstrumentRevision: Number(e.target.dataset.instrumentRev),
+      expectedDraftRevision: Number(e.target.dataset.draftRev)
+     }, modal);
+    } else if (e.target.matches('[data-doc-discard-form]')) {
+     void runCommand('preview', {
+      action: 'DOC_DRAFT_DISCARD',
+      boardId: m.boardId,
+      instrumentId: e.target.dataset.instrumentId,
+      expectedInstrumentRevision: Number(e.target.dataset.instrumentRev)
+     }, modal);
+    } else if (e.target.matches('[data-doc-archive-form]')) {
+     void runCommand('preview', {
+      action: 'DOC_ARCHIVE_OR_REVOKE',
+      boardId: m.boardId,
+      instrumentId: e.target.dataset.instrumentId,
+      expectedInstrumentRevision: Number(e.target.dataset.instrumentRev),
+      outcome: val('outcome'),
+      summary: val('summary')
+     }, modal);
     }
    } catch (err) {
     if (fb) fb.textContent = (err as Error).message;
@@ -983,6 +1085,41 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
   }
   if (e.target.closest('[data-norm-status-check]')) {
    await runCommand('status', {});
+   return;
+  }
+  if (e.target.closest('[data-norm-confirm]') && prepared) {
+   const hostForm = e.target.closest<HTMLElement>('form, section') || root;
+   await runCommand('execute', prepared, hostForm);
+   return;
+  }
+  const addSec = e.target.closest<HTMLElement>('[data-doc-add-section]');
+  if (addSec) {
+   const form = addSec.closest('form');
+   const container = form?.querySelector<HTMLElement>('[data-doc-sections-container]');
+   if (container && form) {
+    const fmt = (form.elements.namedItem('canonicalFormat') as HTMLSelectElement | null)?.value || 'STRUCTURED_TEXT';
+    const nextIdx = container.querySelectorAll('[data-doc-section-row]').length;
+    container.insertAdjacentHTML('beforeend', renderSectionEditorRow(nextIdx, {}, fmt !== 'OFFICIAL_PDF'));
+    form.dispatchEvent(new CustomEvent('portal:doc-structure-changed', {bubbles: true}));
+    container.querySelectorAll<HTMLElement>('[data-doc-section-row]').item(nextIdx)?.querySelector<HTMLElement>('input[name="secHeading"]')?.focus();
+   }
+   return;
+  }
+  const remSec = e.target.closest<HTMLElement>('[data-doc-remove-section]');
+  if (remSec) {
+   const form = remSec.closest('form');
+   remSec.closest('[data-doc-section-row]')?.remove();
+   form?.dispatchEvent(new CustomEvent('portal:doc-structure-changed', {bubbles: true}));
+   prepared = undefined;
+   return;
+  }
+  const docAct = e.target.closest<HTMLElement>('[data-doc-action]');
+  if (docAct) {
+   const kind = docAct.dataset.docAction;
+   const inst = m.instruments.find(i => i.id === docAct.dataset.normInstrument);
+   if (inst && (kind === 'publish' || kind === 'discard' || kind === 'archive')) {
+    openModal(renderDocActionModal(kind, inst));
+   }
    return;
   }
   const att = e.target.closest<HTMLButtonElement>('[data-norm-attachment]');
@@ -1043,11 +1180,59 @@ export function mountNormManagement(root: HTMLElement, m: NormManagementView, re
   }
  };
 
+ const onRootChange = async (e: Event) => {
+  const t = e.target;
+  if (t instanceof HTMLSelectElement && t.name === 'canonicalFormat') {
+   const form = t.closest('form');
+   if (form && (form.matches('[data-doc-register-form]') || form.matches('[data-doc-draft-form]'))) {
+    syncDocFormatRequirements(form);
+    prepared = undefined;
+   }
+   return;
+  }
+  if (!(t instanceof HTMLInputElement) || !t.dataset.normPdfInput) return;
+  const form = t.closest('form');
+  if (!form || (!form.matches('[data-doc-register-form]') && !form.matches('[data-doc-draft-form]'))) return;
+  const slot = t.dataset.normPdfInput;
+  const hashEl = form.querySelector<HTMLElement>(`[data-norm-pdf-hash="${slot}"]`);
+  const file = t.files?.[0];
+  if (!file) { delete uploadedFiles[slot]; if (hashEl) hashEl.textContent = ''; return; }
+  try {
+   const encoded = await readPdfFile(file);
+   uploadedFiles[slot] = encoded;
+   if (hashEl) hashEl.textContent = `SHA-256: ${encoded.sha256}`;
+  } catch (err) {
+   delete uploadedFiles[slot];
+   if (hashEl) hashEl.textContent = (err as Error).message;
+  }
+  prepared = undefined;
+ };
+
+ const onRootSubmit = (e: Event) => {
+  if (!(e.target instanceof HTMLFormElement) || !active || busy) return;
+  const form = e.target;
+  if (!form.matches('[data-doc-register-form]') && !form.matches('[data-doc-draft-form]')) return;
+  e.preventDefault();
+  try {
+   const slot = form.matches('[data-doc-register-form]') ? 'docRegister' : 'docDraft';
+   const payload = buildDocPayload(form, m.boardId, uploadedFiles[slot] || null);
+   void runCommand('preview', payload, form);
+  } catch (err) {
+   const fb = form.querySelector<HTMLElement>('[data-norm-form-feedback]');
+   if (fb) fb.textContent = (err as Error).message;
+  }
+ };
+
+ root.querySelectorAll<HTMLFormElement>('form[data-doc-register-form], form[data-doc-draft-form]').forEach(syncDocFormatRequirements);
  root.addEventListener('click', onClick);
+ root.addEventListener('change', onRootChange);
+ root.addEventListener('submit', onRootSubmit);
  return () => {
   active = false;
   closeModal();
   urls.forEach(u => URL.revokeObjectURL(u));
   root.removeEventListener('click', onClick);
+  root.removeEventListener('change', onRootChange);
+  root.removeEventListener('submit', onRootSubmit);
  };
 }

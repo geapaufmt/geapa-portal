@@ -1093,6 +1093,14 @@
       "generated": "build/typescript/global-shell.mjs"
     },
     {
+      "url": "/assets/act-ui/portal-footer.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/portal-footer.mjs"
+    },
+    {
       "url": "/assets/act-ui/notifications-bell.mjs",
       "environments": [
         "prod",
@@ -1242,6 +1250,14 @@
         "prod"
       ],
       "generated": "build/typescript/institutional-norm-updates.mjs"
+    },
+    {
+      "url": "/assets/act-ui/institutional-documents-workspace.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/institutional-documents-workspace.mjs"
     },
     {
       "url": "/assets/act-ui/institutional-parameters.mjs",
