@@ -453,3 +453,25 @@ test('public #/contato route resolves as accessible without authentication', () 
   assert.equal(access.ok, true);
   assert.equal(access.reason, '');
 });
+
+test('all HTML input pattern attributes across src/ compile under Unicode sets RegExp flag v', () => {
+  const vm = require('node:vm');
+  const srcRoot = path.join(root, 'src');
+  const walk = dir => fs.readdirSync(dir, { withFileTypes: true }).flatMap(e =>
+    e.isDirectory() ? walk(path.join(dir, e.name)) : [path.join(dir, e.name)]
+  );
+  const violations = [];
+  for (const file of walk(srcRoot)) {
+    const content = fs.readFileSync(file, 'utf8');
+    // Evaluate literal HTML snippets only by unescaping JS double-backslash inside pattern="..."
+    for (const m of content.matchAll(/pattern="([^"]+)"/g)) {
+      const rendered = m[1].replaceAll('\\\\', '\\');
+      try {
+        new RegExp(rendered, 'v');
+      } catch (err) {
+        violations.push(`${path.relative(root, file)}: ${m[0]} -> rendered "${rendered}": ${err.message}`);
+      }
+    }
+  }
+  assert.deepEqual(violations, [], 'Found HTML pattern attributes invalid under RegExp v flag:\n' + violations.join('\n'));
+});

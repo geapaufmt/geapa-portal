@@ -340,7 +340,7 @@ export function mountCourseCatalog(
       ? `<form class="geapa-cc-form" data-cc-form>
           <h4>${editingCourse ? `Editar curso: ${esc(editingCourse.name)}` : 'Cadastrar novo curso no catálogo'}</h4>
           <div class="geapa-cc-form-grid">
-            <label><span>ID técnico do curso</span><input name="id" required maxlength="48" pattern="[A-Za-z0-9_-]+" value="${esc(editingCourse?.id || '')}"${editingCourse ? ' readonly' : ''} placeholder="ex: agronomia-ufmt-sinop"></label>
+            <label><span>ID técnico do curso</span><input name="id" required maxlength="48" pattern="[A-Za-z0-9_\\-]+" value="${esc(editingCourse?.id || '')}"${editingCourse ? ' readonly' : ''} placeholder="ex: agronomia-ufmt-sinop"></label>
             <label><span>Nome oficial do curso</span><input name="name" required maxlength="160" value="${esc(editingCourse?.name || '')}" placeholder="Ex: Agronomia"></label>
             <label><span>Nome abreviado</span><input name="shortName" maxlength="60" value="${esc(editingCourse?.shortName || '')}" placeholder="Ex: Agronomia"></label>
             <label><span>Instituição</span><input name="institution" required maxlength="120" value="${esc(editingCourse?.institution || 'UFMT')}"></label>
