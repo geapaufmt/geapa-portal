@@ -1,6 +1,6 @@
 import {esc,badge,statusBadge,actionDisclosure,techDetails,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
 import {checkedBlob} from './institutional-document-files.mjs';
-import {buildDocPayload,renderDocActionModal,renderSectionEditorRow} from './institutional-documents-workspace.mjs';
+import {buildDocPayload,renderDocActionModal,renderSectionEditorRow,syncDocFormatRequirements} from './institutional-documents-workspace.mjs';
 
 export interface NormSection {
  id: string;
@@ -1096,12 +1096,12 @@ export function mountNormManagement(
   if (addSec) {
    const form = addSec.closest('form');
    const container = form?.querySelector<HTMLElement>('[data-doc-sections-container]');
-   if (container) {
+   if (container && form) {
+    const fmt = (form.elements.namedItem('canonicalFormat') as HTMLSelectElement | null)?.value || 'STRUCTURED_TEXT';
     const nextIdx = container.querySelectorAll('[data-doc-section-row]').length;
-    container.insertAdjacentHTML('beforeend', renderSectionEditorRow(nextIdx));
-    const added = container.querySelectorAll<HTMLElement>('[data-doc-section-row]').item(nextIdx)?.querySelector<HTMLElement>('input[name="secHeading"]');
-    added?.dispatchEvent(new Event('input', {bubbles: true}));
-    added?.focus();
+    container.insertAdjacentHTML('beforeend', renderSectionEditorRow(nextIdx, {}, fmt !== 'OFFICIAL_PDF'));
+    form.dispatchEvent(new CustomEvent('portal:doc-structure-changed', {bubbles: true}));
+    container.querySelectorAll<HTMLElement>('[data-doc-section-row]').item(nextIdx)?.querySelector<HTMLElement>('input[name="secHeading"]')?.focus();
    }
    return;
   }
@@ -1109,7 +1109,7 @@ export function mountNormManagement(
   if (remSec) {
    const form = remSec.closest('form');
    remSec.closest('[data-doc-section-row]')?.remove();
-   form?.querySelector<HTMLElement>('input[name="secHeading"]')?.dispatchEvent(new Event('input', {bubbles: true}));
+   form?.dispatchEvent(new CustomEvent('portal:doc-structure-changed', {bubbles: true}));
    prepared = undefined;
    return;
   }
@@ -1182,6 +1182,14 @@ export function mountNormManagement(
 
  const onRootChange = async (e: Event) => {
   const t = e.target;
+  if (t instanceof HTMLSelectElement && t.name === 'canonicalFormat') {
+   const form = t.closest('form');
+   if (form && (form.matches('[data-doc-register-form]') || form.matches('[data-doc-draft-form]'))) {
+    syncDocFormatRequirements(form);
+    prepared = undefined;
+   }
+   return;
+  }
   if (!(t instanceof HTMLInputElement) || !t.dataset.normPdfInput) return;
   const form = t.closest('form');
   if (!form || (!form.matches('[data-doc-register-form]') && !form.matches('[data-doc-draft-form]'))) return;
@@ -1215,6 +1223,7 @@ export function mountNormManagement(
   }
  };
 
+ root.querySelectorAll<HTMLFormElement>('form[data-doc-register-form], form[data-doc-draft-form]').forEach(syncDocFormatRequirements);
  root.addEventListener('click', onClick);
  root.addEventListener('change', onRootChange);
  root.addEventListener('submit', onRootSubmit);

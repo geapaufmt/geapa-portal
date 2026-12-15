@@ -288,10 +288,55 @@ test('Public Documentos e normas renders categories, Guia de Eixos ref, structur
   assert(detailHtml.includes('data-public-doc-detail="POL_TERMOS_SYN"'));
   assert(detailHtml.includes('Uso institucional.'));
 
+  const pendingDoc = pub.parsePublicDocument({
+    id: 'POL_PENDING_SYN',
+    schemaVersion: 'geapa-public-document-v1',
+    published: true,
+    sanitized: true,
+    type: 'Política Institucional',
+    documentCategory: 'POLICY',
+    publicSlug: 'politica-pendente',
+    versionNumber: '1.0',
+    title: 'Política Anterior',
+    summary: 'Edição em atualização.',
+    status: 'VIGENTE',
+    year: 2026,
+    publicUrl: 'https://example.org/pol.pdf',
+    order: 11,
+    effectiveFrom: '2026-12-10',
+    pendingEffectiveUpdate: {
+      operationKind: 'DOC_PUBLISH',
+      effectiveFrom: '2026-12-15',
+      officialDenomination: 'Política v2.0',
+      notice: 'Nova edição em publicação.'
+    }
+  });
+  const pendingDetailHtml = pub.renderPublicDocumentsHtml([pendingDoc], { slug: 'politica-pendente' });
+  assert(pendingDetailHtml.includes('Edição anterior · Atualização já vigente em publicação'));
+  assert(pendingDetailHtml.includes('data-document-pending-effective'));
+  assert(pendingDetailHtml.includes('Nova edição em publicação.'));
+
   const missingHtml = pub.renderPublicDocumentsHtml(docs, { slug: 'politica-de-privacidade' });
   assert(missingHtml.includes('data-public-doc-missing="politica-de-privacidade"'));
   assert(missingHtml.includes('ainda não foi publicado oficialmente'));
   assert.equal(pub.resolvePublicDocumentSlug('#/documentos/termos-de-uso'), 'termos-de-uso');
   assert.equal(pub.resolvePublicDocumentSlug('#/documentos/gui_doc_01'), 'gui_doc_01');
   assert.equal(pub.resolvePublicDocumentSlug('#/politica-de-privacidade'), 'politica-de-privacidade');
+});
+
+test('syncDocFormatRequirements disables required section inputs for OFFICIAL_PDF and re-enables for STRUCTURED_TEXT', async () => {
+  const ws = await loadWorkspace();
+  const dom = new JSDOM(`<!doctype html><html><body>
+    <form>
+      <select name="canonicalFormat"><option value="OFFICIAL_PDF" selected>PDF</option><option value="STRUCTURED_TEXT">Texto</option></select>
+      ${ws.renderSectionEditorRow(0, {}, true)}
+    </form>
+  </body></html>`);
+  const form = dom.window.document.querySelector('form');
+  ws.syncDocFormatRequirements(form);
+  assert.equal(form.querySelector('[name="secHeading"]').required, false);
+  form.querySelector('[name="canonicalFormat"]').value = 'STRUCTURED_TEXT';
+  ws.syncDocFormatRequirements(form);
+  assert.equal(form.querySelector('[name="secHeading"]').required, true);
+  dom.window.close();
 });

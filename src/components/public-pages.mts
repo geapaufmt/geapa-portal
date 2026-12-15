@@ -644,14 +644,23 @@ export function renderPublicDocumentsHtml(
         <p><a class="secondary-button" href="#/documentos">Voltar para Documentos e normas</a></p>
       </article>`;
     }
-    const statusLabel = found.status === 'VIGENCIA_FUTURA' ? 'Publicada · Vigência futura' : 'Vigente';
+    const statusLabel = found.status === 'VIGENCIA_FUTURA'
+      ? 'Publicada · Vigência futura'
+      : found.pendingEffectiveUpdate
+        ? 'Edição anterior · Atualização já vigente em publicação'
+        : 'Vigente';
+    const detailTone = found.status === 'VIGENCIA_FUTURA' || Boolean(found.pendingEffectiveUpdate) ? 'pending' : 'completed';
+    const pendingEffectiveHtml = found.pendingEffectiveUpdate
+      ? `<div class="geapa-board-notice" role="status" data-document-pending-effective><strong>Atenção — atualização institucional já vigente (${esc(formatBrDate(found.pendingEffectiveUpdate.effectiveFrom))}):</strong> ${esc(found.pendingEffectiveUpdate.notice)}</div>`
+      : '';
     const effectiveFormatted = found.effectiveFrom ? (formatDatePtBr(found.effectiveFrom, '') || formatBrDate(found.effectiveFrom)) : '';
     const versionDisplay = found.versionNumber ? `v${found.versionNumber}` : (found.officialDenomination || found.versionLabel || '');
     return `<article class="geapa-card-section geapa-public-doc-detail" data-public-doc-detail="${esc(found.id)}">
       <p><a href="#/documentos">← Todos os documentos públicos</a></p>
-      <div class="geapa-timeline-badge">${statusBadge(statusLabel, statusTone(found.status))}<small>${esc(found.type)} · ${esc(found.year)}${versionDisplay ? ` · ${esc(versionDisplay)}` : ''}</small></div>
+      <div class="geapa-timeline-badge">${statusBadge(statusLabel, detailTone)}<small>${esc(found.type)} · ${esc(found.year)}${versionDisplay ? ` · ${esc(versionDisplay)}` : ''}</small></div>
       <h3>${esc(found.title)}</h3>
       ${effectiveFormatted ? `<p class="geapa-eyebrow">Vigência a partir de ${esc(effectiveFormatted)}</p>` : ''}
+      ${pendingEffectiveHtml}
       ${found.summary ? `<p class="geapa-record-text">${esc(found.summary)}</p>` : ''}
       ${found.structuredContent ? renderStructuredContentHtml(found.structuredContent) : ''}
       ${found.officialSha256 && found.officialFileIntegrity?.custodyVerifiedByCore !== false ? `<details class="geapa-tech-details" data-document-sha256><summary>Integridade do PDF oficial (SHA-256)</summary><p class="geapa-detail-note">SHA-256 do PDF oficial custodiado pelo Core: <code>${esc(found.officialSha256)}</code></p></details>` : ''}
@@ -719,10 +728,6 @@ export function renderPublicDocumentsHtml(
   }).join('');
 
   return `${filterBar}${guidanceRef}<div class="geapa-record-grid">${cards || '<p role="status">Nenhum documento publicado nesta categoria.</p>'}</div>`;
-}
-
-function statusTone(status: string): 'pending' | 'completed' {
-  return status === 'VIGENCIA_FUTURA' ? 'pending' : 'completed';
 }
 
 type Host = Window & {

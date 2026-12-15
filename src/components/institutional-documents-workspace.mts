@@ -133,16 +133,18 @@ function docStatusMeta(inst: NormInstrumentView): { label: string; tone: ReturnT
 
 export function renderSectionEditorRow(
   index: number,
-  sec: Partial<NormSection> = {}
+  sec: Partial<NormSection> = {},
+  structuredRequired = true
 ): string {
   const secId = sec.id || `sec_${index + 1}`;
   const itemsText = Array.isArray(sec.items) ? sec.items.join('\n') : '';
   const linksText = Array.isArray(sec.links) ? sec.links.map(l => `${l.label} | ${l.href}`).join('\n') : '';
+  const reqAttr = structuredRequired ? ' required' : '';
   return `<fieldset class="geapa-registry-fieldset" data-doc-section-row>
     <legend>Seção ${index + 1}</legend>
     <div class="geapa-registry-grid-2">
-      <label>Identificador da seção<input name="secId" value="${esc(secId)}" required maxlength="48" pattern="[A-Za-z0-9_\\-]{1,48}" placeholder="ex.: sec_${index + 1}"></label>
-      <label>Título da seção<input name="secHeading" value="${esc(sec.heading || '')}" required maxlength="160" placeholder="Ex.: Objeto e alcance"></label>
+      <label>Identificador da seção<input name="secId" value="${esc(secId)}"${reqAttr} maxlength="48" pattern="[A-Za-z0-9_\\-]{1,48}" placeholder="ex.: sec_${index + 1}"></label>
+      <label>Título da seção<input name="secHeading" value="${esc(sec.heading || '')}"${reqAttr} maxlength="160" placeholder="Ex.: Objeto e alcance"></label>
     </div>
     <label>Texto principal<textarea name="secBody" rows="3" maxlength="8000" placeholder="Texto estruturado da seção (sem HTML executável)">${esc(sec.body || '')}</textarea></label>
     <div class="geapa-registry-grid-2">
@@ -167,13 +169,19 @@ function renderManifestationFields(cfg: NormManifestationConfig | undefined): st
       <label>Nota informativa (opcional)<input name="manifestationNote" maxlength="400" value="${esc(cfg?.note || '')}" placeholder="Ex.: Manifestação será ativada apenas na Etapa 3C."></label>
     </div>
     <div class="geapa-registry-checkbox-group">
-      ${Object.entries(TARGET_AUDIENCES_LABELS).map(([val, lbl]) => `<label class="geapa-checkbox-row"><input type="checkbox" name="manifestAudience" value="${val}" ${audiences.has(val) ? 'checked' : ''}> <span>${esc(lbl)}</span></label>`).join('')}
+      ${Object.entries(TARGET_AUDIENCE_LABELS).map(([val, lbl]) => `<label class="geapa-checkbox-row"><input type="checkbox" name="manifestAudience" value="${val}" ${audiences.has(val) ? 'checked' : ''}> <span>${esc(lbl)}</span></label>`).join('')}
     </div>
     <p class="geapa-registry-hint">Regra de segurança 3A–3B: o parâmetro <code>blockingEnforced</code> é gravado estritamente como <code>false</code> no Core; nenhuma barreira operacional é aplicada aos usuários nesta etapa.</p>
   </fieldset>`;
 }
 
-const TARGET_AUDIENCES_LABELS = TARGET_AUDIENCE_LABELS;
+export function syncDocFormatRequirements(form: HTMLFormElement): void {
+  const fmt = (form.elements.namedItem('canonicalFormat') as HTMLSelectElement | null)?.value || 'STRUCTURED_TEXT';
+  const req = fmt !== 'OFFICIAL_PDF';
+  form.querySelectorAll<HTMLInputElement>('[name="secId"], [name="secHeading"]').forEach(el => {
+    el.required = req;
+  });
+}
 
 function renderRegisterForm(m: NormManagementView, category: NonNormativeCategory): string {
   const subtypes = SUBTYPES_BY_CATEGORY[category];
@@ -306,7 +314,7 @@ function renderInlineDraftEditor(m: NormManagementView, inst: NormInstrumentView
       ${cat === 'POLICY' ? `<label>Referência de aprovação formal (obrigatória em publicação MATERIAL de política)<input name="approvalReference" maxlength="240" value="${esc(d?.approvalReference || '')}" placeholder="Ex.: Ata Assembleia 2026 / Deliberação Diretoria"></label>` : ''}
       <label>Preâmbulo estruturado (opcional)<textarea name="preamble" rows="2" maxlength="2000">${esc(preamble)}</textarea></label>
       <div data-doc-sections-container>
-        ${sections.map((s, idx) => renderSectionEditorRow(idx, s)).join('')}
+        ${sections.map((s, idx) => renderSectionEditorRow(idx, s, fmt !== 'OFFICIAL_PDF')).join('')}
       </div>
       <div class="geapa-registry-row-actions">
         <button type="button" class="secondary-button compact-button" data-doc-add-section>${icon('plus', 14)} <span>Adicionar seção</span></button>

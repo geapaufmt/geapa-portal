@@ -7,7 +7,7 @@ import {mountGovernance,type Governance} from './institutional-governance.mjs';
 import {parameterCards,parameterDetail,parameterForm,parameterEvidenceDetail,type Parameter,type ParameterCategory} from './institutional-parameters.mjs';
 import {renderNormView,normDetail,visibilityForm,type NormRecord,type NormView} from './institutional-norms.mjs';
 import {mountNormManagement,type NormManagementView} from './institutional-norm-updates.mjs';
-import {renderSectionEditorRow,type DocTab} from './institutional-documents-workspace.mjs';
+import {renderSectionEditorRow,syncDocFormatRequirements,type DocTab} from './institutional-documents-workspace.mjs';
 import {suspendProtectedDialogs,esc,header,statusBadge,techDetails,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
 import {mountCourseCatalog} from './course-catalog.mjs';
 import {renderRegistryWorkspace,REGISTRY_TABS,type InstitutionalRegistryView,type RegistryTab} from './institutional-registry-workspace.mjs';
@@ -104,26 +104,29 @@ let docTab:DocTab='NORMATIVE';
 const DOC_TABS_IDS:readonly DocTab[]=['NORMATIVE','POLICY','GUIDANCE','REFERENCE'];
 interface SavedDocFormState{builderOpen:boolean;sectionCount:number;singles:Record<string,string|boolean>;arrays:Record<string,string[]>}
 const docDrafts=new Map<string,SavedDocFormState>();
+function snapshotSectionArrays(form:HTMLFormElement,prev:SavedDocFormState){
+ prev.sectionCount=form.querySelectorAll('[data-doc-section-row]').length;
+ for(const name of ['secId','secHeading','secBody','secItems','secLinks']){
+  prev.arrays[name]=[...form.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>(`[name="${name}"]`)].map(el=>el.value);
+ }
+ prev.arrays.manifestAudience=[...form.querySelectorAll<HTMLInputElement>('input[name="manifestAudience"]:checked')].map(el=>el.value);
+}
 function saveDocFormDraft(target:Element){
  const form=target.closest('form');if(!form)return;
  const formKey=form.getAttribute('data-doc-draft-key');if(!formKey)return;
  const bucketKey=docTab+'::'+formKey;
  const prev=docDrafts.get(bucketKey)||{builderOpen:Boolean(form.closest('details[open]')),sectionCount:form.querySelectorAll('[data-doc-section-row]').length,singles:{},arrays:{}};
  prev.builderOpen=Boolean(form.closest('details[open]'));
- prev.sectionCount=Math.max(1,form.querySelectorAll('[data-doc-section-row]').length);
+ snapshotSectionArrays(form,prev);
  const arrayNames=new Set(['secId','secHeading','secBody','secItems','secLinks','manifestAudience']);
  if(target instanceof HTMLInputElement||target instanceof HTMLSelectElement||target instanceof HTMLTextAreaElement){
-  const name=target.name;if(!name)return;
-  if(arrayNames.has(name)){
-   if(name==='manifestAudience'){
-    prev.arrays[name]=[...form.querySelectorAll<HTMLInputElement>('input[name="manifestAudience"]:checked')].map(el=>el.value);
+  const name=target.name;
+  if(name&&!arrayNames.has(name)){
+   if(target instanceof HTMLInputElement&&target.type==='checkbox'){
+    prev.singles[name]=target.checked;
    }else{
-    prev.arrays[name]=[...form.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>(`[name="${name}"]`)].map(el=>el.value);
+    prev.singles[name]=target.value;
    }
-  }else if(target instanceof HTMLInputElement&&target.type==='checkbox'){
-   prev.singles[name]=target.checked;
-  }else{
-   prev.singles[name]=target.value;
   }
  }
  docDrafts.set(bucketKey,prev);
@@ -138,10 +141,14 @@ function restoreDocDrafts(container:Element,tab:DocTab){
   const det=form.closest<HTMLDetailsElement>('[data-doc-register-builder]');
   if(det&&state.builderOpen)det.open=true;
   const secBox=form.querySelector<HTMLElement>('[data-doc-sections-container]');
-  if(secBox&&state.sectionCount>0){
+  if(secBox){
    while(secBox.querySelectorAll('[data-doc-section-row]').length<state.sectionCount){
     const idx=secBox.querySelectorAll('[data-doc-section-row]').length;
     secBox.insertAdjacentHTML('beforeend',renderSectionEditorRow(idx));
+   }
+   while(secBox.querySelectorAll('[data-doc-section-row]').length>state.sectionCount){
+    const rows=secBox.querySelectorAll('[data-doc-section-row]');
+    rows.item(rows.length-1)?.remove();
    }
   }
   for(const [name,val] of Object.entries(state.singles)){
@@ -158,6 +165,7 @@ function restoreDocDrafts(container:Element,tab:DocTab){
     vals.forEach((v,idx)=>{if(els[idx]){els[idx]!.value=v;restored++;}});
    }
   }
+  syncDocFormatRequirements(form);
  }
  if(restored>0){
   const fb=container.querySelector<HTMLElement>('[data-norm-form-feedback]');
@@ -253,6 +261,7 @@ if(typeof document!=='undefined'){
  document.addEventListener('submit',e=>{if(!(e.target instanceof HTMLFormElement)||!e.target.matches('[data-institutional-edit-form]'))return;e.preventDefault();if(!current||!editing||current.validUntil<=Date.now())return;const f=new FormData(e.target);void editAction('preview',{fieldId:editing.id,value:String(f.get('value')||'').trim(),reason:String(f.get('reason')||'').trim(),expectedRevision:Number(e.target.dataset.sourceRevision)});});
  document.addEventListener('input',e=>{if(e.target instanceof Element&&e.target.closest('[data-institutional-edit-form],[data-institutional-visibility-form],[data-parameter-form]')){prepared=undefined;dialog?.querySelector('[data-institutional-edit-feedback]')?.replaceChildren();}if(section()==='identity'&&e.target instanceof Element&&e.target.closest('[data-registry-workspace] form')){saveRegistryFieldDraft(e.target);}if(section()==='norms'&&e.target instanceof Element&&e.target.closest('[data-doc-workspace] form')){saveDocFormDraft(e.target);}});
  document.addEventListener('change',e=>{if(section()==='identity'&&e.target instanceof Element&&e.target.closest('[data-registry-workspace] form')){saveRegistryFieldDraft(e.target);}if(section()==='norms'&&e.target instanceof Element&&e.target.closest('[data-doc-workspace] form')){saveDocFormDraft(e.target);}});
+ document.addEventListener('portal:doc-structure-changed',e=>{if(section()==='norms'&&e.target instanceof Element&&e.target.closest('[data-doc-workspace] form')){saveDocFormDraft(e.target);}});
  document.addEventListener('click',e=>{if(!(e.target instanceof Element)||!section())return;if(e.target.closest('[data-institutional-recover]')){void editAction('status',{});return;}if(e.target.closest('[data-institutional-confirm]')){if(prepared)void editAction('execute',prepared);return;}if(e.target.closest('[data-institutional-edit]')&&editing&&current&&current.validUntil>Date.now()&&current.editableFields?.includes(editing.id)&&dialog){prepared=undefined;const html=renderInstitutionalEdit(editing,current.revision);close();dialog=document.createElement('div');dialog.className='modal-backdrop';dialog.dataset.institutionalDialog='';dialog.hidden=true;dialog.setAttribute('data-geapa-protect-draft','');dialog.innerHTML=html;document.body.append(dialog);const opened=dialog;openDetailDialog(opened,()=>{opened.remove();if(dialog===opened)dialog=undefined;});dialog.querySelector<HTMLElement>('input')?.focus();}});
  document.addEventListener('click',event=>{
   if(!(event.target instanceof Element))return;
