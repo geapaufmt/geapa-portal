@@ -317,6 +317,7 @@ if(typeof document!=='undefined'){
     const next=docBtn.dataset.docTab as DocTab;
     if(DOC_TABS_IDS.includes(next)&&next!==docTab){
      docTab=next;
+     instrument='';
      const el=document.getElementById('placeholder-content');
      if(el){
       el.innerHTML=renderNormView(current as unknown as NormView,query,visibility,false,docTab);

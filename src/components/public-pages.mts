@@ -605,7 +605,7 @@ const PUBLIC_DOC_CATEGORIES: ReadonlyArray<readonly [string, string]> = [
 export function resolvePublicDocumentSlug(hash: string): string {
   const clean = String(hash || '').replace(/^#\/?/, '').trim().split('?')[0] || '';
   if (clean === 'termos-de-uso' || clean === 'politica-de-privacidade') return clean;
-  const m = /^(?:documentos|normas)\/([a-z0-9][a-z0-9-]{1,62}[a-z0-9])$/i.exec(clean);
+  const m = /^(?:documentos|normas)\/([a-z0-9][a-z0-9_-]{1,62}[a-z0-9])$/i.exec(clean);
   return m ? m[1]!.toLowerCase() : '';
 }
 

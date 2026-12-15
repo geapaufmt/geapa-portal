@@ -1099,13 +1099,17 @@ export function mountNormManagement(
    if (container) {
     const nextIdx = container.querySelectorAll('[data-doc-section-row]').length;
     container.insertAdjacentHTML('beforeend', renderSectionEditorRow(nextIdx));
-    container.querySelectorAll<HTMLElement>('[data-doc-section-row]').item(nextIdx)?.querySelector<HTMLElement>('input[name="secHeading"]')?.focus();
+    const added = container.querySelectorAll<HTMLElement>('[data-doc-section-row]').item(nextIdx)?.querySelector<HTMLElement>('input[name="secHeading"]');
+    added?.dispatchEvent(new Event('input', {bubbles: true}));
+    added?.focus();
    }
    return;
   }
   const remSec = e.target.closest<HTMLElement>('[data-doc-remove-section]');
   if (remSec) {
+   const form = remSec.closest('form');
    remSec.closest('[data-doc-section-row]')?.remove();
+   form?.querySelector<HTMLElement>('input[name="secHeading"]')?.dispatchEvent(new Event('input', {bubbles: true}));
    prepared = undefined;
    return;
   }

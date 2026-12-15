@@ -292,5 +292,6 @@ test('Public Documentos e normas renders categories, Guia de Eixos ref, structur
   assert(missingHtml.includes('data-public-doc-missing="politica-de-privacidade"'));
   assert(missingHtml.includes('ainda não foi publicado oficialmente'));
   assert.equal(pub.resolvePublicDocumentSlug('#/documentos/termos-de-uso'), 'termos-de-uso');
+  assert.equal(pub.resolvePublicDocumentSlug('#/documentos/gui_doc_01'), 'gui_doc_01');
   assert.equal(pub.resolvePublicDocumentSlug('#/politica-de-privacidade'), 'politica-de-privacidade');
 });

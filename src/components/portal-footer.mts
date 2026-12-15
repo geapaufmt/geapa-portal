@@ -50,9 +50,19 @@ export function renderPublicFooterBodyHtml(state: FooterRenderState): string {
     ? `<img class="geapa-footer-logo" src="${esc(inst.identity.logoUrl)}" alt="${esc(inst.identity.logoAlt || `Logotipo ${acronym}`)}" loading="lazy">`
     : '';
   const policyLinks = findPublishedPolicyLinks(docs);
-  const publicChannels = (inst?.channels || []).filter(ch => ch && ch.value).slice(0, 6);
+  const publicChannels = (inst?.channels || [])
+    .filter(ch => {
+      if (!ch || !ch.value) return false;
+      const raw = ch as unknown as Record<string, unknown>;
+      if (raw.visibility && raw.visibility !== 'PUBLIC') return false;
+      if (raw.showInPublic === false) return false;
+      return ch.type !== 'WHATSAPP_GROUP' && !/^WHATSAPP_/i.test(ch.purpose || '');
+    })
+    .slice(0, 6);
   const channelHtml = publicChannels.map(renderPublicChannelLink).filter(Boolean).join('');
-  const instLinks = (inst?.affiliation?.institutionalLinks || []).filter(l => l && l.url).slice(0, 4);
+  const instLinks = (inst?.affiliation?.institutionalLinks || [])
+    .filter(l => l && /^https:\/\//i.test(l.url || ''))
+    .slice(0, 4);
 
   return `<div class="geapa-footer-public-grid" data-footer-mode="public">
     <section class="geapa-footer-col geapa-footer-identity">

@@ -43,7 +43,9 @@ function sampleInstitutional() {
       institutionalLinks: [{ id: 'L1', label: 'Portal UFMT', url: 'https://www.ufmt.br', unit: 'UFMT' }]
     },
     channels: [
-      { id: 'CH_PUB', purpose: 'PRINCIPAL_CONTACT', type: 'EMAIL', label: 'E-mail oficial', value: 'contato@example.org', description: '', order: 1 }
+      { id: 'CH_PUB', purpose: 'PRINCIPAL_CONTACT', type: 'EMAIL', label: 'E-mail oficial', value: 'contato@example.org', description: '', order: 1 },
+      { id: 'CH_BOARD', visibility: 'BOARD', purpose: 'WHATSAPP_BOARD_GROUP', type: 'WHATSAPP_GROUP', label: 'Diretoria privado', value: 'https://chat.whatsapp.com/SECRET', description: '', order: 2 },
+      { id: 'CH_MEM', visibility: 'MEMBERS', showInPublic: false, purpose: 'MEMBERS_FORUM', type: 'LINK', label: 'Fórum interno', value: 'https://example.org/interno', description: '', order: 3 }
     ],
     customFields: []
   };
@@ -82,6 +84,8 @@ test('Public footer hides unpublished legal links, displays public channels only
   assert.equal(footer.dataset.footerVariant, 'public');
   assert.equal(footer.querySelector(':scope > span:first-child').textContent, 'GEAPA · UFMT — Câmpus Universitário de Sinop');
   assert(footer.textContent.includes('contato@example.org'));
+  assert(!footer.innerHTML.includes('SECRET'));
+  assert(!footer.innerHTML.includes('Fórum interno'));
   assert(footer.textContent.includes('v2026.12.15.1'));
   assert(!footer.innerHTML.includes('Termos de Uso'));
   assert(!footer.innerHTML.includes('Política de Privacidade'));
