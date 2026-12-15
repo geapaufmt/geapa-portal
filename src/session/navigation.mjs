@@ -428,6 +428,14 @@ import {accessIsPending} from './bootstrap-state.mjs';
     if (secao) {
       secao.hidden = false;
     }
+
+    if (sectionId === 'tela-placeholder') {
+      var placeholderContent = document.getElementById('placeholder-content');
+
+      if (placeholderContent) {
+        placeholderContent.hidden = false;
+      }
+    }
   }
 
   function resolveRouteAccess(sessao, rota) {

@@ -202,7 +202,7 @@ if(typeof document!=='undefined'){
   const state=window.history.state?.governanceSession===governanceSession?window.history.state:null;
   navigateGovernance(state?.governanceTab&&Object.hasOwn(governanceSections,state.governanceTab)?state.governanceTab:'procedures',state?.archiveCollection&&Object.hasOwn(archiveCollections,state.archiveCollection)?state.archiveCollection:'completed',false);
  });
- document.addEventListener('portal:navigationchange',()=>{clear();if(section()==='governance')restoreGovernanceNavigation();query='';kind='';instrument='';visibility='VISIBLE';page=1;if(section())void load();});
+ document.addEventListener('portal:navigationchange',()=>{clear();if(section()==='governance')restoreGovernanceNavigation();query='';kind='';instrument='';visibility='VISIBLE';page=1;if(section())void load();else{const el=document.getElementById('placeholder-content');if(el)el.hidden=false;}});
  document.addEventListener('visibilitychange',()=>{const el=section()?document.getElementById('placeholder-content'):null;if(!document.hidden&&el&&current)void renew(el,generation);});
  document.addEventListener('portal:act-context-ready',()=>{const el=section()?document.getElementById('placeholder-content'):null;if(el){if(current)void renew(el,generation);else if(!loading)void load();}});
  document.addEventListener('portal:act-session-suspended',()=>{const el=section()?document.getElementById('placeholder-content'):null;if(el)expired(el);});
