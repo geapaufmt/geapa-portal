@@ -2756,7 +2756,7 @@
   function clearThemePolicyData(evento){if(ehSuspensaoTransitoria(evento))return;themePolicyData=null;}
   document.addEventListener('portal:act-session-cleared',clearThemePolicyData);
   document.addEventListener('portal:act-session-suspended',clearThemePolicyData);
-  function eixoFormulario(axis){var i=themeAxisSequence++;function esc(v){return ui.escaparHtml(String(v||''));}return '<fieldset data-theme-axis="'+i+'"><legend>Eixo temático</legend><label>Código<input name="code_'+i+'" value="'+esc(axis.code)+'" pattern="[A-Za-z][A-Za-z0-9_-]{0,31}" required></label><label>Nome<input name="label_'+i+'" value="'+esc(axis.label)+'" maxlength="120" required></label><label>Descrição<textarea name="description_'+i+'" maxlength="2000">'+esc(axis.description)+'</textarea></label><button type="button" class="secondary-button" data-remove-axis>Remover eixo</button></fieldset>';}
+  function eixoFormulario(axis){var i=themeAxisSequence++;function esc(v){return ui.escaparHtml(String(v||''));}return '<fieldset data-theme-axis="'+i+'"><legend>Eixo temático</legend><label>Código<input name="code_'+i+'" value="'+esc(axis.code)+'" pattern="[A-Za-z][A-Za-z0-9_\\-]{0,31}" required></label><label>Nome<input name="label_'+i+'" value="'+esc(axis.label)+'" maxlength="120" required></label><label>Descrição<textarea name="description_'+i+'" maxlength="2000">'+esc(axis.description)+'</textarea></label><button type="button" class="secondary-button" data-remove-axis>Remover eixo</button></fieldset>';}
   function abrirRegrasTematicas(cycleId){
     abrirModalBase('Temas, eixos e prazo de análise','<p>Carregando configurações...</p>');var generation=geracaoModal_;
     api.apiGet('/admin/apresentacoes/regras',{cycleId:cycleId}).then(function(answer){
