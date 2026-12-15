@@ -163,6 +163,8 @@ import {accessIsPending} from './bootstrap-state.mjs';
     'atividades-abertas': 'atividades',
     'atividades-internas': 'historico-atividades',
     documentos: 'normas',
+    'termos-de-uso': 'normas',
+    'politica-de-privacidade': 'normas',
     materiais: 'atividades',
     membros: 'membros-publicos',
     gestao: 'admin',
@@ -889,6 +891,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
 
   function normalizarIdRota(idRota) {
     var id = String(idRota || '').trim();
+    if (/^(?:documentos|normas)\/(?:[a-z0-9][a-z0-9-]{1,62}[a-z0-9])?$/i.test(id)) return 'normas';
     if(id==='admin/ciclos-semestres'||id==='admin/vigencias/ciclos')return 'admin-ciclos-semestres';
     if(id==='admin/diretoria-competencias')return 'diretoria-competencias';
     if(['app/meu-vinculo','meu-vinculo','app/minha-situacao','minha-atuacao','app/minha-atuacao','app/minhas-funcoes','minhas-funcoes','app/minha-diretoria','minha-diretoria'].includes(id))return 'minha-situacao';

@@ -1,7 +1,37 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.14.1",
+  "currentEditorialId": "2026.12.15.1",
   "updates": [
+    {
+      "id": "2026.12.15.1",
+      "releaseRef": "2026.12.15.1",
+      "publishedDate": "2026-12-15",
+      "title": "Gestão documental ampliada, transparência e rodapés institucionais",
+      "summary": "Organização em quatro categorias para normas, políticas, orientações e referências, com leitura pública estruturada e novos rodapés institucionais.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Novo rodapé institucional responsivo na Área Pública com identidade oficial, vinculação à UFMT e canais públicos.",
+            "Rodapé compacto na área autenticada com atalho direto para Documentos e normas e para o histórico O que há de novo.",
+            "Organização administrativa de Normas e documentos em quatro subabas acessíveis, preservando rascunhos não salvos entre trocas de aba."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Fluxos proporcionais e rascunhos isolados para Políticas institucionais, Documentos orientativos e Documentos de referência, sem alterar versões vigentes durante a edição.",
+            "Páginas públicas dedicadas para leitura estruturada de documentos publicados com filtros por categoria e links condicionais para políticas vigentes."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Sanitização de seções estruturadas, preservação do histórico por documento e suporte a arquivamento sem exclusão do acervo."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.14.1",
       "releaseRef": "2026.12.14.1",

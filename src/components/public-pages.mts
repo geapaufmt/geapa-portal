@@ -141,9 +141,25 @@ export interface TimelineItem {
   sourceHash: string;
 }
 
+export interface PublicDocumentStructuredSection {
+  id: string;
+  heading: string;
+  body: string;
+  items: readonly string[];
+  links: readonly { label: string; href: string }[];
+}
+
+export interface PublicDocumentStructuredContent {
+  schemaVersion: string;
+  format: string;
+  preamble?: string;
+  sections: readonly PublicDocumentStructuredSection[];
+}
+
 export interface PublicDocumentVersion {
   versionId: string;
   versionLabel: string;
+  versionNumber?: string;
   officialDenomination?: string;
   editorialRevision: number;
   approvedOn: string;
@@ -151,6 +167,7 @@ export interface PublicDocumentVersion {
   publishedAt: number;
   summary: string;
   publicUrl: string;
+  structuredContent?: PublicDocumentStructuredContent | null;
   officialSha256?: string;
   status: 'VIGENCIA_FUTURA' | 'HISTORICA' | 'SUBSTITUIDA';
 }
@@ -186,6 +203,15 @@ export interface PublicDocumentItem {
   published: boolean;
   sanitized: boolean;
   type: string;
+  documentCategory?: string;
+  documentSubtype?: string;
+  publicSlug?: string;
+  canonicalFormat?: string;
+  structuredContent?: PublicDocumentStructuredContent | null;
+  manifestationMode?: string;
+  parentDocumentId?: string;
+  annexLabel?: string;
+  versionNumber?: string;
   title: string;
   summary: string;
   status: string;
@@ -336,17 +362,55 @@ export function parseTimelineItem(raw: unknown): TimelineItem | null {
   });
 }
 
-function parsePublicDocumentVersion(raw: unknown): PublicDocumentVersion | null {
+function parseStructuredContent(raw: unknown): PublicDocumentStructuredContent | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const r = raw as Record<string, unknown>;
+  if (r['schemaVersion'] !== 'institutional-doc-content-v1' || r['format'] !== 'SECTIONS_V1') return null;
+  const rawSections = r['sections'];
+  if (!Array.isArray(rawSections) || !rawSections.length || rawSections.length > 40) return null;
+  const sections: PublicDocumentStructuredSection[] = [];
+  for (const item of rawSections) {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+    const s = item as Record<string, unknown>;
+    const id = sanitizeText(s['id'], 48);
+    const heading = sanitizeText(s['heading'], 160);
+    const body = sanitizeText(s['body'], 8000);
+    const items = Array.isArray(s['items']) ? s['items'].slice(0, 40).map(x => sanitizeText(x, 500)).filter(Boolean) : [];
+    const links = Array.isArray(s['links'])
+      ? s['links'].slice(0, 15).map(l => {
+          if (!l || typeof l !== 'object' || Array.isArray(l)) return null;
+          const lk = l as Record<string, unknown>;
+          const label = sanitizeText(lk['label'], 120);
+          const href = sanitizeUrl(lk['href'], false);
+          return label && href ? Object.freeze({ label, href }) : null;
+        }).filter((x): x is { label: string; href: string } => x !== null)
+      : [];
+    if (!id || !heading || (!body && !items.length)) continue;
+    sections.push(Object.freeze({ id, heading, body, items: Object.freeze(items), links: Object.freeze(links) }));
+  }
+  if (!sections.length) return null;
+  const preamble = sanitizeText(r['preamble'], 2000);
+  return Object.freeze({
+    schemaVersion: 'institutional-doc-content-v1',
+    format: 'SECTIONS_V1',
+    ...(preamble ? { preamble } : {}),
+    sections: Object.freeze(sections)
+  });
+}
+
+function parsePublicDocumentVersion(raw: unknown, category = 'NORMATIVE'): PublicDocumentVersion | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
   const versionId = sanitizeText(record['versionId'], 80);
   const candidateUrl = sanitizeUrl(record['publicUrl'], false);
   const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
-  if (!versionId || !publicUrl) return null;
+  const structuredContent = category !== 'NORMATIVE' ? parseStructuredContent(record['structuredContent']) : null;
+  if (!versionId || (!publicUrl && !(category !== 'NORMATIVE' && structuredContent))) return null;
   const sha = /^[a-f0-9]{64}$/.test(String(record['officialSha256'] || '')) ? String(record['officialSha256']) : '';
   return Object.freeze({
     versionId,
     versionLabel: sanitizeText(record['versionLabel'], 40),
+    versionNumber: sanitizeText(record['versionNumber'] || '', 24),
     officialDenomination: sanitizeText(record['officialDenomination'] || record['versionLabel'] || '', 200),
     editorialRevision: Number.isInteger(Number(record['editorialRevision'])) && Number(record['editorialRevision']) > 0 ? Number(record['editorialRevision']) : 1,
     approvedOn: sanitizeCivilDate(record['approvedOn']),
@@ -354,6 +418,7 @@ function parsePublicDocumentVersion(raw: unknown): PublicDocumentVersion | null 
     publishedAt: Number.isSafeInteger(Number(record['publishedAt'])) ? Number(record['publishedAt']) : 0,
     summary: sanitizeText(record['summary'], 2000),
     publicUrl,
+    structuredContent,
     officialSha256: sha,
     status: record['status'] === 'VIGENCIA_FUTURA' ? 'VIGENCIA_FUTURA' : record['status'] === 'SUBSTITUIDA' ? 'SUBSTITUIDA' : 'HISTORICA'
   });
@@ -380,16 +445,19 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
   const rawStatus = String(record['status'] || '');
   if (record['published'] !== true || record['sanitized'] !== true || !['VIGENTE', 'VIGENCIA_FUTURA'].includes(rawStatus)) return null;
   const id = sanitizeText(record['id'], 100);
+  const rawCat = sanitizeText(record['documentCategory'] || 'NORMATIVE', 32);
+  const documentCategory = ['NORMATIVE', 'POLICY', 'GUIDANCE', 'REFERENCE'].includes(rawCat) ? rawCat : 'NORMATIVE';
+  const structuredContent = documentCategory !== 'NORMATIVE' ? parseStructuredContent(record['structuredContent']) : null;
   const candidateUrl = sanitizeUrl(record['publicUrl'], false);
   const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
-  if (!id || !publicUrl) return null;
+  if (!id || (!publicUrl && !(documentCategory !== 'NORMATIVE' && structuredContent))) return null;
   const year = Number(record['year']);
   if (!Number.isInteger(year) || year < 1900 || year > 2200) return null;
   const order = Number(record['order']);
   if (!Number.isFinite(order)) return null;
-  const upcomingVersion = record['upcomingVersion'] ? parsePublicDocumentVersion(record['upcomingVersion']) : null;
+  const upcomingVersion = record['upcomingVersion'] ? parsePublicDocumentVersion(record['upcomingVersion'], documentCategory) : null;
   const historicalVersions = Array.isArray(record['historicalVersions'])
-    ? record['historicalVersions'].slice(0, 30).map(parsePublicDocumentVersion).filter((v): v is PublicDocumentVersion => v !== null)
+    ? record['historicalVersions'].slice(0, 30).map(v => parsePublicDocumentVersion(v, documentCategory)).filter((v): v is PublicDocumentVersion => v !== null)
     : [];
   const pendingEffectiveUpdate = record['pendingEffectiveUpdate'] ? parsePendingEffectiveUpdate(record['pendingEffectiveUpdate']) : null;
   const replacedInstruments = Array.isArray(record['replacedInstruments'])
@@ -404,7 +472,7 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
           title: sanitizeText(r['title'], 240),
           status: 'SUBSTITUIDA' as const,
           replacedEffectiveFrom: sanitizeCivilDate(r['replacedEffectiveFrom']),
-          versions: Array.isArray(r['versions']) ? r['versions'].slice(0, 20).map(parsePublicDocumentVersion).filter((v): v is PublicDocumentVersion => v !== null) : []
+          versions: Array.isArray(r['versions']) ? r['versions'].slice(0, 20).map(v => parsePublicDocumentVersion(v, 'NORMATIVE')).filter((v): v is PublicDocumentVersion => v !== null) : []
         });
       }).filter((x): x is ReplacedPublicInstrument => x !== null)
     : [];
@@ -422,12 +490,24 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
       })
     : null;
 
+  const rawSlug = sanitizeText(record['publicSlug'] || '', 64);
+  const publicSlug = /^[a-z0-9][a-z0-9-]{1,62}[a-z0-9]$/.test(rawSlug) ? rawSlug : '';
+
   return Object.freeze({
     id,
     schemaVersion: PUBLIC_DOCUMENT_SCHEMA_VERSION,
     published: true,
     sanitized: true,
     type: sanitizeText(record['type'], 100),
+    documentCategory,
+    documentSubtype: sanitizeText(record['documentSubtype'] || '', 64),
+    publicSlug,
+    canonicalFormat: sanitizeText(record['canonicalFormat'] || '', 32),
+    structuredContent,
+    manifestationMode: sanitizeText(record['manifestationMode'] || '', 32),
+    parentDocumentId: sanitizeText(record['parentDocumentId'] || '', 64),
+    annexLabel: sanitizeText(record['annexLabel'] || '', 80),
+    versionNumber: sanitizeText(record['versionNumber'] || '', 24),
     title: sanitizeText(record['title'], 240),
     summary: sanitizeText(record['summary'], 2000),
     status: rawStatus,
@@ -514,19 +594,99 @@ function formatBrDate(iso?: string): string {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : iso;
 }
 
-export function renderPublicDocumentsHtml(items: PublicDocumentItem[]): string {
+const PUBLIC_DOC_CATEGORIES: ReadonlyArray<readonly [string, string]> = [
+  ['ALL', 'Todas as categorias'],
+  ['NORMATIVE', 'Instrumentos normativos'],
+  ['POLICY', 'Políticas institucionais'],
+  ['GUIDANCE', 'Documentos orientativos'],
+  ['REFERENCE', 'Documentos de referência']
+];
+
+export function resolvePublicDocumentSlug(hash: string): string {
+  const clean = String(hash || '').replace(/^#\/?/, '').trim().split('?')[0] || '';
+  if (clean === 'termos-de-uso' || clean === 'politica-de-privacidade') return clean;
+  const m = /^(?:documentos|normas)\/([a-z0-9][a-z0-9-]{1,62}[a-z0-9])$/i.exec(clean);
+  return m ? m[1]!.toLowerCase() : '';
+}
+
+function renderStructuredContentHtml(sc: PublicDocumentStructuredContent): string {
+  return `<div class="geapa-structured-doc" data-public-doc-structured>
+    ${sc.preamble ? `<p class="geapa-doc-preamble">${esc(sc.preamble)}</p>` : ''}
+    ${sc.sections.map(sec => `<section class="geapa-card-section" aria-labelledby="doc-sec-${esc(sec.id)}">
+      <h4 id="doc-sec-${esc(sec.id)}">${esc(sec.heading)}</h4>
+      ${sec.body ? `<p class="geapa-record-text">${esc(sec.body)}</p>` : ''}
+      ${sec.items.length ? `<ul class="geapa-doc-list">${sec.items.map(it => `<li>${esc(it)}</li>`).join('')}</ul>` : ''}
+      ${sec.links.length ? `<ul class="geapa-doc-links">${sec.links.map(l => `<li><a href="${esc(l.href)}"${/^https:\/\//i.test(l.href) ? ' target="_blank" rel="noopener noreferrer"' : ''}>${esc(l.label)}</a></li>`).join('')}</ul>` : ''}
+    </section>`).join('')}
+  </div>`;
+}
+
+function matchDocumentBySlug(items: ReadonlyArray<PublicDocumentItem>, slug: string): PublicDocumentItem | null {
+  if (!slug) return null;
+  const exact = items.find(i => i.publicSlug === slug || i.id.toLowerCase() === slug);
+  if (exact) return exact;
+  if (slug === 'termos-de-uso') return items.find(i => i.documentSubtype === 'TERMOS_DE_USO') || null;
+  if (slug === 'politica-de-privacidade') return items.find(i => i.documentSubtype === 'POLITICA_PRIVACIDADE') || null;
+  return null;
+}
+
+export function renderPublicDocumentsHtml(
+  items: PublicDocumentItem[],
+  options: { category?: string; slug?: string } = {}
+): string {
+  const slug = String(options.slug || '').trim().toLowerCase();
+  if (slug) {
+    const found = matchDocumentBySlug(items, slug);
+    if (!found) {
+      return `<article class="geapa-card-section geapa-public-empty" data-public-doc-missing="${esc(slug)}" role="status">
+        <h3>Documento não publicado no momento</h3>
+        <p>Este documento institucional ainda não foi publicado oficialmente pelo GEAPA.</p>
+        <p><a class="secondary-button" href="#/documentos">Voltar para Documentos e normas</a></p>
+      </article>`;
+    }
+    const statusLabel = found.status === 'VIGENCIA_FUTURA' ? 'Publicada · Vigência futura' : 'Vigente';
+    const effectiveFormatted = found.effectiveFrom ? (formatDatePtBr(found.effectiveFrom, '') || formatBrDate(found.effectiveFrom)) : '';
+    const versionDisplay = found.versionNumber ? `v${found.versionNumber}` : (found.officialDenomination || found.versionLabel || '');
+    return `<article class="geapa-card-section geapa-public-doc-detail" data-public-doc-detail="${esc(found.id)}">
+      <p><a href="#/documentos">← Todos os documentos públicos</a></p>
+      <div class="geapa-timeline-badge">${statusBadge(statusLabel, statusTone(found.status))}<small>${esc(found.type)} · ${esc(found.year)}${versionDisplay ? ` · ${esc(versionDisplay)}` : ''}</small></div>
+      <h3>${esc(found.title)}</h3>
+      ${effectiveFormatted ? `<p class="geapa-eyebrow">Vigência a partir de ${esc(effectiveFormatted)}</p>` : ''}
+      ${found.summary ? `<p class="geapa-record-text">${esc(found.summary)}</p>` : ''}
+      ${found.structuredContent ? renderStructuredContentHtml(found.structuredContent) : ''}
+      ${found.officialSha256 && found.officialFileIntegrity?.custodyVerifiedByCore !== false ? `<details class="geapa-tech-details" data-document-sha256><summary>Integridade do PDF oficial (SHA-256)</summary><p class="geapa-detail-note">SHA-256 do PDF oficial custodiado pelo Core: <code>${esc(found.officialSha256)}</code></p></details>` : ''}
+      ${found.publicUrl ? `<div class="geapa-record-actions"><a class="secondary-button" href="${esc(found.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir PDF público</a></div>` : ''}
+      ${found.historicalVersions?.length ? `<details class="geapa-document-history" data-document-history><summary>Versões históricas anteriores (${found.historicalVersions.length})</summary><ul>${found.historicalVersions.map(h => `<li><strong>${esc(h.versionNumber ? `v${h.versionNumber}` : (h.officialDenomination || h.versionLabel || h.versionId))}</strong> · Histórica${h.effectiveFrom ? ` · Vigência: ${esc(formatBrDate(h.effectiveFrom))}` : ''}${h.summary ? ` — ${esc(h.summary)}` : ''}${h.publicUrl ? ` · <a href="${esc(h.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir PDF</a>` : ''}</li>`).join('')}</ul></details>` : ''}
+    </article>`;
+  }
+
   if (!items.length) {
     return '<p role="status" class="geapa-public-empty">Nenhum documento normativo público vigente está disponível no momento.</p>';
   }
 
-  const cards = items.map(item => {
+  const activeCategory = PUBLIC_DOC_CATEGORIES.some(([c]) => c === options.category) ? (options.category || 'ALL') : 'ALL';
+  const filtered = activeCategory === 'ALL'
+    ? items
+    : items.filter(i => (i.documentCategory || 'NORMATIVE') === activeCategory);
+
+  const filterBar = `<nav class="geapa-module-tabs institutional-tabs" aria-label="Filtrar documentos públicos por categoria" data-public-doc-filters>
+    ${PUBLIC_DOC_CATEGORIES.map(([catId, catLabel]) => {
+      const count = catId === 'ALL' ? items.length : items.filter(i => (i.documentCategory || 'NORMATIVE') === catId).length;
+      if (catId !== 'ALL' && count === 0) return '';
+      return `<button type="button" role="tab" aria-selected="${activeCategory === catId ? 'true' : 'false'}" data-public-doc-category="${catId}">${esc(catLabel)} (${count})</button>`;
+    }).filter(Boolean).join('')}
+  </nav>`;
+
+  const guidanceRef = '<p class="geapa-board-notice">Para consultar o <strong>Guia de Eixos Temáticos</strong> oficial, acesse a página dedicada em <a href="#/eixos-tematicos">Eixos temáticos</a> (fonte pública canônica).</p>';
+
+  const cards = filtered.map(item => {
     const statusLabel = item.status === 'VIGENCIA_FUTURA'
       ? 'Publicada · Vigência futura'
       : item.pendingEffectiveUpdate
         ? 'Edição anterior · Atualização já vigente em publicação'
         : 'Vigente';
     const statusTone = item.status === 'VIGENCIA_FUTURA' || Boolean(item.pendingEffectiveUpdate) ? 'pending' : 'completed';
-    const denom = item.officialDenomination || (item.versionLabel ? `Versão ${item.versionLabel}` : '');
+    const denom = item.versionNumber ? `v${item.versionNumber}` : (item.officialDenomination || (item.versionLabel ? `Versão ${item.versionLabel}` : ''));
     const approvedFormatted = item.approvedOn ? (formatDatePtBr(item.approvedOn, '') || formatBrDate(item.approvedOn)) : '';
     const effectiveFormatted = item.effectiveFrom ? (formatDatePtBr(item.effectiveFrom, '') || formatBrDate(item.effectiveFrom)) : '';
     const metaParts = [
@@ -541,18 +701,28 @@ export function renderPublicDocumentsHtml(items: PublicDocumentItem[]): string {
       ? `<details class="geapa-tech-details" data-document-sha256><summary>Integridade do PDF oficial (SHA-256)</summary><p class="geapa-detail-note">SHA-256 do PDF oficial custodiado pelo Core: <code>${esc(item.officialSha256)}</code> · Link externo declarado (bytes da URL externa não são verificados automaticamente pelo Core).</p></details>`
       : '';
     const upcomingHtml = item.upcomingVersion
-      ? `<div class="geapa-board-notice" data-document-upcoming><strong>Nova versão publicada com vigência futura (${esc(item.upcomingVersion.officialDenomination || item.upcomingVersion.versionLabel)}):</strong> início da vigência em ${esc(formatBrDate(item.upcomingVersion.effectiveFrom))}. ${item.upcomingVersion.summary ? esc(item.upcomingVersion.summary) + ' ' : ''}<a href="${esc(item.upcomingVersion.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar versão futura</a></div>`
+      ? `<div class="geapa-board-notice" data-document-upcoming><strong>Nova versão publicada com vigência futura (${esc(item.upcomingVersion.officialDenomination || item.upcomingVersion.versionLabel)}):</strong> início da vigência em ${esc(formatBrDate(item.upcomingVersion.effectiveFrom))}. ${item.upcomingVersion.summary ? esc(item.upcomingVersion.summary) + ' ' : ''}${item.upcomingVersion.publicUrl ? `<a href="${esc(item.upcomingVersion.publicUrl)}" target="_blank" rel="noopener noreferrer">Consultar versão futura</a>` : ''}</div>`
       : '';
     const historyHtml = item.historicalVersions && item.historicalVersions.length
-      ? `<details class="geapa-document-history" data-document-history><summary>Versões históricas anteriores (${item.historicalVersions.length})</summary><ul>${item.historicalVersions.map(h => `<li><strong>${esc(h.officialDenomination || h.versionLabel || h.versionId)}</strong> · Histórica${h.effectiveFrom ? ` · Vigência: ${esc(formatBrDate(h.effectiveFrom))}` : ''}${h.summary ? ` — ${esc(h.summary)}` : ''}${h.officialSha256 ? ` · SHA-256: <code>${esc(h.officialSha256.slice(0, 16))}…</code>` : ''} · <a href="${esc(h.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir versão histórica</a></li>`).join('')}</ul></details>`
+      ? `<details class="geapa-document-history" data-document-history><summary>Versões históricas anteriores (${item.historicalVersions.length})</summary><ul>${item.historicalVersions.map(h => `<li><strong>${esc(h.versionNumber ? `v${h.versionNumber}` : (h.officialDenomination || h.versionLabel || h.versionId))}</strong> · Histórica${h.effectiveFrom ? ` · Vigência: ${esc(formatBrDate(h.effectiveFrom))}` : ''}${h.summary ? ` — ${esc(h.summary)}` : ''}${h.officialSha256 ? ` · SHA-256: <code>${esc(h.officialSha256.slice(0, 16))}…</code>` : ''}${h.publicUrl ? ` · <a href="${esc(h.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir versão histórica</a>` : ''}</li>`).join('')}</ul></details>`
       : '';
     const replacedHtml = item.replacedInstruments && item.replacedInstruments.length
       ? `<details class="geapa-document-history" data-document-replaced><summary>Instrumentos substituídos (${item.replacedInstruments.length})</summary><ul>${item.replacedInstruments.map(r => `<li><strong>${esc(r.title)} (${esc(r.code)})</strong> · Substituída${r.replacedEffectiveFrom ? ` em ${esc(formatBrDate(r.replacedEffectiveFrom))}` : ''}${r.versions.length ? ' · ' + r.versions.map(v => `<a href="${esc(v.publicUrl)}" target="_blank" rel="noopener noreferrer">${esc(v.officialDenomination || v.versionLabel)}</a>`).join(', ') : ''}</li>`).join('')}</ul></details>`
       : '';
-    return `<article class="geapa-record geapa-document-card" data-document-id="${esc(item.id)}" data-document-status="${esc(item.status)}"><div class="geapa-timeline-badge">${statusBadge(statusLabel, statusTone)}<small>${esc(item.type)} · ${esc(item.year)}</small></div><h3>${esc(item.title)}</h3>${metaParts.length ? `<p class="geapa-eyebrow">${esc(metaParts.join(' · '))}</p>` : ''}${pendingEffectiveHtml}${item.summary ? `<p class="geapa-record-text">${esc(item.summary)}</p>` : ''}${shaHtml}<div class="geapa-record-actions"><a class="secondary-button" href="${esc(item.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir documento público</a></div>${upcomingHtml}${historyHtml}${replacedHtml}</article>`;
+    const detailLink = item.publicSlug || item.structuredContent
+      ? `<a class="primary-button compact-button" href="#/documentos/${esc(item.publicSlug || item.id.toLowerCase())}">Ler documento no Portal</a>`
+      : '';
+    const externalLink = item.publicUrl
+      ? `<a class="secondary-button" href="${esc(item.publicUrl)}" target="_blank" rel="noopener noreferrer">Abrir documento público</a>`
+      : '';
+    return `<article class="geapa-record geapa-document-card" data-document-id="${esc(item.id)}" data-document-status="${esc(item.status)}" data-document-category="${esc(item.documentCategory || 'NORMATIVE')}"><div class="geapa-timeline-badge">${statusBadge(statusLabel, statusTone)}<small>${esc(item.type)} · ${esc(item.year)}</small></div><h3>${esc(item.title)}</h3>${metaParts.length ? `<p class="geapa-eyebrow">${esc(metaParts.join(' · '))}</p>` : ''}${pendingEffectiveHtml}${item.summary ? `<p class="geapa-record-text">${esc(item.summary)}</p>` : ''}${shaHtml}<div class="geapa-record-actions">${detailLink}${externalLink}</div>${upcomingHtml}${historyHtml}${replacedHtml}</article>`;
   }).join('');
 
-  return `<div class="geapa-record-grid">${cards}</div>`;
+  return `${filterBar}${guidanceRef}<div class="geapa-record-grid">${cards || '<p role="status">Nenhum documento publicado nesta categoria.</p>'}</div>`;
+}
+
+function statusTone(status: string): 'pending' | 'completed' {
+  return status === 'VIGENCIA_FUTURA' ? 'pending' : 'completed';
 }
 
 type Host = Window & {
@@ -563,6 +733,8 @@ type Host = Window & {
 
 let generation = 0;
 let shellHydrated = false;
+let selectedDocCategory = 'ALL';
+let cachedPublicDocs: PublicDocumentItem[] = [];
 const route = (): string => (typeof window === 'undefined' ? '' : (window as Host).PortalGeapaNavigation?.getRotaAtual() || '');
 const active = (): boolean => ['inicio', 'sobre', 'historia', 'normas', 'contato'].includes(route());
 
@@ -679,17 +851,19 @@ async function load(force = false): Promise<void> {
     } else if (currentRoute === 'normas') {
       const documents: PublicDocumentItem[] = await service.readPublicDocuments();
       if (epoch !== generation || route() !== 'normas') return;
+      cachedPublicDocs = documents;
+      const slug = typeof window !== 'undefined' ? resolvePublicDocumentSlug(window.location.hash) : '';
 
       el.innerHTML =
         header(
           'Documentos e normas',
-          'Instrumentos normativos e documentos públicos vigentes do GEAPA.',
+          'Instrumentos normativos, políticas institucionais e documentos públicos vigentes do GEAPA.',
           '<button type="button" data-public-refresh>Atualizar</button>',
           'normas-heading',
           'Área Pública'
         ) +
-        '<p class="geapa-board-notice">Instrumentos normativos públicos vigentes, publicações com vigência futura e versões históricas anteriores oficialmente consolidadas pelo Core.</p>' +
-        renderPublicDocumentsHtml(documents);
+        '<p class="geapa-board-notice">Documentos públicos vigentes, versões com vigência futura e histórico consolidado pelo Core.</p>' +
+        renderPublicDocumentsHtml(documents, { category: selectedDocCategory, slug });
     }
   } catch {
     if (epoch === generation && active()) {
@@ -717,8 +891,33 @@ if (typeof document !== 'undefined') {
     if (e.target.closest('[data-public-refresh]')) {
       shellHydrated = false;
       void load(true);
+      return;
+    }
+    const catBtn = e.target.closest<HTMLElement>('[data-public-doc-category]');
+    if (catBtn && route() === 'normas') {
+      selectedDocCategory = catBtn.dataset.publicDocCategory || 'ALL';
+      const el = document.getElementById('placeholder-content');
+      if (el) {
+        const slug = typeof window !== 'undefined' ? resolvePublicDocumentSlug(window.location.hash) : '';
+        el.innerHTML =
+          header(
+            'Documentos e normas',
+            'Instrumentos normativos, políticas institucionais e documentos públicos vigentes do GEAPA.',
+            '<button type="button" data-public-refresh>Atualizar</button>',
+            'normas-heading',
+            'Área Pública'
+          ) +
+          '<p class="geapa-board-notice">Documentos públicos vigentes, versões com vigência futura e histórico consolidado pelo Core.</p>' +
+          renderPublicDocumentsHtml(cachedPublicDocs, { category: selectedDocCategory, slug });
+      }
     }
   });
+
+  if (typeof window !== 'undefined') {
+    window.addEventListener('hashchange', () => {
+      if (route() === 'normas') void load();
+    });
+  }
 
   if (active()) void load();
 }
