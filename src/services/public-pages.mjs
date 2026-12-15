@@ -443,7 +443,7 @@ export async function readPublicTimeline() {
   return reader.getTimeline();
 }
 
-export async function readPublicDocuments() {
+export async function readPublicDocuments(_force = false) {
   const reader = await getReader();
   return reader.getDocuments();
 }

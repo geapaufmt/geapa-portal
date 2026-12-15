@@ -297,6 +297,7 @@ function renderInlineDraftEditor(m: NormManagementView, inst: NormInstrumentView
         </label>
         <label>Ordem pública<input name="publicOrder" type="number" min="0" max="999" value="${d?.publicOrder ?? inst.publicOrder ?? 100}" required></label>
       </div>
+      ${cat === 'POLICY' && !firstPublish ? '<p class="geapa-registry-hint">Políticas institucionais: alterações de visibilidade, modalidade de manifestação, público-alvo ou vínculo documental exigem natureza <strong>Material</strong> com referência de aprovação formal.</p>' : ''}
       <div class="geapa-registry-grid-3">
         <label>Slug público (opcional)<input name="publicSlug" maxlength="64" pattern="[a-z0-9][a-z0-9\\-]{1,62}[a-z0-9]" value="${esc(d?.publicSlug ?? inst.publicSlug ?? '')}"></label>
         <label>Documento principal (se anexo)

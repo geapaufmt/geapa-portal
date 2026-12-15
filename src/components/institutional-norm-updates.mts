@@ -847,6 +847,9 @@ export function mountNormManagement(
    } else if (res.state === 'COMPLETED') {
     const instId = res.instrumentId;
     onCommandSuccess?.(res);
+    if (res.publicUpdate === true || ['DOC_PUBLISH', 'DOC_ARCHIVE_OR_REVOKE'].includes(String(res.action || ''))) {
+     document.dispatchEvent(new CustomEvent('portal:public-content-updated'));
+    }
     closeModal();
     delete uploadedFiles.docRegister;
     delete uploadedFiles.docDraft;

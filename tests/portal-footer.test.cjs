@@ -44,8 +44,10 @@ function sampleInstitutional() {
     },
     channels: [
       { id: 'CH_PUB', purpose: 'PRINCIPAL_CONTACT', type: 'EMAIL', label: 'E-mail oficial', value: 'contato@example.org', description: '', order: 1 },
-      { id: 'CH_BOARD', visibility: 'BOARD', purpose: 'WHATSAPP_BOARD_GROUP', type: 'WHATSAPP_GROUP', label: 'Diretoria privado', value: 'https://chat.whatsapp.com/SECRET', description: '', order: 2 },
-      { id: 'CH_MEM', visibility: 'MEMBERS', showInPublic: false, purpose: 'MEMBERS_FORUM', type: 'LINK', label: 'Fórum interno', value: 'https://example.org/interno', description: '', order: 3 }
+      { id: 'CH_INSTA', purpose: 'PUBLIC_SOCIAL', type: 'INSTAGRAM', label: 'Instagram institucional', value: 'https://instagram.com/geapa', description: '', order: 2 },
+      { id: 'CH_ADDR', purpose: 'PHYSICAL_ADDRESS', type: 'ADDRESS', label: 'Sede acadêmica', value: 'Av. Alexandre Ferronato, 1200', description: '', order: 3 },
+      { id: 'CH_BOARD', visibility: 'BOARD', purpose: 'WHATSAPP_BOARD_GROUP', type: 'WHATSAPP_GROUP', label: 'Diretoria privado', value: 'https://chat.whatsapp.com/SECRET', description: '', order: 4 },
+      { id: 'CH_MEM', visibility: 'MEMBERS', showInPublic: false, purpose: 'MEMBERS_FORUM', type: 'LINK', label: 'Fórum interno', value: 'https://example.org/interno', description: '', order: 5 }
     ],
     customFields: []
   };
@@ -83,7 +85,11 @@ test('Public footer hides unpublished legal links, displays public channels only
 
   assert.equal(footer.dataset.footerVariant, 'public');
   assert.equal(footer.querySelector(':scope > span:first-child').textContent, 'GEAPA · UFMT — Câmpus Universitário de Sinop');
+  assert(footer.querySelector('img.geapa-footer-logo')?.getAttribute('src') === '/assets/icons/icon-192.png');
   assert(footer.textContent.includes('contato@example.org'));
+  assert(footer.textContent.includes('Instagram institucional'));
+  assert(footer.querySelector('svg.geapa-svg-icon'));
+  assert(!footer.innerHTML.includes('Alexandre Ferronato'));
   assert(!footer.innerHTML.includes('SECRET'));
   assert(!footer.innerHTML.includes('Fórum interno'));
   assert(footer.textContent.includes('v2026.12.15.1'));
@@ -133,5 +139,9 @@ test('Public and authenticated footers dynamically surface published policy link
 
   const css = fs.readFileSync(path.join(root, 'src/styles/design-system.css'), 'utf8');
   assert(css.includes('.portal-footer {') && css.includes('position: static;'));
+  assert(css.includes('@media (max-width: 899px)') && css.includes('@media (max-width: 599px)') && css.includes('@media (max-width: 359px)'));
+  assert(css.includes('.geapa-footer-identity') && css.includes('grid-column: 1 / -1'));
+  const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+  assert(!html.includes('secondary-button compact-button geapa-footer-changelog-btn'));
   dom.window.close();
 });
