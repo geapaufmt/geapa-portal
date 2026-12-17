@@ -11,6 +11,7 @@ import {
   hasOpenDialog,
   type StatusTone
 } from './design-system.mjs';
+import { checkedBlob } from './institutional-document-files.mjs';
 
 export interface ManifestationContentSection {
   id?: string;
@@ -46,6 +47,7 @@ export interface ManifestationDocView {
   versionBindingKey: string;
   contentSha256?: string | null;
   officialPdfSha256?: string | null;
+  officialFileId?: string | null;
   hasOfficialPdf?: boolean;
   publicSlug?: string | null;
   title: string;
@@ -86,7 +88,7 @@ export interface ManifestationStatusResponse {
 }
 
 type HostApi = {
-  apiGet?: (route: string, params?: Record<string, unknown>) => Promise<{ ok: boolean; data?: ManifestationStatusResponse; errorCode?: string; message?: string }>;
+  apiGet?: (route: string, params?: Record<string, unknown>) => Promise<{ ok: boolean; data?: any; errorCode?: string; message?: string }>;
   apiPost?: (route: string, params?: { payload: string }) => Promise<{ ok: boolean; data?: Record<string, unknown>; errorCode?: string; message?: string }>;
 };
 
@@ -155,6 +157,11 @@ export function renderDocumentBody(doc: ManifestationDocView): string {
   if (pdfHref) {
     parts.push(
       `<p class="geapa-manifestation-links"><a class="secondary-button compact-button" href="${esc(pdfHref)}" target="_blank" rel="noopener noreferrer">${icon('externalLink', 14)} <span>Abrir versão oficial completa</span></a></p>`
+    );
+  }
+  if (doc.hasOfficialPdf && doc.officialFileId) {
+    parts.push(
+      `<p class="geapa-manifestation-links"><button type="button" class="secondary-button compact-button" data-manifest-attachment-download="${esc(doc.instrumentId)}">${icon('fileCheck', 14)} <span>Baixar PDF oficial</span></button> <span class="geapa-detail-note" data-manifest-attachment-slot="${esc(doc.instrumentId)}" role="status"></span></p>`
     );
   }
   if (!parts.length) {
@@ -375,6 +382,42 @@ export function createDocumentManifestationController({
     modal.addEventListener('click', async ev => {
       const targetEl = ev.target instanceof Element ? ev.target : null;
       if (!targetEl || !lastStatus) return;
+      const dlBtn = targetEl.closest<HTMLButtonElement>('[data-manifest-attachment-download]');
+      if (dlBtn) {
+        const instId = dlBtn.dataset.manifestAttachmentDownload || '';
+        const doc = lastStatus.pending.find(d => d.instrumentId === instId);
+        const slot = ([...modal.querySelectorAll<HTMLElement>('[data-manifest-attachment-slot]')].find(el => el.dataset.manifestAttachmentSlot === instId)) || null;
+        if (!doc || !doc.versionId || !doc.officialFileId || !apiGet) return;
+        dlBtn.disabled = true;
+        if (slot) slot.textContent = 'Conferindo e preparando PDF…';
+        try {
+          const res = await apiGet('/documentos/manifestacoes/arquivo', {
+            instrumentId: doc.instrumentId,
+            versionId: doc.versionId,
+            fileId: doc.officialFileId
+          });
+          if (!res?.ok || !res.data) {
+            if (slot) slot.textContent = res?.message || 'Não foi possível obter o PDF oficial.';
+            return;
+          }
+          const d = res.data as { name: string; mime: string; size: number; sha256: string; contentBase64: string };
+          const blob = await checkedBlob(d);
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = d.name || `${doc.instrumentId}.pdf`;
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          setTimeout(() => URL.revokeObjectURL(url), 60000);
+          if (slot) slot.textContent = `Download preparado: ${d.name}`;
+        } catch (err) {
+          if (slot) slot.textContent = (err as Error)?.message || 'Falha ao validar o PDF oficial.';
+        } finally {
+          dlBtn.disabled = false;
+        }
+        return;
+      }
       if (targetEl.closest('[data-manifest-defer]')) {
         deferCurrent(lastStatus);
         return;

@@ -102,6 +102,10 @@ export function createDocumentManifestationsClient({
       const t = auth.capture();
       return call('documentManifestationSummary', {}, t);
     },
+    attachment: (payload: { instrumentId: string; versionId: string; fileId: string }) => {
+      const t = auth.capture();
+      return call<{ name: string; mime: string; size: number; sha256: string; contentBase64: string }>('documentManifestationAttachment', payload, t);
+    },
     record: async (payload: { operationId: string; items: unknown[]; subjectId?: string | null }) => {
       if (recording) fail('COMMAND_PENDING');
       recording = true;

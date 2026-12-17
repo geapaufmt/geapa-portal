@@ -29,6 +29,7 @@ test('Portal assets register 3C modules in dev and prod and mirror DEV/PROD adap
     assert.match(src, /\/documentos\/manifestacoes\/status/);
     assert.match(src, /\/documentos\/manifestacoes\/historico/);
     assert.match(src, /\/documentos\/manifestacoes\/registrar/);
+    assert.match(src, /\/documentos\/manifestacoes\/arquivo/);
     assert.match(src, /\/admin\/gestao-institucional\/manifestacoes\/resumo/);
   }
 });
@@ -74,6 +75,8 @@ test('3C Dialog renders unchecked choices by default, distinguishes modes, colle
         blocking: false,
         status: 'PENDING',
         revocable: false,
+        hasOfficialPdf: true,
+        officialFileId: 'F_PRIV_01',
         structuredContent: { sections: [{ heading: '1. Dados', body: 'Tratamento proporcional.' }] }
       },
       {
@@ -115,6 +118,7 @@ test('3C Dialog renders unchecked choices by default, distinguishes modes, colle
   assert.match(html, /Consentimento específico \(opcional\)/);
   assert.match(html, /Enviar convites opcionais sobre eventos/);
   assert.match(html, /Regras de uso\./);
+  assert.match(html, /data-manifest-attachment-download="DOC_PRIV"/);
 
   checkboxes[0].checked = true;
   checkboxes[1].checked = true;

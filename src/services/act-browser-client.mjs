@@ -140,6 +140,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
   if(route==='/meu-vinculo/notificacoes'){exact(params,[]);return specializedReaders.read({route,params});}
   if(route==='/documentos/manifestacoes/status'){exact(params,[]);return {ok:true,data:await documentManifestations.status()};}
   if(route==='/documentos/manifestacoes/historico'){exact(params,[]);return {ok:true,data:await documentManifestations.history()};}
+  if(route==='/documentos/manifestacoes/arquivo'){exact(params,['instrumentId','versionId','fileId']);return {ok:true,data:await documentManifestations.attachment(params)};}
   if(route==='/admin/gestao-institucional/manifestacoes/resumo'){exact(params,[]);return {ok:true,data:await documentManifestations.summary()};}
   if(route==='/meu-vinculo/notificacoes/leitura')fail('CONTRACT_NOT_AVAILABLE');
   const isDirectCycleCandidate=['/atividades/listar','/atividades/bundle','/atividades/detalhes-preload','/admin/atividades'].includes(route)&&(params?.catalogOnly===true||((params?.cycleId||params?.unclassified===true)&&!Object.hasOwn(params,'pageSize')&&!params.cursor&&!params.search&&!params.texto&&!params.semesterId&&!params.order&&!params.pageSize&&!params.statusOperacional&&!params.statusPublicacao&&!params.visibilidade&&!params.modelo&&!params.tipo&&!params.subtipo&&!params.pendencia&&!params.modo&&!params.filtros));
