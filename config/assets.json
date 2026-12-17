@@ -1226,6 +1226,30 @@
       "generated": "build/typescript/institutional-editor-client.mjs"
     },
     {
+      "url": "/assets/act-ui/document-manifestations-client.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/document-manifestations-client.mjs"
+    },
+    {
+      "url": "/assets/act-ui/document-manifestations-dialog.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/document-manifestations-dialog.mjs"
+    },
+    {
+      "url": "/assets/act-ui/member-manifestations-section.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/member-manifestations-section.mjs"
+    },
+    {
       "url": "/assets/act-ui/admin-navigation.mjs",
       "environments": [
         "dev",

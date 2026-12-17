@@ -22,6 +22,8 @@ export interface NormManifestationConfig {
  targetAudiences: string[];
  blockingEnforced: boolean;
  note?: string;
+ purposeId?: string | null;
+ purposeSummary?: string;
 }
 
 export interface NormActiveDraft {

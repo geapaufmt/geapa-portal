@@ -147,7 +147,7 @@ export function profilePatch(entries,details){
  return patch;
 }
 export function bindProfile(target,v,{save,reload,readCorrections,writeCorrections,isCurrent=()=>true}){
- let disposeCorrections=()=>{},geoHandle=null;const corrections=()=>{disposeCorrections();disposeCorrections=bindCorrections(target,v,{read:readCorrections,write:writeCorrections,isCurrent});};
+ let disposeCorrections=()=>{},disposeManifestations=()=>{},geoHandle=null;const corrections=()=>{disposeCorrections();disposeCorrections=bindCorrections(target,v,{read:readCorrections,write:writeCorrections,isCurrent});disposeManifestations();disposeManifestations=globalThis.PortalDocumentManifestations?.mountMemberManifestations?.(target,{isCurrent})||(()=>{});};
  function message(text){const el=target.querySelector('#profile-persistent-feedback');if(el){el.hidden=false;el.textContent=text;}}
  function bindViewButtons(){
   target.querySelectorAll('[data-profile-edit]').forEach(btn=>btn.addEventListener('click',edit));
@@ -163,7 +163,7 @@ export function bindProfile(target,v,{save,reload,readCorrections,writeCorrectio
  }
  function show(){if(!isCurrent())return;geoHandle?.destroy?.();geoHandle=null;target.dataset.editing='false';target.innerHTML=renderProfile(v);bindViewButtons();corrections();}
  function edit(){
-  if(!isCurrent())return;disposeCorrections();target.dataset.editing='true';target.innerHTML=profileEditHtml(v);
+  if(!isCurrent())return;disposeCorrections();disposeManifestations();target.dataset.editing='true';target.innerHTML=profileEditHtml(v);
   const form=target.querySelector('form');
   target.querySelector('[data-profile-cancel]').addEventListener('click',show);
   target.querySelector('[data-use-auth-email]')?.addEventListener('click',ev=>{
