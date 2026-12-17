@@ -1,15 +1,19 @@
 import {
   esc,
+  icon,
   callout,
   statusBadge,
   confirmAdministrative,
   emptyState,
   detailFacts,
   techDetails,
+  openDetailDialog,
+  closeDetailDialog,
   formatDateTimePtBr,
   type StatusTone
 } from './design-system.mjs';
-import type { ManifestationDocView } from './document-manifestations-dialog.mjs';
+import { checkedBlob } from './institutional-document-files.mjs';
+import type { ManifestationDocView, ManifestationStructuredContent } from './document-manifestations-dialog.mjs';
 
 const MEANING_LABELS: Record<string, string> = {
   TERMS_OF_USE_ACCEPTANCE: 'Aceite registrado dos Termos de Uso',
@@ -44,6 +48,16 @@ export interface MemberManifestationHistoryEntry {
   at: number;
   operationId: string;
   lifecycleStatus: 'ACTIVE' | 'DECLINED' | 'REVOKED' | 'SUPERSEDED_BY_MATERIAL_UPDATE' | 'DOCUMENT_INACTIVE' | 'HISTORY_ONLY';
+  canRevoke?: boolean;
+  accessLevel?: string;
+  versionReadable?: boolean;
+  canonicalFormat?: string | null;
+  structuredContent?: ManifestationStructuredContent | null;
+  summary?: string;
+  description?: string;
+  publicUrl?: string;
+  hasOfficialPdf?: boolean;
+  officialFileId?: string | null;
 }
 
 export interface MemberManifestationHistoryPayload {
@@ -72,17 +86,19 @@ export function lifecycleMeta(status: MemberManifestationHistoryEntry['lifecycle
 }
 
 export function renderMemberManifestationsHtml(data: MemberManifestationHistoryPayload): string {
-  const pending = (data.activeDocuments || []).filter(d => d.status === 'PENDING');
+  const pending = data.enabled ? (data.activeDocuments || []).filter(d => d.status === 'PENDING') : [];
   if (!data.enabled && !data.history?.length) {
     return `<h3 class="profile-section-title">7. Manifestações documentais e consentimentos</h3>
       <p class="section-note">Nenhuma manifestação documental publicada ou registrada para esta conta até o momento.</p>`;
   }
 
-  const activeConsentMap = new Map(
-    (data.activeDocuments || [])
-      .filter(d => d.revocable && d.latestRecord?.id)
-      .map(d => [d.latestRecord!.id, d])
-  );
+  const activeConsentMap = data.enabled
+    ? new Map(
+        (data.activeDocuments || [])
+          .filter(d => d.revocable && d.latestRecord?.id)
+          .map(d => [d.latestRecord!.id, d])
+      )
+    : new Map<string, ManifestationDocView>();
 
   const pendingBanner = pending.length
     ? callout({
@@ -98,8 +114,12 @@ export function renderMemberManifestationsHtml(data: MemberManifestationHistoryP
     ? `<div class="geapa-manifestation-history-list">${data.history
         .map(entry => {
           const meta = lifecycleMeta(entry.lifecycleStatus);
-          const revocableDoc = activeConsentMap.get(entry.id) || null;
+          const revocableDoc = data.enabled && entry.canRevoke !== false ? (activeConsentMap.get(entry.id) || null) : null;
           const ver = entry.versionNumber ? `v${entry.versionNumber}` : entry.versionLabel;
+          const canReadVersion = entry.versionReadable === true;
+          const readAction = canReadVersion
+            ? `<button type="button" class="secondary-button compact-button" data-manifest-read-version="${esc(entry.id)}">${icon('fileCheck', 14)} <span>Ler versão manifestada</span></button>`
+            : '<span class="geapa-detail-note">Conteúdo desta versão protegido por restrição de acesso atual.</span>';
           return `<article class="geapa-manifestation-history-item" data-manifest-history-id="${esc(entry.id)}">
             <header class="geapa-record-head">
               <div>
@@ -113,9 +133,9 @@ export function renderMemberManifestationsHtml(data: MemberManifestationHistoryP
               ...(entry.purposeSummary ? [['Finalidade específica', entry.purposeSummary] as const] : [])
             ])}
             ${techDetails('Comprovante técnico da manifestação', [['Recibo operacional', entry.operationId]])}
-            ${revocableDoc
-              ? `<div class="profile-form-actions"><button type="button" class="secondary-button compact-button" data-manifest-revoke="${esc(revocableDoc.instrumentId)}">Revogar consentimento específico</button></div>`
-              : ''}
+            <div class="profile-form-actions">${readAction}${revocableDoc
+              ? `<button type="button" class="secondary-button compact-button" data-manifest-revoke="${esc(revocableDoc.instrumentId)}">Revogar consentimento específico</button>`
+              : ''}</div>
           </article>`;
         })
         .join('')}</div>`
@@ -126,6 +146,40 @@ export function renderMemberManifestationsHtml(data: MemberManifestationHistoryP
     ${pendingBanner}
     <div data-member-manifest-feedback role="status" aria-live="polite"></div>
     ${rowsHtml}`;
+}
+
+function renderVersionStructuredHtml(entry: MemberManifestationHistoryEntry): string {
+  const parts: string[] = [];
+  if (entry.summary) {
+    parts.push(`<p class="geapa-manifestation-summary"><strong>Síntese desta edição:</strong> ${esc(entry.summary)}</p>`);
+  } else if (entry.description) {
+    parts.push(`<p class="geapa-manifestation-summary">${esc(entry.description)}</p>`);
+  }
+  const sc = entry.structuredContent;
+  if (sc?.preamble) {
+    parts.push(`<p class="geapa-manifestation-preamble">${esc(sc.preamble)}</p>`);
+  }
+  if (Array.isArray(sc?.sections) && sc.sections.length) {
+    parts.push(
+      sc.sections
+        .map(sec => `<div class="geapa-manifestation-section">
+          <h4>${esc(sec.heading)}</h4>
+          ${sec.body ? `<p>${esc(sec.body)}</p>` : ''}
+          ${Array.isArray(sec.items) && sec.items.length ? `<ul>${sec.items.map(it => `<li>${esc(it)}</li>`).join('')}</ul>` : ''}
+          ${Array.isArray(sec.links) && sec.links.length ? `<p class="geapa-manifestation-links">${sec.links.map(l => `<a href="${esc(l.href)}" target="_blank" rel="noopener noreferrer">${esc(l.label)}</a>`).join(' · ')}</p>` : ''}
+        </div>`)
+        .join('')
+    );
+  }
+  if (entry.hasOfficialPdf && entry.officialFileId) {
+    parts.push(`<p class="geapa-manifestation-links"><button type="button" class="secondary-button compact-button" data-manifest-history-pdf="${esc(entry.id)}">${icon('fileCheck', 14)} <span>Baixar PDF oficial</span></button> <span class="geapa-detail-note" data-manifest-history-pdf-slot role="status"></span></p>`);
+  } else if (entry.publicUrl && /^https:\/\//i.test(entry.publicUrl)) {
+    parts.push(`<p class="geapa-manifestation-links"><a class="secondary-button compact-button" href="${esc(entry.publicUrl)}" target="_blank" rel="noopener noreferrer">${icon('externalLink', 14)} <span>Abrir versão oficial completa</span></a></p>`);
+  }
+  if (!parts.length) {
+    parts.push('<p class="geapa-detail-note">Versão registrada conforme histórico documental desta edição.</p>');
+  }
+  return parts.join('');
 }
 
 export function mountMemberManifestations(
@@ -169,6 +223,71 @@ export function mountMemberManifestations(
 
       section.querySelector('[data-member-manifest-open-pending]')?.addEventListener('click', () => {
         void host.PortalDocumentManifestations?.openPending(true);
+      });
+
+      section.querySelectorAll<HTMLButtonElement>('[data-manifest-read-version]').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const entryId = btn.dataset.manifestReadVersion || '';
+          const entry = latestData?.history.find(h => h.id === entryId);
+          if (!entry || entry.versionReadable !== true) return;
+          const ver = entry.versionNumber ? `v${entry.versionNumber}` : entry.versionLabel;
+          const modal = document.createElement('div');
+          modal.className = 'modal-backdrop';
+          modal.hidden = true;
+          modal.dataset.manifestVersionReader = entry.id;
+          modal.innerHTML = `<section class="modal-panel geapa-manifestation-modal" role="dialog" aria-modal="true" aria-labelledby="geapa-manifest-ver-title">
+            <header class="modal-topbar">
+              <div>
+                <h2 id="geapa-manifest-ver-title">${esc(entry.documentTitle)} (${esc(ver)})</h2>
+                <p class="geapa-detail-note">${esc(meaningLabel(entry.meaning))} · Registrado em ${esc(formatDateTimePtBr(entry.at) || '—')}</p>
+              </div>
+              <button type="button" class="secondary-button compact-button" data-admin-modal-close aria-label="Fechar leitura da versão">Fechar</button>
+            </header>
+            <div class="geapa-manifestation-reader-body">${renderVersionStructuredHtml(entry)}</div>
+          </section>`;
+          document.body.append(modal);
+          const pdfBtnEl = modal.querySelector<HTMLButtonElement>('[data-manifest-history-pdf]');
+          pdfBtnEl?.addEventListener('click', async () => {
+            const slot = modal.querySelector<HTMLElement>('[data-manifest-history-pdf-slot]');
+            if (!entry.officialFileId) return;
+            pdfBtnEl.disabled = true;
+            if (slot) slot.textContent = 'Baixando PDF oficial…';
+            try {
+              const res = await host.PortalGeapaApi!.apiGet('/documentos/manifestacoes/arquivo', {
+                instrumentId: entry.instrumentId,
+                versionId: entry.versionId,
+                fileId: entry.officialFileId
+              });
+              if (!res?.ok || !res.data) {
+                if (slot) slot.textContent = res?.message || 'Não foi possível obter o PDF oficial.';
+                return;
+              }
+              const payload = res.data as unknown as { name: string; mime: string; size: number; sha256: string; contentBase64: string };
+              const blob = await checkedBlob(payload);
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement('a');
+              a.href = url;
+              a.download = payload.name || 'documento-oficial.pdf';
+              a.rel = 'noopener noreferrer';
+              document.body.append(a);
+              a.click();
+              a.remove();
+              setTimeout(() => URL.revokeObjectURL(url), 60000);
+              if (slot) slot.textContent = 'PDF verificado e baixado.';
+            } catch {
+              if (slot) slot.textContent = 'Não foi possível baixar ou validar o PDF oficial.';
+            } finally {
+              pdfBtnEl.disabled = false;
+            }
+          });
+          openDetailDialog(modal, () => {
+            modal.remove();
+          });
+          modal.querySelector<HTMLButtonElement>('[data-admin-modal-close]')?.addEventListener('click', () => {
+            closeDetailDialog(modal, true);
+            modal.remove();
+          });
+        });
       });
 
       section.querySelectorAll<HTMLButtonElement>('[data-manifest-revoke]').forEach(btn => {

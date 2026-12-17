@@ -171,6 +171,10 @@
     document.addEventListener('portal:justificativas-atualizadas', function atualizarJustificativas() {
       invalidarCacheJustificativas();
     });
+    document.addEventListener('portal:document-manifestations-updated', function limparCacheManifestacoes() {
+      estado.cache = {};
+      leituraTelaGeracao++;
+    });
     document.addEventListener('portal:open-presentation-regularize', function abrirRegularizacaoAtividade(evento) {
       var idAtividade = evento.detail && evento.detail.idAtividade;
       var idApresentacao = evento.detail && evento.detail.idApresentacao;
@@ -313,10 +317,17 @@
           return buscarTela(Object.assign({},definicao,{cursor:null,leituraGeracao:leituraTelaGeracao}),container,String(cacheKey).replace(/cursor=[^&]*/,'cursor=null'),emSegundoPlano,timingHooks,managementTiming);
         }
         publicarTimingLeituraGestaoApresentacoesDev_(managementTiming);
+        if (global.PortalDocumentManifestations?.isManifestationBlockedResult?.(erro)) {
+          invalidarCachePortal([definicao.endpoint]);
+          renderizarBase(container, definicao, global.PortalDocumentManifestations.renderRestrictionNotice());
+          if (typeof hooks.onError === 'function') hooks.onError(erro);
+          return false;
+        }
         if (emSegundoPlano&&!['admin-justificativas','minhas-apresentacoes'].includes(definicao.idRota)) {
           return;
         }
 
+        if (!erro || erro.code !== 'STALE_REVISION') { /* noop preserve flow */ }
         renderizarBase(
           container,
           definicao,
@@ -1850,10 +1861,10 @@
     var panel=holder.querySelector('[data-material-history-panel]'),previous=more?historicosMaterial[id]:null,gen=historicoMaterialGeneration;if(holder.dataset.loading==='1')return;holder.dataset.loading='1';panel.textContent='Carregando histórico...';
     api.apiGet('/v2/apresentacoes/material/historico',Object.assign({idApresentacao:id},previous&&previous.proximos?{cursors:previous.proximos}:{})).then(function(answer){if(gen!==historicoMaterialGeneration||!holder.isConnected)return;if(!answer.ok)throw Error(answer.message||'Não foi possível carregar o histórico.');var entries={},labels={MATERIAL_ENVIADO:'Material enviado',MATERIAL_REENVIADO:'Material reenviado',MATERIAL_ANALISADO:'Material analisado',RECEBIMENTO_DEFINITIVO:'Recebimento definitivo',OPORTUNIDADE_CORRECAO:'Oportunidade de correção',MATERIAL_REGULARIZADO:'Material regularizado'},outcomes={VALID:'Válido',CORRECTABLE_DEFECT:'Correção solicitada',INVALID:'Inválido',INSUFFICIENT_EVIDENCE:'Evidência insuficiente',AWAITING_NOTICE:'Aguardando ciência',OPEN:'Aberta',ANSWERED:'Respondida',CLOSED:'Encerrada',EXPIRED:'Prazo encerrado',EXCEPTION:'Regularização excepcional',VALID_RECEIPTS:'Recebimentos válidos'};
       (previous&&previous.itens||[]).concat(answer.data.itens).forEach(function(v){entries[v.id]=v;});var rows=Object.values(entries).sort(function(a,b){return b.data.localeCompare(a.data)||a.id.localeCompare(b.id)});historicosMaterial[id]={itens:rows,proximos:answer.data.proximos};
-      panel.innerHTML=rows.length?'<ol>'+rows.map(function(v){var date=v.data?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba',dateStyle:'short',timeStyle:'short'}).format(new Date(v.data)):'Data não informada',extra=[outcomes[v.resultado]||outcomes[v.estado]||outcomes[v.fundamento]||'',v.descricao||'',v.prazo?'Prazo: '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(new Date(v.prazo)):''].filter(Boolean).join(' — ');return '<li><strong>'+ui.escaparHtml(labels[v.tipo]||'Registro de material')+'</strong> · '+ui.escaparHtml(date)+(extra?'<p>'+ui.escaparHtml(extra)+'</p>':'')+'</li>';}).join('')+'</ol>':'<p>Nenhum registro de material.</p>';if(answer.data.proximos)panel.innerHTML+='<button type="button" class="secondary-button" data-material-history-more>Carregar mais</button>';
+      panel.innerHTML=rows.length?'<ol>'+rows.map(function(v){var date=v.data?new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba',dateStyle:'short',timeStyle:'short'}).format(new Date(v.data)):'Data não informada',pa=v.publicAvailabilityAuthorization?'Disponibilização pública: '+(v.publicAvailabilityAuthorization.authorized?'Autorizada':'Não autorizada'):'',extra=[outcomes[v.resultado]||outcomes[v.estado]||outcomes[v.fundamento]||'',v.descricao||'',pa,v.prazo?'Prazo: '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(new Date(v.prazo)):''].filter(Boolean).join(' — ');return '<li><strong>'+ui.escaparHtml(labels[v.tipo]||'Registro de material')+'</strong> · '+ui.escaparHtml(date)+(extra?'<p>'+ui.escaparHtml(extra)+'</p>':'')+'</li>';}).join('')+'</ol>':'<p>Nenhum registro de material.</p>';if(answer.data.proximos)panel.innerHTML+='<button type="button" class="secondary-button" data-material-history-more>Carregar mais</button>';
     }).catch(function(error){if(gen===historicoMaterialGeneration&&holder.isConnected)panel.textContent=error.message||'Não foi possível carregar o histórico.';}).finally(function(){holder.dataset.loading='0';});
   }
-  function linkMaterialCanonico(item) {return '<span class="muted-inline">' + ui.escaparHtml([montarEstadoEntregavel('slide',item.statusMaterial),item.mensagemMaterial||'',item.prazoCorrecao?'Prazo autorizado: '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(new Date(item.prazoCorrecao)):'' ].filter(Boolean).join(' ')) + '</span><button type="button" class="secondary-button compact-button presentation-material-link" data-portal-v2-action="abrir-material-canonico" data-id-apresentacao="' + ui.escaparHtml(item.idApresentacao) + '">Abrir slide</button>';}
+  function linkMaterialCanonico(item) {var paLabel=item.publicAvailabilityAuthorization?(item.publicAvailabilityAuthorization.authorized?'Disponibilização pública autorizada pelo titular':'Disponibilização pública não autorizada pelo titular'):'';return '<span class="muted-inline">' + ui.escaparHtml([montarEstadoEntregavel('slide',item.statusMaterial),paLabel,item.mensagemMaterial||'',item.prazoCorrecao?'Prazo autorizado: '+new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(new Date(item.prazoCorrecao)):'' ].filter(Boolean).join(' · ')) + '</span><button type="button" class="secondary-button compact-button presentation-material-link" data-portal-v2-action="abrir-material-canonico" data-id-apresentacao="' + ui.escaparHtml(item.idApresentacao) + '">Abrir slide</button>';}
   var arquivosAbertos=[];
   function clearArquivosAbertos(evento){if(ehSuspensaoTransitoria(evento))return;arquivosAbertos.forEach(function(url){URL.revokeObjectURL(url)});arquivosAbertos=[];}
   document.addEventListener('portal:act-session-cleared',clearArquivosAbertos);
@@ -2879,6 +2890,19 @@
       return;
     }
 
+    var pa = item.publicAvailabilityPolicy && item.publicAvailabilityPolicy.enabled === true && item.publicAvailabilityPolicy.policyAvailable === true ? item.publicAvailabilityPolicy.document : null;
+    var paBlock = pa
+      ? [
+          '<fieldset class="geapa-manifestation-choices" data-material-public-availability>',
+          '<legend>' + ui.escaparHtml(pa.title || 'Disponibilização pública do material') + (pa.versionNumber ? ' (v' + ui.escaparHtml(pa.versionNumber) + ')' : '') + '</legend>',
+          pa.purposeSummary ? '<p class="muted-inline">' + ui.escaparHtml(pa.purposeSummary) + '</p>' : '',
+          pa.note ? '<p class="muted-inline">' + ui.escaparHtml(pa.note) + '</p>' : '',
+          '<label class="geapa-checkbox-row"><input type="radio" name="disponibilizacaoPublica" value="SIM" required> <span>Sim — Autorizo a disponibilização pública deste material após validação.</span></label>',
+          '<label class="geapa-checkbox-row"><input type="radio" name="disponibilizacaoPublica" value="NAO" required> <span>Não — Não autorizo a disponibilização pública deste material.</span></label>',
+          '</fieldset>'
+        ].join('')
+      : '';
+
     abrirModalBase('Slide/material da apresentacao', [
       '<form class="readonly-form" data-portal-v2-form="material">',
       item.canonicalCorrectionNotice ? '<p class="presentation-pendency-text">' + ui.escaparHtml(item.mensagemMaterial || '') + '</p><label><input type="checkbox" name="cienciaCorrecao" required>Li a orientação e o prazo autorizado até ' + ui.escaparHtml(new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(new Date(item.canonicalCorrectionNotice.dueAt))) + '.</label>' : '',
@@ -2889,6 +2913,7 @@
       '<label>Observacoes',
       '<textarea name="observacoes" rows="4"></textarea>',
       '</label>',
+      paBlock,
       '<p class="muted-inline">Envie o slide ou material que sera usado na sua apresentacao. Formatos: PDF, PPT, PPTX e ODP.</p>',
       '<div class="presentation-card-actions">',
       '<button type="submit">Enviar</button>',
@@ -3332,11 +3357,30 @@
       return;
     }
 
+    var sourcePre = estado.itensPorId[dados.get('idApresentacao')];
+    var paDoc = sourcePre && sourcePre.publicAvailabilityPolicy && sourcePre.publicAvailabilityPolicy.enabled === true && sourcePre.publicAvailabilityPolicy.policyAvailable === true ? sourcePre.publicAvailabilityPolicy.document : null;
+    var paChoice = paDoc ? String(dados.get('disponibilizacaoPublica') || '') : '';
+    if (paDoc && paChoice !== 'SIM' && paChoice !== 'NAO') {
+      mostrarErroModal('Selecione se autoriza ou não a disponibilização pública deste material.', form, {
+        disponibilizacaoPublica: 'Escolha Sim ou Não antes de enviar.'
+      });
+      return;
+    }
+
     ui.mostrarLoading('Lendo arquivo...');
     lerArquivoBase64(arquivo)
       .then(function enviar(conteudoBase64) {
         var source=estado.itensPorId[dados.get('idApresentacao')],notice=source&&source.canonicalCorrectionNotice?{correctionNotice:Object.assign({},source.canonicalCorrectionNotice,{acknowledged:dados.get('cienciaCorrecao')==='on'})}:{};
-        return executarPostApresentacao('/v2/apresentacoes/material/registrar', Object.assign(notice, {
+        var extra = paDoc ? Object.assign({}, notice, {
+          publicAvailability: Object.assign({
+            authorized: paChoice === 'SIM',
+            instrumentId: paDoc.instrumentId,
+            versionId: paDoc.versionId,
+            versionBindingKey: paDoc.versionBindingKey,
+            purposeId: paDoc.purposeId
+          }, paDoc.versionNumber ? { versionNumber: paDoc.versionNumber } : {})
+        }) : notice;
+        return executarPostApresentacao('/v2/apresentacoes/material/registrar', Object.assign(extra, {
           idApresentacao: dados.get('idApresentacao'),
           nomeArquivoOriginal: arquivo.name,
           mimeType: arquivo.type || '',
@@ -4851,4 +4895,13 @@
   } else {
     iniciar();
   }
+  global.PortalDocumentManifestations?.watchRestoration?.({
+    container: function () { return document.getElementById('placeholder-content'); },
+    isCurrent: function () { return Boolean(estado.rotaAtual && ROTAS[estado.rotaAtual] && !estado.carregando); },
+    onRestore: function () {
+      if (estado.rotaAtual && ROTAS[estado.rotaAtual]) {
+        carregarTela(estado.rotaAtual);
+      }
+    }
+  });
 })(window);

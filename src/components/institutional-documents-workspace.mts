@@ -532,6 +532,7 @@ export function parseStructuredSections(form: HTMLFormElement): NormStructuredCo
 export interface ManifestationSummaryView {
   enabled: boolean;
   blockingEnforced: boolean;
+  denominatorScope?: string;
   itemsByInstrument: Record<string, {
     instrumentId: string;
     versionId: string;
@@ -542,10 +543,16 @@ export interface ManifestationSummaryView {
     declinedCount: number;
     revokedCount: number;
     pendingCount: number;
+    formerlyCoveredCount?: number;
+    denominatorScope?: string;
+    unenumerableAudiences?: string[];
   }>;
 }
 
-export function renderManifestationSummaryPanel(summary: ManifestationSummaryView | null | undefined): string {
+export function renderManifestationSummaryPanel(
+  summary: ManifestationSummaryView | null | undefined,
+  titleByInstrumentId: Record<string, string> = {}
+): string {
   if (!summary || !summary.enabled) return '';
   const items = Object.values(summary.itemsByInstrument || {});
   if (!items.length) return '';
@@ -554,32 +561,49 @@ export function renderManifestationSummaryPanel(summary: ManifestationSummaryVie
       covered: acc.covered + (it.coveredCount || 0),
       confirmed: acc.confirmed + (it.confirmedCount || 0),
       pending: acc.pending + (it.pendingCount || 0),
-      declinedOrRevoked: acc.declinedOrRevoked + (it.declinedCount || 0) + (it.revokedCount || 0)
+      declined: acc.declined + (it.declinedCount || 0),
+      revoked: acc.revoked + (it.revokedCount || 0),
+      formerlyCovered: acc.formerlyCovered + (it.formerlyCoveredCount || 0)
     }),
-    { covered: 0, confirmed: 0, pending: 0, declinedOrRevoked: 0 }
+    { covered: 0, confirmed: 0, pending: 0, declined: 0, revoked: 0, formerlyCovered: 0 }
   );
   const perDocHtml = items
-    .map(it => `<article class="geapa-manifestation-summary-card">
-      <strong>${esc(it.instrumentId)} ${it.versionNumber ? `(v${esc(it.versionNumber)})` : ''}</strong>
-      ${metrics([
-        ['Abrangidos', it.coveredCount],
-        ['Confirmados', it.confirmedCount],
-        ['Pendentes', it.pendingCount],
-        ['Recusados / Revogados', (it.declinedCount || 0) + (it.revokedCount || 0)]
-      ])}
-    </article>`)
+    .map(it => {
+      const displayTitle = titleByInstrumentId[it.instrumentId] || it.instrumentId;
+      const metricsList: Array<[string, number]> = [
+        ['Abrangidos atualmente', it.coveredCount || 0],
+        ['Confirmados', it.confirmedCount || 0],
+        ['Pendentes', it.pendingCount || 0],
+        ['Recusados', it.declinedCount || 0],
+        ['Revogados', it.revokedCount || 0]
+      ];
+      if ((it.formerlyCoveredCount || 0) > 0) {
+        metricsList.push(['Respondentes anteriores (fora do público atual)', it.formerlyCoveredCount || 0]);
+      }
+      return `<article class="geapa-manifestation-summary-card">
+      <strong>${esc(displayTitle)} ${it.versionNumber ? `(v${esc(it.versionNumber)})` : ''}</strong>
+      ${metrics(metricsList)}
+    </article>`;
+    })
     .join('');
+
+  const totalMetrics: Array<[string, number]> = [
+    ['Documentos ativos com manifestação', items.length],
+    ['Vínculos atualmente abrangidos (soma)', totals.covered],
+    ['Manifestações confirmadas', totals.confirmed],
+    ['Pendências abertas', totals.pending],
+    ['Consentimentos recusados', totals.declined],
+    ['Consentimentos revogados', totals.revoked]
+  ];
+  if (totals.formerlyCovered > 0) {
+    totalMetrics.push(['Respondentes fora do público atual', totals.formerlyCovered]);
+  }
 
   return detailSection(
     'Manifestações institucionais (totais agregados sem dados pessoais)',
     `<p class="geapa-detail-note">Contadores estritamente agregados (${summary.blockingEnforced ? 'restrições proporcionais ativas nos Termos aplicáveis' : 'modo não bloqueante'}). Nenhuma identidade nominal individual é exposta nesta visão.</p>
-     ${metrics([
-       ['Documentos ativos com manifestação', items.length],
-       ['Vínculos abrangidos (soma)', totals.covered],
-       ['Manifestações confirmadas', totals.confirmed],
-       ['Pendências abertas', totals.pending],
-       ['Consentimentos recusados / revogados', totals.declinedOrRevoked]
-     ])}
+     <p class="geapa-detail-note">Escopo do denominador: considera apenas vínculos autenticados e sessões ativas de ingresso elegíveis no diretório atual; visitantes públicos não autenticados e contas sem vínculo não são enumeráveis no Firestore. Adiamentos permanecem como pendentes.</p>
+     ${metrics(totalMetrics)}
      <div class="geapa-manifestation-summary-grid">${perDocHtml}</div>`
   );
 }

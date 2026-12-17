@@ -1,4 +1,5 @@
 import {esc,icon,header,badge,statusBadge,detailFacts,detailSection,openDetailDialog,closeDetailDialog,textMatches} from './design-system.mjs';
+import {isManifestationBlockedResult,renderManifestationRestrictionNotice,watchManifestationRestoration} from './document-manifestations-dialog.mjs';
 
 export type Axis={
  code:string;
@@ -341,7 +342,12 @@ async function load(){
   let data:Directory;
   if(admin){
    const r=await (window as Host).PortalGeapaApi?.apiGet('/admin/eixos-tematicos',{});
-   if(!r?.ok)throw Error(r?.message||'Não foi possível autorizar a consulta.');
+   if(!r?.ok){
+    if(isManifestationBlockedResult(r)){
+     throw Object.assign(Error(r?.message||'Acesso restrito por manifestação pendente.'),{code:(r as {errorCode?:string;code?:string})?.errorCode||(r as {errorCode?:string;code?:string})?.code||'DOCUMENT_MANIFESTATION_REQUIRED'});
+    }
+    throw Error(r?.message||'Não foi possível autorizar a consulta.');
+   }
    data=r.data;
    need(data.validUntil&&data.validUntil>Date.now());
   }else{
@@ -366,6 +372,10 @@ async function load(){
  }
  catch(e){
   if(epoch===generation){
+   if(isManifestationBlockedResult(e)){
+    el.innerHTML=renderManifestationRestrictionNotice();
+    return;
+   }
    el.innerHTML='<p role="alert">'+esc(e instanceof Error?e.message:'Consulta indisponível.')+'</p><button type="button" data-axis-refresh>Tentar novamente</button>';
   }
  }
@@ -632,5 +642,7 @@ if(typeof document!=='undefined'){
   }
  });
  
+ watchManifestationRestoration({container:()=>document.getElementById('placeholder-content'),isCurrent:()=>active(),onRestore:()=>{if(active())void load();}});
+
  if(active())void load();
 }

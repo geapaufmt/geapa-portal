@@ -318,17 +318,29 @@ export function createDocumentManifestationController({
   let inFlightOperation: { sig: string; operationId: string } | null = null;
   let loading = false;
 
+  let pendingUnblockEmit = false;
+
   const pendingSignature = (st: ManifestationStatusResponse): string =>
     getScopeKey() + '|' + (st.pending || []).map(d => `${d.instrumentId}:${d.versionBindingKey}`).join(',');
 
-  function closeModal() {
+  function finalizeClosedModal() {
     displayedKey = '';
+    if (pendingUnblockEmit) {
+      pendingUnblockEmit = false;
+      document.dispatchEvent(new CustomEvent('portal:document-manifestations-updated', {
+        detail: { status: lastStatus, blocked: false }
+      }));
+    }
+  }
+
+  function closeModal() {
     if (activeDialog) {
       const target = activeDialog;
       activeDialog = undefined;
       closeDetailDialog(target, true);
       target.remove();
     }
+    finalizeClosedModal();
   }
 
   function deferCurrent(st: ManifestationStatusResponse) {
@@ -382,12 +394,12 @@ export function createDocumentManifestationController({
     document.body.append(backdrop);
     activeDialog = backdrop;
     openDetailDialog(backdrop, () => {
-      displayedKey = '';
       if (activeDialog === backdrop) activeDialog = undefined;
       backdrop.remove();
       if (lastStatus?.enabled && lastStatus.pending.length > 0) {
         deferredKey = pendingSignature(lastStatus);
       }
+      finalizeClosedModal();
     });
     bindModal(backdrop, st);
   }
@@ -495,8 +507,10 @@ export function createDocumentManifestationController({
         deferredKey = '';
         const data = (res.data || {}) as { status?: ManifestationStatusResponse; operationId?: string; recorded?: Array<unknown> };
         const nextStatus = data.status || null;
-        document.dispatchEvent(new CustomEvent('portal:document-manifestations-updated', { detail: data }));
+        if (nextStatus) lastStatus = nextStatus;
+        const nextBlocked = Boolean(nextStatus?.restrictions?.blocked);
         if (nextStatus && nextStatus.enabled && nextStatus.pending.length > 0) {
+          pendingUnblockEmit = !nextBlocked;
           const receipt = receiptBox({
             title: 'Manifestação registrada',
             items: [
@@ -505,8 +519,17 @@ export function createDocumentManifestationController({
             ]
           });
           renderIntoDialog(nextStatus, { feedbackHtml: receipt });
+          if (nextBlocked) {
+            document.dispatchEvent(new CustomEvent('portal:document-manifestations-updated', {
+              detail: { ...data, blocked: true }
+            }));
+          }
         } else {
+          pendingUnblockEmit = false;
           closeModal();
+          document.dispatchEvent(new CustomEvent('portal:document-manifestations-updated', {
+            detail: { ...data, blocked: nextBlocked }
+          }));
         }
       } finally {
         modal.removeAttribute('aria-busy');
@@ -523,11 +546,17 @@ export function createDocumentManifestationController({
     if (loading && !forceOpen) return lastStatus;
     loading = true;
     try {
+      const wasBlocked = Boolean(lastStatus?.restrictions?.blocked);
       const res = await apiGet('/documentos/manifestacoes/status', {});
       if (!res?.ok || !res.data) return null;
       lastStatus = res.data;
       if (!res.data.enabled || !res.data.pending?.length) {
         closeModal();
+        if (wasBlocked && !res.data.restrictions?.blocked) {
+          document.dispatchEvent(new CustomEvent('portal:document-manifestations-updated', {
+            detail: { status: res.data, blocked: false }
+          }));
+        }
         return res.data;
       }
       const sig = pendingSignature(res.data);
@@ -553,7 +582,71 @@ export function createDocumentManifestationController({
     closeModal();
   }
 
-  return { refreshStatus, clearSessionState, closeModal };
+  return {
+    refreshStatus,
+    clearSessionState,
+    closeModal,
+    isBlocked: () => Boolean(lastStatus?.restrictions?.blocked)
+  };
+}
+
+export function isManifestationBlockedResult(value: unknown): boolean {
+  if (!value || typeof value !== 'object') return false;
+  const v = value as { code?: unknown; errorCode?: unknown; reasonCode?: unknown };
+  return v.code === 'DOCUMENT_MANIFESTATION_REQUIRED' ||
+    v.errorCode === 'DOCUMENT_MANIFESTATION_REQUIRED' ||
+    v.reasonCode === 'DOCUMENT_MANIFESTATION_REQUIRED';
+}
+
+export function renderManifestationRestrictionNotice(
+  opts: { title?: string; message?: string; actionLabel?: string } = {}
+): string {
+  return `<div data-manifestation-blocked-notice="true">${callout({
+    tone: 'pending',
+    title: opts.title || 'Aceite pendente dos Termos de Uso',
+    message:
+      opts.message ||
+      'Esta área operacional aguarda seu aceite da versão vigente dos Termos de Uso. Seus dados pessoais, correções, frequência, justificativas e envios de apresentação permanecem liberados.',
+    actionHtml: `<button type="button" class="primary-button compact-button" data-open-pending-manifestations>${esc(opts.actionLabel || 'Revisar e aceitar Termos')}</button>`,
+    role: 'status'
+  })}</div>`;
+}
+
+export function bindManifestationRestrictionActions(root: ParentNode | null | undefined): void {
+  if (!root || typeof document === 'undefined') return;
+  root.querySelectorAll<HTMLElement>('[data-open-pending-manifestations]').forEach(btn => {
+    if (btn.dataset.manifestOpenBound === '1') return;
+    btn.dataset.manifestOpenBound = '1';
+    btn.addEventListener('click', () => {
+      const host = globalThis as unknown as {
+        PortalDocumentManifestations?: { openPending?: (force?: boolean) => Promise<unknown> };
+      };
+      void host.PortalDocumentManifestations?.openPending?.(true);
+    });
+  });
+}
+
+export function watchManifestationRestoration({
+  container,
+  isCurrent,
+  onRestore
+}: {
+  container: HTMLElement | (() => HTMLElement | null);
+  isCurrent: () => boolean;
+  onRestore: () => void;
+}): () => void {
+  if (typeof document === 'undefined') return () => {};
+  const handler = (event: Event) => {
+    const detail = (event as CustomEvent<{ blocked?: boolean; status?: ManifestationStatusResponse }>).detail;
+    if (detail?.blocked === true || detail?.status?.restrictions?.blocked === true) return;
+    if (!isCurrent() || hasOpenDialog()) return;
+    const el = typeof container === 'function' ? container() : container;
+    if (!el || !el.querySelector('[data-manifestation-blocked-notice]')) return;
+    if (el.matches('[data-dirty="true"], [data-geapa-dirty="true"]') || el.querySelector('[data-dirty="true"], [data-geapa-dirty="true"]') || document.querySelector('[data-geapa-protect-draft][data-geapa-dirty="true"]')) return;
+    onRestore();
+  };
+  document.addEventListener('portal:document-manifestations-updated', handler);
+  return () => document.removeEventListener('portal:document-manifestations-updated', handler);
 }
 
 export function installDocumentManifestationsRuntime(): void {
@@ -563,6 +656,11 @@ export function installDocumentManifestationsRuntime(): void {
     PortalDocumentManifestations?: {
       openPending: (force?: boolean) => Promise<ManifestationStatusResponse | null>;
       refreshStatus: (opts?: { forceOpen?: boolean }) => Promise<ManifestationStatusResponse | null>;
+      isBlocked: () => boolean;
+      isManifestationBlockedResult: (value: unknown) => boolean;
+      renderRestrictionNotice: typeof renderManifestationRestrictionNotice;
+      bindRestrictionActions: typeof bindManifestationRestrictionActions;
+      watchRestoration: typeof watchManifestationRestoration;
       mountMemberManifestations?: unknown;
     };
   };
@@ -582,9 +680,27 @@ export function installDocumentManifestationsRuntime(): void {
   host.PortalDocumentManifestations = {
     ...(host.PortalDocumentManifestations || {}),
     openPending: (force = true) => ensure()?.refreshStatus({ forceOpen: force }) || Promise.resolve(null),
-    refreshStatus: opts => ensure()?.refreshStatus(opts) || Promise.resolve(null)
+    refreshStatus: opts => ensure()?.refreshStatus(opts) || Promise.resolve(null),
+    isBlocked: () => controller?.isBlocked() === true,
+    isManifestationBlockedResult,
+    renderRestrictionNotice: renderManifestationRestrictionNotice,
+    bindRestrictionActions: bindManifestationRestrictionActions,
+    watchRestoration: watchManifestationRestoration
   };
 
+  document.addEventListener('click', event => {
+    const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-open-pending-manifestations]') : null;
+    if (!target) return;
+    event.preventDefault();
+    const hostModal = target.closest<HTMLElement>('.modal-backdrop');
+    if (hostModal) {
+      const hasDirtyDraft = hostModal.matches('[data-dirty="true"], [data-geapa-dirty="true"]') ||
+        Boolean(hostModal.querySelector('[data-dirty="true"], [data-geapa-dirty="true"]'));
+      if (hasDirtyDraft) return;
+      closeDetailDialog(hostModal, true);
+    }
+    void host.PortalDocumentManifestations?.openPending(true);
+  });
   document.addEventListener('portal:act-context-ready', () => {
     void ensure()?.refreshStatus({ forceOpen: false });
   });

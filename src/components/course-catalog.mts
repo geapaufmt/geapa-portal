@@ -1,4 +1,5 @@
 import { esc, icon, statusBadge, callout, skeleton, formatDateTimePtBr, type StatusTone } from './design-system.mjs';
+import { isManifestationBlockedResult, renderManifestationRestrictionNotice, watchManifestationRestoration } from './document-manifestations-dialog.mjs';
 
 export interface CoursePatternInput {
   id?: string;
@@ -282,6 +283,10 @@ export function mountCourseCatalog(
     if (destroyed) return;
     if (!res?.ok || !res.data) {
       view = null;
+      if (isManifestationBlockedResult(res)) {
+        container.innerHTML = renderManifestationRestrictionNotice();
+        return;
+      }
       container.innerHTML = callout({
         tone: 'unavailable',
         title: 'Catálogo acadêmico indisponível',
@@ -720,12 +725,19 @@ export function mountCourseCatalog(
     render();
   }
 
+  const stopWatch = watchManifestationRestoration({
+    container,
+    isCurrent: () => !destroyed && container.isConnected,
+    onRestore: () => void load(true)
+  });
+
   void load();
 
   return {
     reload: () => load(false),
     destroy(): void {
       destroyed = true;
+      stopWatch();
       container.innerHTML = '';
     }
   };
