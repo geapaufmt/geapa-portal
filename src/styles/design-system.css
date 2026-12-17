@@ -542,6 +542,7 @@ body {
 /* Novos componentes compartilhados V2 */
 .geapa-callout {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: 12px;
   padding: 14px 16px;
@@ -551,6 +552,15 @@ body {
   color: var(--geapa-text-primary);
   font-size: var(--geapa-text-sm);
   margin: 12px 0;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.geapa-callout-body {
+  min-width: 0;
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
 }
 
 .geapa-callout-body p {
@@ -3014,8 +3024,12 @@ body:has([data-axis-public]) #session-retry { display: none; }
   box-shadow: var(--geapa-shadow-xs);
   padding: 18px 20px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
   align-content: start;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .geapa-profile-card-head {
@@ -3896,18 +3910,53 @@ body:has([data-axis-public]) #session-retry { display: none; }
 .geapa-manifestation-history-list,
 .geapa-manifestation-summary-grid {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--geapa-space-3);
   margin-top: var(--geapa-space-3);
+  min-width: 0;
+  max-width: 100%;
 }
 
 .geapa-manifestation-history-item,
 .geapa-manifestation-summary-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--geapa-space-2);
   padding: var(--geapa-space-3);
   border: 1px solid var(--geapa-border-subtle);
   border-radius: var(--geapa-radius-sm);
   background: var(--geapa-surface-card);
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.geapa-manifestation-history-item .geapa-record-head {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.geapa-manifestation-history-item .geapa-record-head > div {
+  min-width: 0;
+  flex: 1 1 200px;
+  overflow-wrap: anywhere;
+}
+
+.geapa-manifestations-profile-card .geapa-tech-details,
+.geapa-manifestations-profile-card .geapa-tech-details dd,
+.geapa-manifestations-profile-card .profile-section-title,
+.geapa-manifestations-profile-card .section-note {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.geapa-manifestations-profile-card .profile-form-actions {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  min-width: 0;
 }
 
 @media (pointer: coarse) {
