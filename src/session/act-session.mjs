@@ -93,7 +93,14 @@ export async function attachActivities(portal,db,sdk){
    if(!current()||!response?.ok||!response.data)throw Error('MEMBERS_CONTEXT_INVALID');
    const wasReady=membersReady,changed=!members||JSON.stringify(members)!==JSON.stringify(response.data);members=response.data;membersReady=true;
    window.PortalDevContext.members={available:true,...members};
-   if(changed){const navigation=window.PortalGeapaNavigation;navigation?.atualizarMenu();const route=navigation?.getRotaAtual?.();if(!document.querySelector?.('[data-geapa-protect-draft]')&&['admin-membros','admin-correcoes-cadastrais','admin-solicitacoes-vinculo'].includes(route))navigation.irPara(route,{atualizarHash:false});}
+   if(changed||!wasReady){
+    const navigation=window.PortalGeapaNavigation;navigation?.atualizarMenu();
+    const route=navigation?.getRotaAtual?.(),requested=navigation?.getRequestedRoute?.();
+    if(!document.querySelector?.('[data-geapa-protect-draft]')){
+     if(['admin-membros','admin-correcoes-cadastrais','admin-solicitacoes-vinculo'].includes(route))navigation.irPara(route,{atualizarHash:false});
+     else if(['admin-membros','admin-correcoes-cadastrais','admin-solicitacoes-vinculo'].includes(requested)&&navigation?.isAccessGateVisible?.())navigation.restoreCurrentRoute?.();
+    }
+   }
    if(changed||!wasReady)document.dispatchEvent(new CustomEvent('portal:members-session-ready',{detail:{changed,recovered:!wasReady}}));
    return true;
   }catch(error){if(epoch===contextEpoch){members=null;membersReady=false;window.PortalDevContext.members=null;const nav=window.PortalGeapaNavigation;nav?.atualizarMenu();if(['admin-membros','admin-correcoes-cadastrais','admin-solicitacoes-vinculo'].includes(nav?.getRotaAtual?.()))nav.restoreCurrentRoute?.();document.dispatchEvent(new CustomEvent('portal:members-session-unavailable',{detail:{code:error?.code||'SERVICE_UNAVAILABLE'}}));}return false;}
@@ -128,7 +135,7 @@ export async function attachActivities(portal,db,sdk){
  window.PortalGeapaConfig=Object.freeze({DATA_ENVIRONMENT:db?.app?.options?.projectId==='portal-geapa'?'PROD':db?.app?.options?.projectId==='geapa-convergencia-dev'?'DEV':'INVALID',READ_ONLY_MODE:false,MOCK_MODE:false,ENABLE_ACTIVITY_MANAGEMENT:true,ENABLE_JUSTIFICATIVAS:true,ENABLE_PROFILE_UPDATES:true,ENABLE_MEMBER_REGISTRATION:true,ENABLE_VINCULO_REQUESTS:true,ATIVIDADES_CACHE_TTL_MS:60000});
  window.PortalGeapaAuth=Object.freeze({hasPermissao:cap=>current()&&membersReady&&(cap==='membros:cadastrar_novos_membros'?members?.canRegister:cap==='membros:confirmar_admissao'?!!members?.canConfirmAdmission:cap==='membros:disponibilizar_convite'?!!members?.canRegister&&members?.canSendInvitation!==false:cap==='membros:supervisionar_ingressos'?members?.canSuperviseEnrollment:cap==='membros:analisar_solicitacoes_vinculo'?members?.canReview:cap==='membros:analisar_correcoes'?members?.canReviewCorrections:cap==='membros:gerenciar_cursos'?!!members?.canManageCourses:false),getUsuarioAtual:()=>current()?{idPessoa:context.idPessoa,nome:context.nome,autenticado:true,portalAtivo:true,perfilPortalEfetivo:context.board?'DIRETORIA':'MEMBRO',perfisPortal:[context.board?'DIRETORIA':'MEMBRO']}:null,canCreateActivity:()=>current()&&context.canCreateActivity,canRegisterAttendance:()=>current()&&context.canRegisterAttendance,canConfigureActivity:()=>current()&&context.canConfigureActivity,canViewActivityDetails:()=>current()});
  await import('../act-ui/ui.js');await import('../act-ui/atividades.js');await import('../act-ui/record-actions.mjs');await import('../act-ui/design-system.mjs');await import('../act-ui/admin-navigation.mjs');await import('../act-ui/admin-atividades.js');await import('../act-ui/portal-v2-readonly.js');await import('../act-ui/functional-governance.mjs');await import('../act-ui/ds-geo-picker.mjs');await import('../act-ui/course-catalog.mjs');await import('../act-ui/admin-cadastro-membros.js');await import('../act-ui/admin-membros.js');await import('../act-ui/admin-correcoes-cadastrais.js');await import('../act-ui/vinculo-solicitacoes.js');await import('../act-ui/document-manifestations-dialog.mjs');await import('../act-ui/member-manifestations-section.mjs');await import('../act-ui/admin-solicitacoes-vinculo.js');
- const onManifestationsUpdated=()=>{client.invalidateReads?.();};
+ const onManifestationsUpdated=e=>{client.invalidateReads?.();if(e?.detail?.blocked===false&&(!membersReady||!window.PortalDevContext?.members)&&current())void refreshMembers();};
  if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){document.addEventListener('portal:document-manifestations-updated',onManifestationsUpdated);}
  const originalClear=auth.clear.bind(auth);auth.clear=code=>{clear("AUTH_CLEAR:"+code);originalClear(code)};
  // False means this feature is not enabled for the session. A failed read is

@@ -632,4 +632,16 @@ test('Portal Codex fixes: modal closes before unblock restoration, 3 codes in pr
 
   const dmSrc = fs.readFileSync(path.resolve(root, 'src/components/document-manifestations-dialog.mts'), 'utf8');
   assert.match(dmSrc, /closeDetailDialog\(hostModal, true\)/);
+
+  // Mobile 390px horizontal containment + in-place member session refresh on unblock
+  const actSessionSrc = fs.readFileSync(path.resolve(root, 'src/session/act-session.mjs'), 'utf8');
+  assert.match(actSessionSrc, /portal:document-manifestations-updated/);
+  assert.match(actSessionSrc, /e\?\.detail\?\.blocked===false&&\(!membersReady\|\|!window\.PortalDevContext\?\.members\)&&current\(\)\)void refreshMembers\(\)/);
+  assert.match(actSessionSrc, /getRequestedRoute\?\.\(\).*navigation\?\.isAccessGateVisible\?\.\(\)\).*restoreCurrentRoute/s);
+
+  const dsCss = fs.readFileSync(path.resolve(root, 'src/styles/design-system.css'), 'utf8');
+  const opens = (dsCss.match(/\{/g) || []).length, closes = (dsCss.match(/\}/g) || []).length;
+  assert.equal(opens, closes, 'design-system.css braces must stay balanced');
+  assert.match(dsCss, /\.geapa-manifestation-history-item[\s\S]*grid-template-columns:\s*minmax\(0,\s*1fr\)/);
+  assert.match(dsCss, /\.geapa-callout\s*\{[\s\S]*flex-wrap:\s*wrap/);
 });
