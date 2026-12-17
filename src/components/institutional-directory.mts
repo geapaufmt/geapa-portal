@@ -7,7 +7,7 @@ import {mountGovernance,type Governance} from './institutional-governance.mjs';
 import {parameterCards,parameterDetail,parameterForm,parameterEvidenceDetail,type Parameter,type ParameterCategory} from './institutional-parameters.mjs';
 import {renderNormView,normDetail,visibilityForm,type NormRecord,type NormView} from './institutional-norms.mjs';
 import {mountNormManagement,type NormManagementView} from './institutional-norm-updates.mjs';
-import {renderSectionEditorRow,syncDocFormatRequirements,type DocTab} from './institutional-documents-workspace.mjs';
+import {renderSectionEditorRow,syncDocFormatRequirements,renderManifestationSummaryPanel,type ManifestationSummaryView,type DocTab} from './institutional-documents-workspace.mjs';
 import {suspendProtectedDialogs,esc,header,statusBadge,techDetails,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
 import {mountCourseCatalog} from './course-catalog.mjs';
 import {renderRegistryWorkspace,REGISTRY_TABS,type InstitutionalRegistryView,type RegistryTab} from './institutional-registry-workspace.mjs';
@@ -177,6 +177,15 @@ function bindNormTabMount(el:HTMLElement,data:InstitutionalDirectory){
  normManagementCleanup?.();
  normManagementCleanup=mountNormManagement(el,data.normManagement,async(nextInst)=>{if(typeof nextInst==='string'){instrument=nextInst;page=1;}await load();},()=>{for(const k of [...docDrafts.keys()])if(k.startsWith(docTab+'::'))docDrafts.delete(k);});
  restoreDocDrafts(el,docTab);
+ const slot=el.querySelector<HTMLElement>('[data-doc-summary-slot]');
+ const api=(window as Host).PortalGeapaApi;
+ const reqEpoch=generation;
+ if(slot&&api){
+  void api.apiGet('/admin/gestao-institucional/manifestacoes/resumo',{}).then(r=>{
+   if(reqEpoch!==generation||!el.contains(slot)||!r?.ok)return;
+   slot.innerHTML=renderManifestationSummaryPanel(r.data as unknown as ManifestationSummaryView);
+  }).catch(()=>{});
+ }
 }
 function registryFormKey(el:Element):string{const form=el.closest('form');if(!form)return '';return [...form.attributes].find(a=>a.name.startsWith('data-registry-')&&a.name.endsWith('-form'))?.name||'';}
 function saveRegistryFieldDraft(target:Element){const form=target.closest('form');if(!form)return;const name=(target as HTMLInputElement).name;if(!name)return;const fKey=registryFormKey(target);if(!fKey)return;const bucket=registryDrafts.get(registryTab)||{};bucket[fKey+'::'+name]=target instanceof HTMLInputElement&&target.type==='checkbox'?target.checked:(target as HTMLInputElement|HTMLSelectElement|HTMLTextAreaElement).value;registryDrafts.set(registryTab,bucket);}

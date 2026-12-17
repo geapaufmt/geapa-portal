@@ -7,6 +7,7 @@ import {
   formatDateTimePtBr,
   detailFacts,
   detailSection,
+  metrics,
   techDetails,
   type IconName
 } from './design-system.mjs';
@@ -106,7 +107,10 @@ export const TARGET_AUDIENCE_LABELS: Record<string, string> = {
   PUBLIC_VISITOR: 'Visitantes públicos',
   CANDIDATE: 'Candidatos / Ingressantes',
   ACTIVE_MEMBER: 'Membros ativos',
-  BOARD: 'Diretoria'
+  BOARD: 'Diretoria',
+  EGRESSO: 'Egressos',
+  COLLABORATOR: 'Colaboradores / Professores',
+  ALL_AUTHENTICATED: 'Todos os usuários autenticados'
 };
 
 function fmtCivil(iso: string | null | undefined): string {
@@ -159,19 +163,24 @@ function renderManifestationFields(cfg: NormManifestationConfig | undefined): st
   const mode = cfg?.mode || 'NONE';
   const audiences = new Set(cfg?.targetAudiences || []);
   return `<fieldset class="geapa-registry-fieldset">
-    <legend>Preparação para manifestação futura (Etapa 3C — bloqueio mantido desativado na Etapa 3A–3B)</legend>
+    <legend>Configuração de manifestação institucional (Etapa 3C)</legend>
     <div class="geapa-registry-grid-2">
       <label>Modalidade prevista
         <select name="manifestationMode">
           ${Object.entries(MANIFESTATION_MODE_LABELS).map(([val, lbl]) => `<option value="${val}" ${mode === val ? 'selected' : ''}>${esc(lbl)}</option>`).join('')}
         </select>
       </label>
-      <label>Nota informativa (opcional)<input name="manifestationNote" maxlength="400" value="${esc(cfg?.note || '')}" placeholder="Ex.: Manifestação será ativada apenas na Etapa 3C."></label>
+      <label>Nota informativa (opcional)<input name="manifestationNote" maxlength="400" value="${esc(cfg?.note || '')}" placeholder="Ex.: Exibido no primeiro acesso após publicação vigente."></label>
+    </div>
+    <div class="geapa-registry-grid-2">
+      <label>Identificador da finalidade (obrigatório em Consentimento específico)<input name="purposeId" maxlength="48" pattern="[A-Za-z0-9_\\-]{2,48}" value="${esc(cfg?.purposeId || '')}" placeholder="Ex.: COMUNICACAO_EVENTOS"></label>
+      <label>Descrição da finalidade específica (obrigatória em Consentimento específico)<input name="purposeSummary" maxlength="240" value="${esc(cfg?.purposeSummary || '')}" placeholder="Ex.: Receber convites opcionais de extensão."></label>
     </div>
     <div class="geapa-registry-checkbox-group">
       ${Object.entries(TARGET_AUDIENCE_LABELS).map(([val, lbl]) => `<label class="geapa-checkbox-row"><input type="checkbox" name="manifestAudience" value="${val}" ${audiences.has(val) ? 'checked' : ''}> <span>${esc(lbl)}</span></label>`).join('')}
     </div>
-    <p class="geapa-registry-hint">Regra de segurança 3A–3B: o parâmetro <code>blockingEnforced</code> é gravado estritamente como <code>false</code> no Core; nenhuma barreira operacional é aplicada aos usuários nesta etapa.</p>
+    <label class="geapa-checkbox-row"><input type="checkbox" name="blockingEnforced" ${cfg?.blockingEnforced === true ? 'checked' : ''}> <span>Condicionar módulos operacionais gerais ao aceite (permitido exclusivamente em Política → Termos de Uso na modalidade Aceite de uso; depende do controle 3C no Core)</span></label>
+    <p class="geapa-registry-hint">Ciência informativa e Consentimento específico permanecem sempre não bloqueantes; Meu perfil, frequência, justificativas e envio de apresentações nunca são bloqueados.</p>
   </fieldset>`;
 }
 
@@ -271,8 +280,8 @@ function renderInlineDraftEditor(m: NormManagementView, inst: NormInstrumentView
 
   return `<section class="geapa-card-section" data-doc-draft-editor>
     <h4>${d ? `Editar rascunho ativo (rev. ${d.draftRevision})` : 'Abrir ou atualizar rascunho'}</h4>
-    <p class="geapa-registry-hint">${d ? 'As alterações no rascunho ficam isoladas da versão pública vigente até a publicação explícita.' : 'Crie um rascunho preservando integralmente a versão publicada atual.'}</p>
-    <form class="geapa-registry-form" data-doc-draft-form data-instrument-id="${esc(inst.id)}" data-instrument-rev="${inst.revision}" data-doc-category="${cat}" data-doc-draft-key="draft:${esc(inst.id)}">
+    <p class="geapa-registry-hint">${d ? 'As alterações no rascunho ficam isoladas da versão vigente publicada até a publicação explícita.' : 'Crie um rascunho preservando integralmente a versão publicada atual.'}</p>
+    <form class="geapa-registry-form" data-doc-draft-form data-instrument-id="${esc(inst.id)}" data-instrument-rev="${inst.revision}" data-doc-category="${cat}" data-doc-subtype="${esc(inst.documentSubtype || '')}" data-doc-draft-key="draft:${esc(inst.id)}">
       <div class="geapa-registry-grid-2">
         <label>Título oficial<input name="title" required minlength="5" maxlength="240" value="${esc(d?.title || inst.title)}"></label>
         <label>Nome abreviado (opcional)<input name="shortName" maxlength="120" value="${esc(d?.shortName ?? inst.shortName ?? '')}"></label>
@@ -400,7 +409,7 @@ function renderNonNormativeDetail(m: NormManagementView, inst: NormInstrumentVie
       ['Versão vigente', inst.versionNumber ? `v${inst.versionNumber}` : (current ? current.version : 'Sem publicação vigente')],
       ['Slug público', inst.publicSlug ? `#/documentos/${inst.publicSlug}` : 'Não configurado'],
       ['Formato canônico', FORMAT_LABELS[inst.canonicalFormat || 'STRUCTURED_TEXT'] || inst.canonicalFormat || '—'],
-      ['Manifestação prevista (3C)', `${MANIFESTATION_MODE_LABELS[inst.manifestationConfig?.mode || 'NONE'] || 'NONE'} (blockingEnforced: false)`],
+      ['Manifestação prevista (3C)', `${MANIFESTATION_MODE_LABELS[inst.manifestationConfig?.mode || 'NONE'] || 'NONE'} (${inst.manifestationConfig?.blockingEnforced === true ? 'aceite exigível quando controle 3C ativo' : 'blockingEnforced: false'})`],
       ['Descrição', inst.description]
     ])}
     ${draft ? `<div class="geapa-board-notice" role="status"><strong>Rascunho em elaboração (rev. ${draft.draftRevision}):</strong> não altera nem substitui a versão vigente publicada. Última atualização: ${fmtTs(draft.updatedAt)}. ${draft.officialFile ? `<button type="button" class="secondary-button compact-button" data-norm-attachment="DRAFT:${esc(inst.id)}:${esc(draft.officialFile.fileId)}">Baixar PDF do rascunho</button><span data-norm-attachment-slot="${esc(draft.officialFile.fileId)}"></span>` : ''}</div>` : ''}
@@ -478,6 +487,7 @@ export function renderDocumentsWorkspace(
 
   return `<div class="institutional-documents-workspace" data-doc-workspace="${activeTab}">
     ${tabsHtml}
+    <div data-doc-summary-slot></div>
     <section id="doc-panel-${activeTab}" role="tabpanel" aria-labelledby="doc-tab-${activeTab}" class="geapa-tab-panel">${panelHtml}</section>
   </div>`;
 }
@@ -519,16 +529,82 @@ export function parseStructuredSections(form: HTMLFormElement): NormStructuredCo
   };
 }
 
+export interface ManifestationSummaryView {
+  enabled: boolean;
+  blockingEnforced: boolean;
+  itemsByInstrument: Record<string, {
+    instrumentId: string;
+    versionId: string;
+    versionNumber?: string | null;
+    mode: string;
+    coveredCount: number;
+    confirmedCount: number;
+    declinedCount: number;
+    revokedCount: number;
+    pendingCount: number;
+  }>;
+}
+
+export function renderManifestationSummaryPanel(summary: ManifestationSummaryView | null | undefined): string {
+  if (!summary || !summary.enabled) return '';
+  const items = Object.values(summary.itemsByInstrument || {});
+  if (!items.length) return '';
+  const totals = items.reduce(
+    (acc, it) => ({
+      covered: acc.covered + (it.coveredCount || 0),
+      confirmed: acc.confirmed + (it.confirmedCount || 0),
+      pending: acc.pending + (it.pendingCount || 0),
+      declinedOrRevoked: acc.declinedOrRevoked + (it.declinedCount || 0) + (it.revokedCount || 0)
+    }),
+    { covered: 0, confirmed: 0, pending: 0, declinedOrRevoked: 0 }
+  );
+  const perDocHtml = items
+    .map(it => `<article class="geapa-manifestation-summary-card">
+      <strong>${esc(it.instrumentId)} ${it.versionNumber ? `(v${esc(it.versionNumber)})` : ''}</strong>
+      ${metrics([
+        ['Abrangidos', it.coveredCount],
+        ['Confirmados', it.confirmedCount],
+        ['Pendentes', it.pendingCount],
+        ['Recusados / Revogados', (it.declinedCount || 0) + (it.revokedCount || 0)]
+      ])}
+    </article>`)
+    .join('');
+
+  return detailSection(
+    'Manifestações institucionais (totais agregados sem dados pessoais)',
+    `<p class="geapa-detail-note">Contadores estritamente agregados (${summary.blockingEnforced ? 'restrições proporcionais ativas nos Termos aplicáveis' : 'modo não bloqueante'}). Nenhuma identidade nominal individual é exposta nesta visão.</p>
+     ${metrics([
+       ['Documentos ativos com manifestação', items.length],
+       ['Vínculos abrangidos (soma)', totals.covered],
+       ['Manifestações confirmadas', totals.confirmed],
+       ['Pendências abertas', totals.pending],
+       ['Consentimentos recusados / revogados', totals.declinedOrRevoked]
+     ])}
+     <div class="geapa-manifestation-summary-grid">${perDocHtml}</div>`
+  );
+}
+
 export function parseManifestationConfig(form: HTMLFormElement): NormManifestationConfig {
   const modeEl = form.elements.namedItem('manifestationMode') as HTMLSelectElement | null;
   const noteEl = form.elements.namedItem('manifestationNote') as HTMLInputElement | null;
+  const purposeIdEl = form.elements.namedItem('purposeId') as HTMLInputElement | null;
+  const purposeSummaryEl = form.elements.namedItem('purposeSummary') as HTMLInputElement | null;
+  const blockingEl = form.elements.namedItem('blockingEnforced') as HTMLInputElement | null;
+  const subtypeEl = form.elements.namedItem('documentSubtype') as HTMLSelectElement | null;
   const mode = (modeEl?.value || 'NONE') as NormManifestationConfig['mode'];
+  const category = form.dataset.docCategory || '';
+  const subtype = subtypeEl?.value || form.dataset.docSubtype || '';
   const audiences = [...form.querySelectorAll<HTMLInputElement>('input[name="manifestAudience"]:checked')].map(el => el.value);
+  const purposeId = purposeIdEl?.value.trim() || '';
+  const purposeSummary = purposeSummaryEl?.value.trim() || '';
+  const canBlock = mode === 'ACCEPTANCE' && category === 'POLICY' && (!subtype || subtype === 'TERMOS_DE_USO');
   return {
     mode,
     targetAudiences: mode === 'NONE' ? [] : audiences,
-    blockingEnforced: false,
-    ...(noteEl?.value.trim() ? { note: noteEl.value.trim() } : {})
+    blockingEnforced: Boolean(canBlock && blockingEl?.checked),
+    ...(noteEl?.value.trim() ? { note: noteEl.value.trim() } : {}),
+    ...(mode === 'SPECIFIC_CONSENT' && purposeId ? { purposeId } : {}),
+    ...(mode === 'SPECIFIC_CONSENT' && purposeSummary ? { purposeSummary } : {})
   };
 }
 
