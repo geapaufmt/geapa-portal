@@ -323,20 +323,24 @@ export function createDocumentManifestationController({
   const pendingSignature = (st: ManifestationStatusResponse): string =>
     getScopeKey() + '|' + (st.pending || []).map(d => `${d.instrumentId}:${d.versionBindingKey}`).join(',');
 
-  function closeModal() {
+  function finalizeClosedModal() {
     displayedKey = '';
-    if (activeDialog) {
-      const target = activeDialog;
-      activeDialog = undefined;
-      closeDetailDialog(target, true);
-      target.remove();
-    }
     if (pendingUnblockEmit) {
       pendingUnblockEmit = false;
       document.dispatchEvent(new CustomEvent('portal:document-manifestations-updated', {
         detail: { status: lastStatus, blocked: false }
       }));
     }
+  }
+
+  function closeModal() {
+    if (activeDialog) {
+      const target = activeDialog;
+      activeDialog = undefined;
+      closeDetailDialog(target, true);
+      target.remove();
+    }
+    finalizeClosedModal();
   }
 
   function deferCurrent(st: ManifestationStatusResponse) {
@@ -390,12 +394,12 @@ export function createDocumentManifestationController({
     document.body.append(backdrop);
     activeDialog = backdrop;
     openDetailDialog(backdrop, () => {
-      displayedKey = '';
       if (activeDialog === backdrop) activeDialog = undefined;
       backdrop.remove();
       if (lastStatus?.enabled && lastStatus.pending.length > 0) {
         deferredKey = pendingSignature(lastStatus);
       }
+      finalizeClosedModal();
     });
     bindModal(backdrop, st);
   }

@@ -564,6 +564,62 @@ test('Portal Codex fixes: modal closes before unblock restoration, 3 codes in pr
   stop();
   ctrl.clearSessionState();
 
+  // Dismissal via Escape/backdrop/X after partial acceptance (blocking accepted, optional left) still emits unblock once
+  const optDoc = {
+    instrumentId: 'DOC_OPT', title: 'Consentimento Opcional', documentCategory: 'POLICY',
+    versionId: 'V1_OPT', versionLabel: 'V1', versionNumber: '1.0', versionBindingKey: 'b'.repeat(64),
+    effectiveFrom: '2026-12-16', mode: 'SPECIFIC_CONSENT', blockingOnPending: false,
+    mandatoryForAccess: false, canDecline: true, revocable: true, status: 'PENDING', purposeSummary: 'Opcional.'
+  };
+  let partialStatus = {
+    schemaVersion: 'document-manifestation-status-v1',
+    enabled: true,
+    blockingEnforced: true,
+    evaluatedAt: Date.now(),
+    timezone: 'America/Cuiaba',
+    pending: [structuredClone(currentStatus.pending[0] || {
+      instrumentId: 'DOC_T1', title: 'Termos de Uso', documentCategory: 'POLICY',
+      versionId: 'V1', versionLabel: 'V1', versionNumber: '1.0', versionBindingKey: 'a'.repeat(64),
+      effectiveFrom: '2026-12-16', mode: 'ACCEPTANCE', blockingOnPending: true,
+      mandatoryForAccess: true, canDecline: false, revocable: false, status: 'PENDING'
+    }), optDoc],
+    activeDocuments: [],
+    restrictions: { active: true, blocked: true, pendingBlockingCount: 1, blockingDocumentIds: ['DOC_T1'], message: 'Pendente.' }
+  };
+  partialStatus.pending[0].status = 'PENDING';
+  let partialRestored = 0;
+  let partialEvents = 0;
+  container.innerHTML = dialogMod.renderManifestationRestrictionNotice();
+  const stop2 = dialogMod.watchManifestationRestoration({ container, isCurrent: () => true, onRestore: () => { partialRestored++; } });
+  const countEv = () => { partialEvents++; };
+  dom.window.document.addEventListener('portal:document-manifestations-updated', countEv);
+  const ctrlPartial = dialogMod.createDocumentManifestationController({
+    apiGet: async () => ({ ok: true, data: structuredClone(partialStatus) }),
+    apiPost: async () => {
+      partialStatus = {
+        ...partialStatus,
+        pending: [optDoc],
+        restrictions: { active: true, blocked: false, pendingBlockingCount: 0, blockingDocumentIds: [], message: '' }
+      };
+      return { ok: true, data: { operationId: 'a'.repeat(32), recorded: [{ instrumentId: 'DOC_T1' }], status: structuredClone(partialStatus) } };
+    }
+  });
+  await ctrlPartial.refreshStatus({ forceOpen: true });
+  const cbPartial = dom.window.document.querySelector('input[type="checkbox"][data-instrument-id="DOC_T1"][data-manifest-decision="CONFIRM"]');
+  assert.ok(cbPartial);
+  cbPartial.checked = true;
+  dom.window.document.querySelector('[data-manifest-submit]').click();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(partialRestored, 0, 'Optional dialog remains open so restoration waits for dismissal');
+  // Dismiss via Escape key (handled by openDetailDialog -> closeCallback)
+  dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(partialEvents, 1, 'Escape/X dismissal must emit unblock exactly once');
+  assert.equal(partialRestored, 1, 'Escape/X dismissal must restore blocked screen automatically');
+  dom.window.document.removeEventListener('portal:document-manifestations-updated', countEv);
+  stop2();
+  ctrlPartial.clearSessionState();
+
   // Portal #2 & #3 parity assertions
   for (const rel of ['src/services/act-browser-client.mjs', 'config/variants/dev/src/services/act-browser-client.mjs']) {
     const clientSrc = fs.readFileSync(path.resolve(root, rel), 'utf8');
