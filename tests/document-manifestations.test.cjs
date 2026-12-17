@@ -466,3 +466,114 @@ test('3C-R02, 3C-R03 & 3C-R04: Disabled history/reader, separated summary counte
   assert.match(roSrc, /name="disponibilizacaoPublica" value="NAO" required>/);
   assert.doesNotMatch(roSrc, /name="disponibilizacaoPublica"[^>]*checked/);
 });
+
+test('Portal Codex fixes: modal closes before unblock restoration, 3 codes in projection-recovery, catalogos bypass & modal transition', async () => {
+  const dialogMod = await import('../build/typescript/document-manifestations-dialog.mjs');
+  const prProdMod = await import('../dist/prod/assets/act-command/projection-recovery.mjs');
+  const prDevMod = await import('../dist/dev/assets/act-command/projection-recovery.mjs');
+
+  // 1) Portal #4: projection-recovery preserves all 3 manifestation error codes in PROD & DEV
+  const prodProfile = (await import('../dist/prod/assets/deployment-profile.mjs')).deploymentProfile;
+  for (const [label, mod, cfg] of [
+    ['PROD', prProdMod, { enabled: true, projectId: prodProfile.projectId, endpoint: prodProfile.endpoint, siteKey: 'site' }],
+    ['DEV', prDevMod, { enabled: true, projectId: 'geapa-convergencia-dev', endpoint: 'https://geapacommanddevpilot-fkat4fslbq-rj.a.run.app', siteKey: 'site' }]
+  ]) {
+    for (const errCode of ['DOCUMENT_MANIFESTATION_REQUIRED', 'MANIFESTATION_VERSION_CONFLICT', 'MANIFESTATION_NOT_REVOCABLE']) {
+      const store = new Map();
+      const rec = mod.createProjectionRecovery({
+        auth: { uid: 'U1', generation: 1, capture: () => ({ uid: 'U1', generation: 1 }), assert() {}, token: async () => 'tok', pending: new Set() },
+        db: { app: { options: { projectId: cfg.projectId } } },
+        storage: { getItem: k => store.get(k) || null, setItem: (k, v) => store.set(k, v), removeItem: k => store.delete(k) },
+        config: cfg,
+        fetchImpl: async () => new Response(JSON.stringify({ error: { code: errCode } }), { status: 403, headers: { 'content-type': 'application/json' } }),
+        attest: async () => 'appcheck'
+      });
+      let caught = null;
+      try {
+        await rec.recover('activities');
+      } catch (e) {
+        caught = e;
+      }
+      assert.ok(caught, `${label} ${errCode} must throw`);
+      assert.equal(caught.code, errCode, `${label} must preserve ${errCode} without downgrading to PROJECTION_UNAVAILABLE`);
+      const formatted = rec.failure(caught);
+      assert.equal(formatted.ok, false);
+      assert.equal(formatted.errorCode, errCode);
+    }
+  }
+
+  // 2) Portal #1 & #5: Acceptance closes modal BEFORE unblock dispatch so watchManifestationRestoration fires in place;
+  //    clicking [data-open-pending-manifestations] inside a non-dirty host modal closes it cleanly and opens Terms
+  const dom = new JSDOM('<!doctype html><html><body><main id="placeholder-content"></main></body></html>', {
+    url: 'https://geapa-convergencia-dev.web.app/'
+  });
+  globalThis.document = dom.window.document;
+  globalThis.window = dom.window;
+  globalThis.Element = dom.window.Element;
+  globalThis.HTMLElement = dom.window.HTMLElement;
+  globalThis.HTMLInputElement = dom.window.HTMLInputElement;
+  globalThis.CustomEvent = dom.window.CustomEvent;
+
+  let currentStatus = {
+    schemaVersion: 'document-manifestation-status-v1',
+    enabled: true,
+    blockingEnforced: true,
+    evaluatedAt: Date.now(),
+    timezone: 'America/Cuiaba',
+    pending: [
+      {
+        instrumentId: 'DOC_T1', title: 'Termos de Uso', documentCategory: 'POLICY',
+        versionId: 'V1', versionLabel: 'V1', versionNumber: '1.0', versionBindingKey: 'a'.repeat(64),
+        effectiveFrom: '2026-12-16', mode: 'ACCEPTANCE', blockingOnPending: true,
+        mandatoryForAccess: true, canDecline: false, revocable: false, status: 'PENDING'
+      }
+    ],
+    activeDocuments: [],
+    restrictions: { active: true, blocked: true, pendingBlockingCount: 1, blockingDocumentIds: ['DOC_T1'], message: 'Pendente.' }
+  };
+
+  let restored = 0;
+  const container = dom.window.document.getElementById('placeholder-content');
+  container.innerHTML = dialogMod.renderManifestationRestrictionNotice();
+  const stop = dialogMod.watchManifestationRestoration({
+    container,
+    isCurrent: () => true,
+    onRestore: () => { restored++; }
+  });
+
+  const ctrl = dialogMod.createDocumentManifestationController({
+    apiGet: async () => ({ ok: true, data: structuredClone(currentStatus) }),
+    apiPost: async () => {
+      currentStatus = {
+        ...currentStatus,
+        pending: [],
+        restrictions: { active: true, blocked: false, pendingBlockingCount: 0, blockingDocumentIds: [], message: '' }
+      };
+      return { ok: true, data: { operationId: '9'.repeat(32), recorded: [{ instrumentId: 'DOC_T1' }], status: structuredClone(currentStatus) } };
+    }
+  });
+
+  await ctrl.refreshStatus({ forceOpen: true });
+  const cb = dom.window.document.querySelector('input[type="checkbox"][data-manifest-decision="CONFIRM"]');
+  assert.ok(cb);
+  cb.checked = true;
+  dom.window.document.querySelector('[data-manifest-submit]').click();
+  await new Promise(r => setTimeout(r, 20));
+  assert.equal(restored, 1, 'Acceptance must close modal before dispatching unblock so screen restores automatically');
+  assert.equal(ctrl.isBlocked(), false);
+  stop();
+  ctrl.clearSessionState();
+
+  // Portal #2 & #3 parity assertions
+  for (const rel of ['src/services/act-browser-client.mjs', 'config/variants/dev/src/services/act-browser-client.mjs']) {
+    const clientSrc = fs.readFileSync(path.resolve(root, rel), 'utf8');
+    assert.match(clientSrc, /\/admin\/ingressos-membros\/catalogos/, `${rel} must bypass directReaders when blocked`);
+  }
+  const roSrc = fs.readFileSync(path.resolve(root, 'src/modules/portal-v2-readonly.js'), 'utf8');
+  const blockedIdx = roSrc.indexOf('isManifestationBlockedResult?.(erro)');
+  const bgIdx = roSrc.indexOf("if (emSegundoPlano&&!['admin-justificativas','minhas-apresentacoes'].includes(definicao.idRota))");
+  assert.ok(blockedIdx > 0 && bgIdx > 0 && blockedIdx < bgIdx, 'portal-v2-readonly must handle blocked errors before background suppression');
+
+  const dmSrc = fs.readFileSync(path.resolve(root, 'src/components/document-manifestations-dialog.mts'), 'utf8');
+  assert.match(dmSrc, /closeDetailDialog\(hostModal, true\)/);
+});

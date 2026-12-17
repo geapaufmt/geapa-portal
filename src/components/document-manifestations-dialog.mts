@@ -318,6 +318,8 @@ export function createDocumentManifestationController({
   let inFlightOperation: { sig: string; operationId: string } | null = null;
   let loading = false;
 
+  let pendingUnblockEmit = false;
+
   const pendingSignature = (st: ManifestationStatusResponse): string =>
     getScopeKey() + '|' + (st.pending || []).map(d => `${d.instrumentId}:${d.versionBindingKey}`).join(',');
 
@@ -328,6 +330,12 @@ export function createDocumentManifestationController({
       activeDialog = undefined;
       closeDetailDialog(target, true);
       target.remove();
+    }
+    if (pendingUnblockEmit) {
+      pendingUnblockEmit = false;
+      document.dispatchEvent(new CustomEvent('portal:document-manifestations-updated', {
+        detail: { status: lastStatus, blocked: false }
+      }));
     }
   }
 
@@ -496,10 +504,9 @@ export function createDocumentManifestationController({
         const data = (res.data || {}) as { status?: ManifestationStatusResponse; operationId?: string; recorded?: Array<unknown> };
         const nextStatus = data.status || null;
         if (nextStatus) lastStatus = nextStatus;
-        document.dispatchEvent(new CustomEvent('portal:document-manifestations-updated', {
-          detail: { ...data, blocked: Boolean(nextStatus?.restrictions?.blocked) }
-        }));
+        const nextBlocked = Boolean(nextStatus?.restrictions?.blocked);
         if (nextStatus && nextStatus.enabled && nextStatus.pending.length > 0) {
+          pendingUnblockEmit = !nextBlocked;
           const receipt = receiptBox({
             title: 'Manifestação registrada',
             items: [
@@ -508,8 +515,17 @@ export function createDocumentManifestationController({
             ]
           });
           renderIntoDialog(nextStatus, { feedbackHtml: receipt });
+          if (nextBlocked) {
+            document.dispatchEvent(new CustomEvent('portal:document-manifestations-updated', {
+              detail: { ...data, blocked: true }
+            }));
+          }
         } else {
+          pendingUnblockEmit = false;
           closeModal();
+          document.dispatchEvent(new CustomEvent('portal:document-manifestations-updated', {
+            detail: { ...data, blocked: nextBlocked }
+          }));
         }
       } finally {
         modal.removeAttribute('aria-busy');
@@ -672,6 +688,13 @@ export function installDocumentManifestationsRuntime(): void {
     const target = event.target instanceof Element ? event.target.closest<HTMLElement>('[data-open-pending-manifestations]') : null;
     if (!target) return;
     event.preventDefault();
+    const hostModal = target.closest<HTMLElement>('.modal-backdrop');
+    if (hostModal) {
+      const hasDirtyDraft = hostModal.matches('[data-dirty="true"], [data-geapa-dirty="true"]') ||
+        Boolean(hostModal.querySelector('[data-dirty="true"], [data-geapa-dirty="true"]'));
+      if (hasDirtyDraft) return;
+      closeDetailDialog(hostModal, true);
+    }
     void host.PortalDocumentManifestations?.openPending(true);
   });
   document.addEventListener('portal:act-context-ready', () => {

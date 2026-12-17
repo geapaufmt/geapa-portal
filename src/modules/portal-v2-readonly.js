@@ -171,6 +171,10 @@
     document.addEventListener('portal:justificativas-atualizadas', function atualizarJustificativas() {
       invalidarCacheJustificativas();
     });
+    document.addEventListener('portal:document-manifestations-updated', function limparCacheManifestacoes() {
+      estado.cache = {};
+      leituraTelaGeracao++;
+    });
     document.addEventListener('portal:open-presentation-regularize', function abrirRegularizacaoAtividade(evento) {
       var idAtividade = evento.detail && evento.detail.idAtividade;
       var idApresentacao = evento.detail && evento.detail.idApresentacao;
@@ -313,18 +317,21 @@
           return buscarTela(Object.assign({},definicao,{cursor:null,leituraGeracao:leituraTelaGeracao}),container,String(cacheKey).replace(/cursor=[^&]*/,'cursor=null'),emSegundoPlano,timingHooks,managementTiming);
         }
         publicarTimingLeituraGestaoApresentacoesDev_(managementTiming);
+        if (global.PortalDocumentManifestations?.isManifestationBlockedResult?.(erro)) {
+          invalidarCachePortal([definicao.endpoint]);
+          renderizarBase(container, definicao, global.PortalDocumentManifestations.renderRestrictionNotice());
+          if (typeof hooks.onError === 'function') hooks.onError(erro);
+          return false;
+        }
         if (emSegundoPlano&&!['admin-justificativas','minhas-apresentacoes'].includes(definicao.idRota)) {
           return;
         }
 
         if (!erro || erro.code !== 'STALE_REVISION') { /* noop preserve flow */ }
-        var blockedHtml = global.PortalDocumentManifestations?.isManifestationBlockedResult?.(erro)
-          ? global.PortalDocumentManifestations.renderRestrictionNotice()
-          : '';
         renderizarBase(
           container,
           definicao,
-          blockedHtml || ('<p class="empty-state readonly-error">' + ui.escaparHtml(erro.message || 'Erro controlado ao carregar os dados.') + '</p>'+(definicao.idRota==='admin-justificativas'?'<button type="button" data-portal-v2-action="justificativas-primeira">Atualizar lista</button>':definicao.idRota==='minhas-apresentacoes'?'<button type="button" data-portal-v2-action="apresentacoes-self-primeira">Atualizar lista</button>':''))
+          '<p class="empty-state readonly-error">' + ui.escaparHtml(erro.message || 'Erro controlado ao carregar os dados.') + '</p>'+(definicao.idRota==='admin-justificativas'?'<button type="button" data-portal-v2-action="justificativas-primeira">Atualizar lista</button>':definicao.idRota==='minhas-apresentacoes'?'<button type="button" data-portal-v2-action="apresentacoes-self-primeira">Atualizar lista</button>':'')
         );
         if (typeof hooks.onError === 'function') hooks.onError(erro);
         return false;
