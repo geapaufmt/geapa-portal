@@ -314,6 +314,7 @@ export function createDocumentManifestationController({
   let activeDialog: HTMLElement | undefined;
   let lastStatus: ManifestationStatusResponse | null = null;
   let deferredKey = '';
+  let displayedKey = '';
   let inFlightOperation: { sig: string; operationId: string } | null = null;
   let loading = false;
 
@@ -321,6 +322,7 @@ export function createDocumentManifestationController({
     getScopeKey() + '|' + (st.pending || []).map(d => `${d.instrumentId}:${d.versionBindingKey}`).join(',');
 
   function closeModal() {
+    displayedKey = '';
     if (activeDialog) {
       const target = activeDialog;
       activeDialog = undefined;
@@ -346,8 +348,30 @@ export function createDocumentManifestationController({
     if (!activeDialog && hasOpenDialog()) return;
 
     const html = buildPendingDialogHtml(st, opts.feedbackHtml || '', opts.conflictNotice || '');
+    displayedKey = pendingSignature(st);
     if (activeDialog) {
-      activeDialog.innerHTML = html;
+      const existingPanel = activeDialog.querySelector<HTMLElement>('.modal-panel, .modal-card');
+      const template = document.createElement('div');
+      template.innerHTML = html;
+      const nextPanel = template.firstElementChild as HTMLElement | null;
+      if (existingPanel && nextPanel) {
+        existingPanel.innerHTML = nextPanel.innerHTML;
+        existingPanel.className = nextPanel.className;
+        for (const attr of [...existingPanel.attributes]) {
+          if (attr.name !== 'class' && !nextPanel.hasAttribute(attr.name)) {
+            existingPanel.removeAttribute(attr.name);
+          }
+        }
+        for (const attr of [...nextPanel.attributes]) {
+          if (attr.name !== 'class') existingPanel.setAttribute(attr.name, attr.value);
+        }
+        const nextFocus =
+          existingPanel.querySelector<HTMLElement>('[data-admin-modal-close]') ||
+          existingPanel.querySelector<HTMLElement>('button:not([disabled]), input:not([disabled]), [tabindex]:not([tabindex="-1"])');
+        nextFocus?.focus();
+      } else {
+        activeDialog.innerHTML = html;
+      }
       return;
     }
     const backdrop = document.createElement('div');
@@ -358,6 +382,7 @@ export function createDocumentManifestationController({
     document.body.append(backdrop);
     activeDialog = backdrop;
     openDetailDialog(backdrop, () => {
+      displayedKey = '';
       if (activeDialog === backdrop) activeDialog = undefined;
       backdrop.remove();
       if (lastStatus?.enabled && lastStatus.pending.length > 0) {
@@ -506,6 +531,10 @@ export function createDocumentManifestationController({
         return res.data;
       }
       const sig = pendingSignature(res.data);
+      const alreadyShowingSame = Boolean(activeDialog?.isConnected && displayedKey === sig);
+      if (alreadyShowingSame && !conflictNotice) {
+        return res.data;
+      }
       if (forceOpen || deferredKey !== sig) {
         renderIntoDialog(res.data, { conflictNotice });
       }

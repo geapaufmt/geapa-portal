@@ -105,6 +105,10 @@ test('3C Dialog renders unchecked choices by default, distinguishes modes, colle
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://geapa-convergencia-dev.web.app/' });
   globalThis.document = dom.window.document;
   globalThis.window = dom.window;
+  globalThis.Element = dom.window.Element;
+  globalThis.HTMLElement = dom.window.HTMLElement;
+  globalThis.HTMLInputElement = dom.window.HTMLInputElement;
+  globalThis.CustomEvent = dom.window.CustomEvent;
 
   const html = dialogMod.buildPendingDialogHtml(statusFixture);
   dom.window.document.body.innerHTML = html;
@@ -160,6 +164,44 @@ test('3C Dialog renders unchecked choices by default, distinguishes modes, colle
   assert.match(sumHtml, /totais agregados sem dados pessoais/);
   assert.match(sumHtml, /DOC_TERMOS/);
   assert.doesNotMatch(sumHtml, /PES-|UID_|@/);
+
+  // Controller regression: (P1) partial submit preserves exact registered .modal-panel node and focus;
+  // (P2) unchanged background refresh preserves open dialog checkboxes and reading state.
+  let currentStatus = structuredClone(statusFixture);
+  const ctrl = dialogMod.createDocumentManifestationController({
+    apiGet: async route => (route === '/documentos/manifestacoes/status' ? { ok: true, data: structuredClone(currentStatus) } : { ok: false }),
+    apiPost: async () => {
+      currentStatus = { ...currentStatus, pending: [currentStatus.pending[1]] };
+      return {
+        ok: true,
+        data: { operationId: '9'.repeat(32), recorded: [{ instrumentId: 'DOC_TERMOS' }], status: structuredClone(currentStatus) }
+      };
+    },
+    getScopeKey: () => 'proj:uid1:1'
+  });
+  await ctrl.refreshStatus({ forceOpen: true });
+  const backdrop = dom.window.document.querySelector('[data-manifestation-dialog]');
+  assert.ok(backdrop);
+  const originalPanel = backdrop.querySelector('.modal-panel');
+  assert.ok(originalPanel);
+  const firstCheckbox = backdrop.querySelector('input[data-manifest-decision="CONFIRM"][data-instrument-id="DOC_TERMOS"]');
+  const privDetails = backdrop.querySelector('[data-manifest-card="DOC_PRIV"] details');
+  firstCheckbox.checked = true;
+  if (privDetails) privDetails.open = true;
+
+  // Background refresh with identical pending signature must NOT re-render or uncheck user input
+  await ctrl.refreshStatus({ forceOpen: false });
+  assert.equal(firstCheckbox.checked, true);
+  assert.equal(privDetails?.open, true);
+  assert.equal(backdrop.querySelector('.modal-panel'), originalPanel);
+
+  // Partial submit leaves DOC_PRIV pending and updates existing originalPanel in place
+  backdrop.querySelector('[data-manifest-submit]').click();
+  await new Promise(r => setTimeout(r, 15));
+  assert.equal(backdrop.querySelector('.modal-panel'), originalPanel, 'Registered .modal-panel reference must remain intact for focus trap');
+  assert.match(originalPanel.innerHTML, /Manifestação registrada/);
+  assert.equal(originalPanel.querySelectorAll('[data-manifest-card]').length, 1);
+  ctrl.clearSessionState();
 });
 
 test('Paired Core-Portal contract roundtrip (skipped when sibling geapa-core repo is absent)', async t => {
