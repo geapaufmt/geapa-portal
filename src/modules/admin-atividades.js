@@ -59,6 +59,16 @@
       if (state.active) loadActivities(false);
     });
     document.addEventListener('click', handleClick);
+    global.PortalDocumentManifestations?.watchRestoration?.({
+      container: getContainer,
+      isCurrent: function () { return state.active; },
+      onRestore: function () {
+        state.catalog = null;
+        state.pageCache.clear();
+        state.legacyDirectResponse = null;
+        loadActivities(false, { forceCatalog: true });
+      }
+    });
     document.addEventListener('submit', handleSubmit);
     document.addEventListener('change', handleFormControlChange);
     document.addEventListener('input', handleFormControlInput);
@@ -126,7 +136,11 @@
     if (!forceCatalog && state.catalog) return Promise.resolve(state.catalog);
     return api.apiGet('/admin/atividades', { catalogOnly: true }).then(function onCat(resp) {
       if (generation !== state.sessionGeneration) return null;
-      if (!resp || !resp.ok || !resp.data) throw new Error((resp && resp.message) || 'Nao foi possivel carregar o catalogo de ciclos.');
+      if (!resp || !resp.ok || !resp.data) {
+        var catErr = new Error((resp && resp.message) || 'Nao foi possivel carregar o catalogo de ciclos.');
+        catErr.code = resp && (resp.errorCode || resp.code) || '';
+        throw catErr;
+      }
       if (Array.isArray(resp.data.atividades) && !Array.isArray(resp.data.cycles)) {
         state.catalog = { cycles: [], currentCycleId: null, legacyDirect: true };
         state.legacyDirectResponse = resp;
@@ -182,7 +196,11 @@
           }
           return api.apiGet('/admin/atividades', { filtros: JSON.stringify({}) }).then(function onLegacyResp(resp) {
             if (generation !== state.sessionGeneration || reqId !== state.listRequest) return;
-            if (!resp || !resp.ok) throw new Error((resp && resp.message) || 'Nao foi possivel carregar as atividades.');
+            if (!resp || !resp.ok) {
+              var legErr = new Error((resp && resp.message) || 'Nao foi possivel carregar as atividades.');
+              legErr.code = resp && (resp.errorCode || resp.code) || '';
+              throw legErr;
+            }
             applyAdminActivitiesResponse(resp, null);
           });
         }
@@ -207,13 +225,19 @@
               resetPaginationState();
               return loadActivities(background, { forceCatalog: true, cursorResetRetried: true });
             }
-            throw new Error((response && response.message) || 'Nao foi possivel carregar as atividades.');
+            var listErr = new Error((response && response.message) || 'Nao foi possivel carregar as atividades.');
+            listErr.code = response && (response.errorCode || response.code) || '';
+            throw listErr;
           }
           applyAdminActivitiesResponse(response, cacheKey);
         });
       })
       .catch(function onError(error) {
         if (generation !== state.sessionGeneration || reqId !== state.listRequest) return;
+        if (global.PortalDocumentManifestations?.isManifestationBlockedResult?.(error)) {
+          renderShell(global.PortalDocumentManifestations.renderRestrictionNotice());
+          return;
+        }
         renderShell('<p class="empty-state readonly-error">' + escape(adminErrorMessage(error, 'Erro ao carregar atividades.')) + '</p><div class="geapa-actions-row"><button type="button" class="secondary-button" data-admin-activities-retry>Tentar novamente</button></div>');
       })
       .then(function done() {

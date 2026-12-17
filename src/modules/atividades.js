@@ -142,6 +142,17 @@
         atualizarAcoesDaTela(botaoCriar, modo);
         carregarAtividades(lista, status, modo);
       });
+      global.PortalDocumentManifestations?.watchRestoration?.({
+        container: lista,
+        isCurrent: function () {
+          var rotaAtual = navigation.getRotaAtual && navigation.getRotaAtual();
+          return ehRotaDaTelaAtividades(rotaAtual);
+        },
+        onRestore: function () {
+          invalidarCacheAtividades();
+          carregarAtividadesComLista(lista, status, obterModoAtividadesAtual());
+        }
+      });
 
       if (typeof navigation.getRotaAtual === 'function' && ehRotaDaTelaAtividades(navigation.getRotaAtual())) {
         configurarTelaAtividades(obterModoAtividadesAtual());
@@ -428,6 +439,13 @@
         if (listaReqSeq !== atividadesCicloEstado.listRequestSeq) {
           return;
         }
+        if (global.PortalDocumentManifestations?.isManifestationBlockedResult?.(erro)) {
+          lista.innerHTML = global.PortalDocumentManifestations.renderRestrictionNotice();
+          lista.dataset.readOutcome = 'ERROR';
+          lista.dataset.readError = 'DOCUMENT_MANIFESTATION_REQUIRED';
+          status.textContent = rotulos.falha;
+          return;
+        }
         lista.innerHTML = '<p class="empty-state">' + ui.escaparHtml(erro.message) + '</p>';
         lista.dataset.readOutcome = 'ERROR';
         lista.dataset.readError = /^[A-Z_]{1,64}$/.test(erro.code || '') ? erro.code : 'READ_UNAVAILABLE';
@@ -448,9 +466,11 @@
       : api.apiGet('/atividades/listar', { catalogOnly: true });
     return catPromise.then(function afterCatalog(catResp) {
       if (reqSeq !== atividadesCicloEstado.requestSeq) return { ok: true, superseded: true, data: [] };
-      if (!catResp || !catResp.ok || !catResp.data) {
-        return { ok: false, errorCode: catResp && catResp.errorCode || 'READ_UNAVAILABLE', message: catResp && catResp.message || 'Nao foi possivel carregar o catalogo de ciclos.' };
-      }
+        if (!catResp || !catResp.ok || !catResp.data) {
+          var catErr = new Error((catResp && catResp.message) || 'Nao foi possivel carregar o catalogo de ciclos.');
+          catErr.code = (catResp && (catResp.errorCode || catResp.code)) || 'READ_UNAVAILABLE';
+          throw catErr;
+        }
       if (Array.isArray(catResp.data)) {
         atividadesCicloEstado.activeScope = false;
         return catResp;
@@ -760,6 +780,13 @@
         });
       })
       .catch(function tratarErro(erro) {
+        if (global.PortalDocumentManifestations?.isManifestationBlockedResult?.(erro)) {
+          lista.innerHTML = global.PortalDocumentManifestations.renderRestrictionNotice();
+          lista.dataset.readOutcome = 'ERROR';
+          lista.dataset.readError = 'DOCUMENT_MANIFESTATION_REQUIRED';
+          status.textContent = rotulos.falha;
+          return;
+        }
         lista.innerHTML = '<p class="empty-state">' + ui.escaparHtml(erro.message) + '</p>';
         status.textContent = rotulos.falha;
       })

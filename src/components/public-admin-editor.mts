@@ -1,4 +1,5 @@
 import {esc,header,formatDateTimePtBr,openDetailDialog,closeDetailDialog} from './design-system.mjs';
+import {isManifestationBlockedResult,renderManifestationRestrictionNotice,watchManifestationRestoration} from './document-manifestations-dialog.mjs';
 import {
   PUBLIC_SCHEMA_VERSION,
   parsePublicPage,
@@ -168,6 +169,7 @@ interface EditorState {
   needsRecovery: boolean;
   message: string;
   messageKind: 'status' | 'alert';
+  manifestationBlocked: boolean;
   previewHtml: string;
   previewTitle: string;
   generation: number;
@@ -214,6 +216,7 @@ const state: EditorState = {
   needsRecovery: false,
   message: '',
   messageKind: 'status',
+  manifestationBlocked: false,
   previewHtml: '',
   previewTitle: '',
   generation: 0,
@@ -630,6 +633,9 @@ export function renderEditorialShell(): string {
   if (!state.view && state.loading) {
     return header('Gestão Editorial', 'Conteúdo Público', '', '', 'Gestão do GEAPA') + '<p role="status">Carregando dados editoriais do Core…</p>';
   }
+  if (!state.view && state.manifestationBlocked) {
+    return header('Gestão Editorial', 'Conteúdo Público', '', '', 'Gestão do GEAPA') + renderManifestationRestrictionNotice();
+  }
   const tabs: [EditorTab, string, boolean][] = [
     ['home', 'Início', !!state.view?.canManagePages],
     ['about', 'Sobre o GEAPA', !!state.view?.canManagePages],
@@ -712,15 +718,18 @@ async function load(): Promise<void> {
     if (epoch !== state.generation || !active()) return;
     if (!r.ok || !r.data) {
       discardPrivateView();
+      state.manifestationBlocked = isManifestationBlockedResult(r);
       setMessage(r.message || 'Não foi possível consultar o conteúdo editorial.', 'alert');
       render();
       return;
     }
+    state.manifestationBlocked = false;
     acceptView(r.data);
     setMessage('');
     state.needsRecovery = false;
   } catch (e: unknown) {
     if (epoch !== state.generation) return;
+    state.manifestationBlocked = isManifestationBlockedResult(e);
     setMessage(e instanceof Error ? e.message : 'Erro ao consultar conteúdo editorial.', 'alert');
   } finally {
     if (epoch === state.generation) {
@@ -1944,6 +1953,7 @@ export function getEditorialDraftSnapshotForTest(): {
   pendingRecovery: PendingMediaSession | null;
   message: string;
   messageKind: 'status' | 'alert';
+  manifestationBlocked: boolean;
 } {
   return {
     tab: state.tab,
@@ -1951,7 +1961,8 @@ export function getEditorialDraftSnapshotForTest(): {
     timelineDraft: state.timelineDraft ? clone(state.timelineDraft) : null,
     pendingRecovery: state.pendingRecovery ? clone(state.pendingRecovery) : null,
     message: state.message,
-    messageKind: state.messageKind
+    messageKind: state.messageKind,
+    manifestationBlocked: state.manifestationBlocked
   };
 }
 
@@ -2068,4 +2079,12 @@ if (typeof window !== 'undefined' && typeof document !== 'undefined') {
   });
 
   if (active()) void load();
+  watchManifestationRestoration({
+    container: root,
+    isCurrent: () => active(),
+    onRestore: () => {
+      state.manifestationBlocked = false;
+      if (active() && !state.loading && !state.busy && !state.dirty && !state.orderDirty) void load();
+    }
+  });
 }

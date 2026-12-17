@@ -67,6 +67,11 @@
     document.addEventListener('change', handleChange);
     document.addEventListener('input', handleInput);
     document.addEventListener('click', handleClick);
+    global.PortalDocumentManifestations?.watchRestoration?.({
+      container: getContainer,
+      isCurrent: function () { return state.active; },
+      onRestore: function () { loadMembers(); }
+    });
     document.addEventListener('portal:memberregistered', function reloadAfterRegistration() { state.page = 1; loadMembers(); });
     document.addEventListener('portal:members-session-ready', function reloadOnMembersReady() {
       if (state.active && !state.loading) loadMembers();
@@ -224,6 +229,10 @@
 
   /** Exibe erros de autorizacao, publicacao ou indisponibilidade sem detalhes tecnicos sensiveis. */
   function renderError(error) {
+    if (global.PortalDocumentManifestations?.isManifestationBlockedResult?.(error)) {
+      renderShell(global.PortalDocumentManifestations.renderRestrictionNotice());
+      return;
+    }
     var code = String(error && (error.code || error.errorCode) || '').toUpperCase();
     var message = String(error && error.message || 'Não foi possível carregar as pessoas.');
     if (code === 'ACAO_NAO_RECONHECIDA') message = 'O backend publicado ainda nao possui a area de membros. Atualize o Web App.';

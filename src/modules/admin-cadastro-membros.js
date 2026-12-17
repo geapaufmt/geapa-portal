@@ -272,7 +272,9 @@
           finally{if(epoch===viewEpoch){busy=false;openInvitations(false);}}
         });content().querySelector('.portal-modal-actions').prepend(batch);
       }
-    }).catch(function(error) { if(epoch===viewEpoch&&canSeeInvitations())renderError(error); });
+    }).catch(function(error) {
+      if (epoch === viewEpoch && canSeeInvitations()) renderError(error);
+    });
   }
   function invitationError(error, action) {
     var code = error && (error.errorCode || error.code);
@@ -450,7 +452,13 @@
   }
   function content() { return ensureModal().querySelector('[data-member-registration-content]'); }
   function renderLoading() { content().innerHTML = '<div class="member-registration-state">Carregando catalogos oficiais...</div>'; }
-  function renderError(error) { content().innerHTML = '<div class="member-registration-state member-registration-error"><strong>Nao foi possivel preparar o cadastro</strong><p>' + esc(error && error.message || 'Catalogo indisponivel.') + '</p><button type="button" class="secondary-button" data-member-registration-retry>Tentar novamente</button></div>'; }
+  function renderError(error) {
+    if (global.PortalDocumentManifestations?.isManifestationBlockedResult?.(error)) {
+      content().innerHTML = '<div class="member-registration-state">' + global.PortalDocumentManifestations.renderRestrictionNotice() + '</div><div class="portal-modal-actions geapa-dialog-footer"><button type="button" class="secondary-button" data-member-registration-close>Fechar</button></div>';
+      return;
+    }
+    content().innerHTML = '<div class="member-registration-state member-registration-error"><strong>Nao foi possivel preparar o cadastro</strong><p>' + esc(error && error.message || 'Catalogo indisponivel.') + '</p><button type="button" class="secondary-button" data-member-registration-retry>Tentar novamente</button></div>';
+  }
 
   function renderForm(initialValues) {
     var allowAdmission = canConfirmAdmission();
