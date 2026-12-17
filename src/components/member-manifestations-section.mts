@@ -5,10 +5,26 @@ import {
   confirmAdministrative,
   emptyState,
   detailFacts,
+  techDetails,
   formatDateTimePtBr,
   type StatusTone
 } from './design-system.mjs';
 import type { ManifestationDocView } from './document-manifestations-dialog.mjs';
+
+const MEANING_LABELS: Record<string, string> = {
+  TERMS_OF_USE_ACCEPTANCE: 'Aceite registrado dos Termos de Uso',
+  PRIVACY_POLICY_ACKNOWLEDGMENT_NOT_CONSENT_OR_WAIVER: 'Ciência informativa registrada (não equivale a consentimento genérico)',
+  SPECIFIC_CONSENT_GRANTED: 'Consentimento específico concedido para finalidade determinada',
+  SPECIFIC_CONSENT_DECLINED: 'Consentimento específico não autorizado (recusa registrada)',
+  SPECIFIC_CONSENT_REVOKED: 'Consentimento específico revogado pelo titular',
+  MANIFESTATION_DECLINED_NO_ACCEPTANCE: 'Recusa registrada sem aceite',
+  MANIFESTATION_DEFERRED: 'Adiamento registrado sem aceite fictício',
+  DOCUMENT_MANIFESTATION_CONFIRMED: 'Manifestação documental registrada'
+};
+
+export function meaningLabel(raw: string): string {
+  return MEANING_LABELS[raw] || raw.replaceAll('_', ' ');
+}
 
 export interface MemberManifestationHistoryEntry {
   id: string;
@@ -88,15 +104,15 @@ export function renderMemberManifestationsHtml(data: MemberManifestationHistoryP
             <header class="geapa-record-head">
               <div>
                 <strong>${esc(entry.documentTitle)} (${esc(ver)})</strong>
-                <div class="geapa-detail-note">${esc(entry.meaning)}</div>
+                <div class="geapa-detail-note">${esc(meaningLabel(entry.meaning))}</div>
               </div>
               ${statusBadge(meta.label, meta.tone)}
             </header>
             ${detailFacts([
               ['Registrado em', formatDateTimePtBr(entry.at) || '—'],
-              ...(entry.purposeSummary ? [['Finalidade específica', entry.purposeSummary] as const] : []),
-              ['Recibo operacional', entry.operationId]
+              ...(entry.purposeSummary ? [['Finalidade específica', entry.purposeSummary] as const] : [])
             ])}
+            ${techDetails('Comprovante técnico da manifestação', [['Recibo operacional', entry.operationId]])}
             ${revocableDoc
               ? `<div class="profile-form-actions"><button type="button" class="secondary-button compact-button" data-manifest-revoke="${esc(revocableDoc.instrumentId)}">Revogar consentimento específico</button></div>`
               : ''}

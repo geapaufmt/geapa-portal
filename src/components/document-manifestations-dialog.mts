@@ -77,9 +77,10 @@ export interface ManifestationStatusResponse {
   pending: ManifestationDocView[];
   activeDocuments: ManifestationDocView[];
   restrictions: {
+    active?: boolean;
     blocked: boolean;
-    blockingCount?: number;
-    blockingInstrumentIds?: string[];
+    pendingBlockingCount?: number;
+    blockingDocumentIds?: string[];
     message?: string | null;
   };
 }
@@ -340,7 +341,6 @@ export function createDocumentManifestationController({
     const html = buildPendingDialogHtml(st, opts.feedbackHtml || '', opts.conflictNotice || '');
     if (activeDialog) {
       activeDialog.innerHTML = html;
-      bindModal(activeDialog, st);
       return;
     }
     const backdrop = document.createElement('div');
@@ -360,7 +360,7 @@ export function createDocumentManifestationController({
     bindModal(backdrop, st);
   }
 
-  function bindModal(modal: HTMLElement, st: ManifestationStatusResponse) {
+  function bindModal(modal: HTMLElement, _st: ManifestationStatusResponse) {
     modal.addEventListener('change', ev => {
       const t = ev.target;
       if (!(t instanceof HTMLInputElement) || !t.matches('[data-manifest-decision]')) return;
@@ -372,13 +372,19 @@ export function createDocumentManifestationController({
       });
     });
 
-    modal.querySelector('[data-manifest-defer]')?.addEventListener('click', () => deferCurrent(st));
+    modal.addEventListener('click', async ev => {
+      const targetEl = ev.target instanceof Element ? ev.target : null;
+      if (!targetEl || !lastStatus) return;
+      if (targetEl.closest('[data-manifest-defer]')) {
+        deferCurrent(lastStatus);
+        return;
+      }
+      if (!targetEl.closest('[data-manifest-submit]')) return;
 
-    modal.querySelector('[data-manifest-submit]')?.addEventListener('click', async () => {
       const fb = modal.querySelector<HTMLElement>('[data-manifest-feedback]');
       const submitBtn = modal.querySelector<HTMLButtonElement>('[data-manifest-submit]');
       const deferBtn = modal.querySelector<HTMLButtonElement>('[data-manifest-defer]');
-      const items = collectSelectedItems(modal, st.pending);
+      const items = collectSelectedItems(modal, lastStatus.pending);
       if (!items.length) {
         if (fb) {
           fb.innerHTML = callout({
@@ -488,7 +494,7 @@ export function installDocumentManifestationsRuntime(): void {
       mountMemberManifestations?: unknown;
     };
   };
-  if (host.PortalDocumentManifestations) return;
+  if (host.PortalDocumentManifestations?.openPending) return;
 
   let controller: ReturnType<typeof createDocumentManifestationController> | null = null;
   const ensure = () => {
@@ -502,6 +508,7 @@ export function installDocumentManifestationsRuntime(): void {
   };
 
   host.PortalDocumentManifestations = {
+    ...(host.PortalDocumentManifestations || {}),
     openPending: (force = true) => ensure()?.refreshStatus({ forceOpen: force }) || Promise.resolve(null),
     refreshStatus: opts => ensure()?.refreshStatus(opts) || Promise.resolve(null)
   };

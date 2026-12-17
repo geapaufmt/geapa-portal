@@ -173,7 +173,7 @@ function renderManifestationFields(cfg: NormManifestationConfig | undefined): st
       <label>Nota informativa (opcional)<input name="manifestationNote" maxlength="400" value="${esc(cfg?.note || '')}" placeholder="Ex.: Exibido no primeiro acesso após publicação vigente."></label>
     </div>
     <div class="geapa-registry-grid-2">
-      <label>Identificador da finalidade (obrigatório em Consentimento específico)<input name="purposeId" maxlength="64" pattern="[A-Za-z0-9_\\-]{2,64}" value="${esc(cfg?.purposeId || '')}" placeholder="Ex.: COMUNICACAO_EVENTOS"></label>
+      <label>Identificador da finalidade (obrigatório em Consentimento específico)<input name="purposeId" maxlength="48" pattern="[A-Za-z0-9_\\-]{2,48}" value="${esc(cfg?.purposeId || '')}" placeholder="Ex.: COMUNICACAO_EVENTOS"></label>
       <label>Descrição da finalidade específica (obrigatória em Consentimento específico)<input name="purposeSummary" maxlength="240" value="${esc(cfg?.purposeSummary || '')}" placeholder="Ex.: Receber convites opcionais de extensão."></label>
     </div>
     <div class="geapa-registry-checkbox-group">

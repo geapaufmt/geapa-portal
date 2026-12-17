@@ -96,7 +96,7 @@ test('3C Dialog renders unchecked choices by default, distinguishes modes, colle
       }
     ],
     activeDocuments: [],
-    restrictions: { blocked: true, blockingCount: 1, blockingInstrumentIds: ['DOC_TERMOS'], message: 'Aceite dos Termos pendente.' }
+    restrictions: { active: true, blocked: true, pendingBlockingCount: 1, blockingDocumentIds: ['DOC_TERMOS'], message: 'Aceite dos Termos pendente.' }
   };
 
   const dom = new JSDOM('<!doctype html><html><body></body></html>', { url: 'https://geapa-convergencia-dev.web.app/' });
@@ -137,10 +137,12 @@ test('3C Dialog renders unchecked choices by default, distinguishes modes, colle
       { ...statusFixture.pending[2], status: 'CONFIRMED', revocable: true, latestRecord: { id: 'REC_C', decision: 'CONFIRM', meaning: 'Consentimento específico concedido', at: 1797400100000, versionId: 'V1_C', versionBindingKey: 'c'.repeat(64) } }
     ],
     history: [
-      { id: 'REC_T', instrumentId: 'DOC_TERMOS', versionId: 'V1_T', versionLabel: 'V1', versionNumber: '1.0', versionBindingKey: 'a'.repeat(64), documentTitle: 'Termos', documentCategory: 'POLICY', mode: 'ACCEPTANCE', decision: 'CONFIRM', meaning: 'Aceite registrado', at: 1797400000000, operationId: '1'.repeat(32), lifecycleStatus: 'ACTIVE' },
-      { id: 'REC_C', instrumentId: 'DOC_CONS', versionId: 'V1_C', versionLabel: 'V1', versionNumber: '1.0', versionBindingKey: 'c'.repeat(64), documentTitle: 'Consentimento Eventos', documentCategory: 'POLICY', mode: 'SPECIFIC_CONSENT', decision: 'CONFIRM', meaning: 'Consentimento específico concedido', purposeId: 'COMUNICACAO_EVENTOS', purposeSummary: 'Enviar convites opcionais sobre eventos.', at: 1797400100000, operationId: '2'.repeat(32), lifecycleStatus: 'ACTIVE' }
+      { id: 'REC_T', instrumentId: 'DOC_TERMOS', versionId: 'V1_T', versionLabel: 'V1', versionNumber: '1.0', versionBindingKey: 'a'.repeat(64), documentTitle: 'Termos', documentCategory: 'POLICY', mode: 'ACCEPTANCE', decision: 'CONFIRM', meaning: 'TERMS_OF_USE_ACCEPTANCE', at: 1797400000000, operationId: '1'.repeat(32), lifecycleStatus: 'ACTIVE' },
+      { id: 'REC_C', instrumentId: 'DOC_CONS', versionId: 'V1_C', versionLabel: 'V1', versionNumber: '1.0', versionBindingKey: 'c'.repeat(64), documentTitle: 'Consentimento Eventos', documentCategory: 'POLICY', mode: 'SPECIFIC_CONSENT', decision: 'CONFIRM', meaning: 'SPECIFIC_CONSENT_GRANTED', purposeId: 'COMUNICACAO_EVENTOS', purposeSummary: 'Enviar convites opcionais sobre eventos.', at: 1797400100000, operationId: '2'.repeat(32), lifecycleStatus: 'ACTIVE' }
     ]
   });
+  assert.match(histHtml, /Aceite registrado dos Termos de Uso/);
+  assert.doesNotMatch(histHtml, /TERMS_OF_USE_ACCEPTANCE/);
   assert.match(histHtml, /data-manifest-revoke="DOC_CONS"/);
   assert.doesNotMatch(histHtml, /data-manifest-revoke="DOC_TERMOS"/);
 
