@@ -59,7 +59,8 @@ import {accessIsPending} from './bootstrap-state.mjs';
     edit: '<path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z"/>',
     book: '<path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H19a1 1 0 0 1 1 1v18a1 1 0 0 1-1 1H6.5a1 1 0 0 1 0-5H20"/>',
     layers: '<path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/>',
-    clipboard: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>'
+    clipboard: '<rect width="8" height="4" x="8" y="2" rx="1" ry="1"/><path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/>',
+    settings: '<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>'
   };
   var GRUPO_ICONES = { publico: 'globe', agenda: 'calendar', 'gestao-geapa': 'shield' };
   var ROTA_ICONES = {
@@ -81,7 +82,8 @@ import {accessIsPending} from './bootstrap-state.mjs';
     'admin-frequencia-rh': 'clipboard',
     'admin-apresentacoes': 'layers',
     'pendencias-diretoria': 'shield',
-    'status-v2': 'info'
+    'status-v2': 'info',
+    configuracoes: 'settings'
   };
   function navIconSvg(name, size) {
     var path = NAV_ICON_PATHS[name] || NAV_ICON_PATHS.fileText;
@@ -114,6 +116,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
     rota('ingresso', 'Meu ingresso', 'ingresso', 'meu-vinculo', 5, 'tela-ingresso', 'view-ingresso', false, PUBLICO, [], 'Aceite e complementação cadastral.', 'implementado', false),
     rota('login', 'Entrar', 'login', 'publico', 110, 'tela-acesso', 'view-login', false, PUBLICO, [], 'Entrada com e-mail e senha.', 'implementado', false),
     rota('interesse', 'Tenho interesse', 'interesse', 'publico', 120, 'tela-placeholder', 'view-placeholder', false, PUBLICO, [], 'Formulário futuro para cadastro de interesse sem conceder acesso interno automaticamente.', 'placeholder'),
+    rota('configuracoes', 'Configurações', 'configuracoes', 'publico', 130, 'tela-configuracoes', 'view-configuracoes', false, PUBLICO, [], 'Preferências locais de aparência e personalização do Portal GEAPA.', 'implementado', false),
 
     rota('meu-perfil', 'Meu perfil', 'app/meu-perfil', 'meu-vinculo', 10, 'tela-meu-perfil', 'view-meu-perfil', true, LOGADOS, ['portal:acessar'], 'Dados cadastrais proprios em modo somente leitura.', 'implementado'),
     rota('minha-situacao', 'Meu vínculo', 'app/meu-vinculo', 'meu-vinculo', 20, 'tela-situacao', 'view-situacao', true, [PERFIS.MEMBRO_INGRESSANTE, PERFIS.MEMBRO, PERFIS.DIRETORIA, PERFIS.SECRETARIA, PERFIS.COMUNICACAO, PERFIS.CONSELHO, PERFIS.ADMIN], ['situacao:ver_propria'], 'Painel operacional resumido do usuario logado.', 'implementado'),
@@ -457,6 +460,8 @@ import {accessIsPending} from './bootstrap-state.mjs';
   }
 
   function resolveRouteAccess(sessao, rota) {
+ // A rota global de configuracoes locais e publica para visitantes e membros, mesmo durante transicoes de vinculo.
+ if(rota?.id==='configuracoes')return {ok:true,reason:''};
  // Subsections inherit the exact existing authorization, including expiring hints.
  if(rota?.id==='admin-semestres-letivos')return resolveRouteAccess(sessao,resolverRota('admin-ciclos-semestres'));
  if(rota?.id==='historico-diretorias')return resolveRouteAccess(sessao,resolverRota('diretoria-competencias'));

@@ -1513,6 +1513,23 @@
       "devSource": "src/styles/tokens.css"
     },
     {
+      "url": "/assets/act-ui/theme-init.js",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "src/session/theme-init.js",
+      "devSource": "src/session/theme-init.js"
+    },
+    {
+      "url": "/assets/act-ui/portal-settings.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/portal-settings.mjs"
+    },
+    {
       "url": "/assets/act-ui/ds-icons.mjs",
       "environments": [
         "dev",

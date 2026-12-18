@@ -14,7 +14,7 @@
   line-height: 1.1;
   letter-spacing: -0.03em;
   margin: 0.25em 0 0.55em;
-  color: var(--geapa-brand-deep);
+  color: var(--geapa-text-heading);
 }
 
 .public-v2 h2 {
@@ -79,14 +79,14 @@
 }
 
 .public-v2-link {
-  color: var(--geapa-brand-primary);
+  color: var(--geapa-text-link);
   text-decoration: underline;
   text-underline-offset: 0.22em;
   font-weight: 600;
 }
 
 .public-v2-link:hover {
-  color: var(--geapa-brand-primary-hover);
+  color: var(--geapa-text-heading);
 }
 
 .public-v2-button {
@@ -225,7 +225,7 @@
 
 .geapa-home-editorial-head h2 {
   margin: 0 0 0.35rem;
-  color: var(--geapa-brand-deep);
+  color: var(--geapa-text-heading);
 }
 
 .geapa-public-page,

@@ -46,10 +46,13 @@ test('Design System V2 tokens.css loads first with local Inter fonts and zero ex
 
   for (const rel of ['dist/prod/index.html', 'dist/dev/index.html', 'dist/prod/membros.html', 'dist/dev/membros.html']) {
     const html = read(rel);
+    const themeIdx = html.indexOf('/assets/act-ui/theme-init.js');
     const tokensIdx = html.indexOf('tokens.css');
     const dsIdx = html.indexOf('design-system.css');
-    assert(tokensIdx !== -1, `${rel} must link tokens.css`);
+    assert(themeIdx !== -1, `${rel} must load /assets/act-ui/theme-init.js synchronously before CSS`);
+    assert(tokensIdx !== -1 && themeIdx < tokensIdx, `${rel} must load theme-init.js before tokens.css`);
     assert(dsIdx !== -1 && tokensIdx < dsIdx, `${rel} must load tokens.css before design-system.css`);
+    assert(!/'unsafe-inline'[^"]*theme/i.test(html), `${rel} CSP must not relax to unsafe-inline for theme init`);
     const styleIdx = html.indexOf('style.');
     if (styleIdx !== -1) assert(tokensIdx < styleIdx, `${rel} must load tokens.css before portal stylesheet`);
   }
@@ -72,6 +75,8 @@ test('All CSS modules outside tokens.css contain zero hex literals and zero unde
     if (file !== 'tokens.css') {
       const hexes = clean.match(/#[0-9a-fA-F]{3,8}\b/g) || [];
       assert.deepEqual(hexes, [], `${file} must not contain raw hex color literals`);
+      const primitives = clean.match(/--geapa-p-[a-zA-Z0-9-]+/g) || [];
+      assert.deepEqual(primitives, [], `${file} must not bypass semantic tokens with primitive --geapa-p-*`);
     }
     for (const match of clean.matchAll(/var\((--geapa-[a-zA-Z0-9-]+)/g)) {
       assert(defined.has(match[1]), `${file} references undefined token ${match[1]}`);
@@ -79,49 +84,109 @@ test('All CSS modules outside tokens.css contain zero hex literals and zero unde
   }
 });
 
-test('Tokens satisfy WCAG 2.2 AA contrast thresholds for text, focus rings, controls, and status badges', () => {
-  const tokens = read('src/styles/tokens.css');
-  const vars = {};
-  for (const m of tokens.matchAll(/(--geapa-[a-zA-Z0-9-]+)\s*:\s*([^;]+);/g)) {
+function extractCssRuleBody(css, selector) {
+  const idx = css.indexOf(selector);
+  assert(idx !== -1, `Expected CSS block ${selector} in src/styles/tokens.css`);
+  const open = css.indexOf('{', idx);
+  assert(open !== -1, `Expected '{' for ${selector}`);
+  let depth = 1;
+  let i = open + 1;
+  while (i < css.length && depth > 0) {
+    if (css[i] === '{') depth++;
+    else if (css[i] === '}') depth--;
+    i++;
+  }
+  assert.equal(depth, 0, `Unclosed CSS block for ${selector}`);
+  return css.slice(open + 1, i - 1);
+}
+
+function collectThemeVars(blockCss, baseVars = {}) {
+  const vars = { ...baseVars };
+  for (const m of stripCssComments(blockCss).matchAll(/(--geapa-[a-zA-Z0-9-]+)\s*:\s*([^;]+);/g)) {
     vars[m[1]] = m[2].trim();
   }
-  const resolveHex = (name) => {
+  return vars;
+}
+
+test('Light and dark themes independently satisfy WCAG 2.2 AA contrast thresholds and color-scheme contracts', () => {
+  const tokens = read('src/styles/tokens.css');
+  const lightBody = extractCssRuleBody(tokens, ':root {');
+  const darkBody = extractCssRuleBody(tokens, ':root[data-theme="dark"] {');
+
+  assert(/color-scheme\s*:\s*light\s*;/.test(stripCssComments(lightBody)), 'Light :root must declare color-scheme: light');
+  assert(/color-scheme\s*:\s*dark\s*;/.test(stripCssComments(darkBody)), 'Dark :root[data-theme="dark"] must declare color-scheme: dark');
+
+  const lightVars = collectThemeVars(lightBody);
+  const darkVars = collectThemeVars(darkBody, lightVars);
+
+  const resolveHex = (vars, themeName, name) => {
     let cur = vars[name];
     let guard = 0;
     while (cur && cur.startsWith('var(') && guard++ < 10) {
       const inner = cur.slice(4, cur.indexOf(')')).trim();
       cur = vars[inner];
     }
-    assert(/^#[0-9a-fA-F]{6}$/.test(cur || ''), `Expected 6-digit hex for ${name}, got ${cur}`);
+    assert(/^#[0-9a-fA-F]{6}$/.test(cur || ''), `[${themeName}] Expected 6-digit hex for ${name}, got ${cur}`);
     return cur;
   };
 
-  const bgWhite = resolveHex('--geapa-surface-card');
-  const bgCanvas = resolveHex('--geapa-surface-canvas');
-  const bgDeep = resolveHex('--geapa-surface-nav');
-  const primary = resolveHex('--geapa-brand-primary');
+  for (const [themeName, vars] of [['light', lightVars], ['dark', darkVars]]) {
+    const bgCard = resolveHex(vars, themeName, '--geapa-surface-card');
+    const bgCanvas = resolveHex(vars, themeName, '--geapa-surface-canvas');
+    const bgSubtle = resolveHex(vars, themeName, '--geapa-surface-subtle');
+    const bgElevated = resolveHex(vars, themeName, '--geapa-surface-elevated');
+    const bgBrandSoft = resolveHex(vars, themeName, '--geapa-surface-brand-soft');
+    const bgDeep = resolveHex(vars, themeName, '--geapa-surface-nav');
 
-  assert(contrastRatio(resolveHex('--geapa-text-primary'), bgWhite) >= 4.5);
-  assert(contrastRatio(resolveHex('--geapa-text-primary'), bgCanvas) >= 4.5);
-  assert(contrastRatio(resolveHex('--geapa-text-secondary'), bgWhite) >= 4.5);
-  assert(contrastRatio(resolveHex('--geapa-text-secondary'), bgCanvas) >= 4.5);
-  assert(contrastRatio(resolveHex('--geapa-brand-earth-text'), bgWhite) >= 4.5);
-  assert(contrastRatio(resolveHex('--geapa-brand-earth-text'), bgCanvas) >= 4.5);
-  assert(contrastRatio(resolveHex('--geapa-text-inverse'), bgDeep) >= 4.5);
-  assert(contrastRatio(resolveHex('--geapa-text-inverse'), primary) >= 4.5);
-  assert(contrastRatio(resolveHex('--geapa-surface-nav-muted'), bgDeep) >= 4.5);
+    // Text contrast >= 4.5:1 across card, canvas, subtle, elevated
+    for (const textToken of ['--geapa-text-primary', '--geapa-text-secondary', '--geapa-text-heading']) {
+      const fg = resolveHex(vars, themeName, textToken);
+      for (const [bgName, bg] of [['card', bgCard], ['canvas', bgCanvas], ['subtle', bgSubtle], ['elevated', bgElevated]]) {
+        assert(contrastRatio(fg, bg) >= 4.5, `[${themeName}] ${textToken} on ${bgName} contrast < 4.5:1 (${contrastRatio(fg, bg).toFixed(2)})`);
+      }
+    }
+    const linkFg = resolveHex(vars, themeName, '--geapa-text-link');
+    assert(contrastRatio(linkFg, bgCard) >= 4.5, `[${themeName}] --geapa-text-link on card < 4.5:1`);
+    assert(contrastRatio(linkFg, bgCanvas) >= 4.5, `[${themeName}] --geapa-text-link on canvas < 4.5:1`);
+    assert(contrastRatio(linkFg, bgBrandSoft) >= 4.5, `[${themeName}] --geapa-text-link on brand-soft < 4.5:1`);
 
-  // Focus & UI component non-text contrast (>= 3.0:1)
-  assert(contrastRatio(resolveHex('--geapa-focus-ring-color'), bgWhite) >= 3.0);
-  assert(contrastRatio(resolveHex('--geapa-focus-ring-color'), bgCanvas) >= 3.0);
-  assert(contrastRatio(resolveHex('--geapa-focus-ring-on-dark'), bgDeep) >= 3.0);
-  assert(contrastRatio(resolveHex('--geapa-border-control'), bgWhite) >= 3.0);
+    const earthFg = resolveHex(vars, themeName, '--geapa-brand-earth-text');
+    assert(contrastRatio(earthFg, bgCard) >= 4.5, `[${themeName}] --geapa-brand-earth-text on card < 4.5:1`);
+    assert(contrastRatio(earthFg, bgCanvas) >= 4.5, `[${themeName}] --geapa-brand-earth-text on canvas < 4.5:1`);
 
-  // Status badge pairs
-  for (const kind of ['success', 'warning', 'error', 'info', 'neutral']) {
-    const fg = resolveHex(`--geapa-status-${kind}-fg`);
-    const bg = resolveHex(`--geapa-status-${kind}-bg`);
-    assert(contrastRatio(fg, bg) >= 4.5, `${kind} badge fg/bg contrast must be >= 4.5:1`);
+    // Nav contrast >= 4.5:1
+    assert(contrastRatio(resolveHex(vars, themeName, '--geapa-surface-nav-text'), bgDeep) >= 4.5, `[${themeName}] nav-text on nav < 4.5:1`);
+    assert(contrastRatio(resolveHex(vars, themeName, '--geapa-surface-nav-muted'), bgDeep) >= 4.5, `[${themeName}] nav-muted on nav < 4.5:1`);
+
+    // Interactive action button pairs >= 4.5:1
+    for (const action of ['primary', 'secondary', 'danger', 'earth']) {
+      const fg = resolveHex(vars, themeName, `--geapa-action-${action}-fg`);
+      const bg = resolveHex(vars, themeName, `--geapa-action-${action}-bg`);
+      assert(contrastRatio(fg, bg) >= 4.5, `[${themeName}] action ${action} fg/bg contrast < 4.5:1`);
+    }
+
+    // Focus & UI component non-text contrast >= 3.0:1
+    const focus = resolveHex(vars, themeName, '--geapa-focus-ring-color');
+    assert(contrastRatio(focus, bgCard) >= 3.0, `[${themeName}] focus ring on card < 3.0:1`);
+    assert(contrastRatio(focus, bgCanvas) >= 3.0, `[${themeName}] focus ring on canvas < 3.0:1`);
+    assert(contrastRatio(focus, bgElevated) >= 3.0, `[${themeName}] focus ring on elevated < 3.0:1`);
+    assert(contrastRatio(resolveHex(vars, themeName, '--geapa-focus-ring-on-dark'), bgDeep) >= 3.0, `[${themeName}] focus-on-dark on nav < 3.0:1`);
+    assert(contrastRatio(resolveHex(vars, themeName, '--geapa-border-control'), bgCard) >= 3.0, `[${themeName}] border-control on card < 3.0:1`);
+    assert(contrastRatio(resolveHex(vars, themeName, '--geapa-border-accent'), bgCard) >= 3.0, `[${themeName}] border-accent on card < 3.0:1`);
+    assert(contrastRatio(resolveHex(vars, themeName, '--geapa-border-accent'), bgBrandSoft) >= 3.0, `[${themeName}] border-accent on brand-soft < 3.0:1`);
+
+    if (themeName === 'dark') {
+      const secBorder = resolveHex(vars, themeName, '--geapa-action-secondary-border');
+      assert(contrastRatio(secBorder, bgCard) >= 3.0, `[dark] --geapa-action-secondary-border on card < 3.0:1`);
+      assert(contrastRatio(secBorder, bgElevated) >= 3.0, `[dark] --geapa-action-secondary-border on elevated < 3.0:1`);
+    }
+
+    // Status badge pairs >= 4.5:1
+    for (const kind of ['success', 'warning', 'error', 'danger', 'info', 'neutral']) {
+      const fg = resolveHex(vars, themeName, `--geapa-status-${kind}-fg`);
+      const bg = resolveHex(vars, themeName, `--geapa-status-${kind}-bg`);
+      assert(contrastRatio(fg, bg) >= 4.5, `[${themeName}] ${kind} badge fg/bg contrast < 4.5:1`);
+    }
   }
 });
 
@@ -156,6 +221,9 @@ test('Active UI source contains zero functional emojis, proper SVG accessibility
     assert(/id="menu-toggle"[^>]*aria-label=/.test(html), `${htmlRel} #menu-toggle needs aria-label`);
     assert(/id="notifications-toggle"[^>]*aria-label=/.test(html), `${htmlRel} notifications toggle needs aria-label`);
     assert(/id="sidebar-collapse-toggle"[^>]*aria-label=/.test(html), `${htmlRel} sidebar toggle needs aria-label`);
+    assert(/id="sidebar-settings-btn"[^>]*aria-label="Configurações"/.test(html), `${htmlRel} #sidebar-settings-btn needs aria-label`);
+    const headerSlice = html.slice(html.indexOf('<header'), html.indexOf('</header>'));
+    assert(!headerSlice.includes('data-route-target="configuracoes"') && !headerSlice.includes('geapa-theme'), `${htmlRel} header/personal menu must not duplicate theme settings controls`);
   }
 });
 
@@ -176,6 +244,7 @@ test('Notifications and Norms never render 1969/1970 on publishedAt: 0, authenti
 
   const sw = read('public/service-worker.js');
   assert(sw.includes("CACHE_PREFIX = 'geapa-'"));
+  assert(sw.includes('/assets/act-ui/theme-init.js'));
   assert(sw.includes('/assets/act-ui/tokens.css'));
   assert(sw.includes('/assets/fonts/inter-latin-wght-normal.woff2'));
   assert(!sw.includes("'/index.html'") && !sw.includes('"/index.html"'));
@@ -263,4 +332,55 @@ test('Etapa 3.1: centralização global compartilhada, margens responsivas 32/24
 
   const doc = read('docs/DESIGN-SYSTEM.md');
   assert(doc.includes('32px') && doc.includes('24px') && doc.includes('16px'));
+});
+
+test('SET-03 guardrails: @media print restores light print tokens and portal-design keeps :where specificity for secondary/danger/disabled buttons', () => {
+  const tokensCss = read('src/styles/tokens.css');
+  assert(/@media\s+print\s*\{[\s\S]*:root\[data-theme="dark"\]/m.test(tokensCss), 'tokens.css must force light print tokens under @media print');
+
+  const portalDesignCss = read('src/styles/portal-design.css');
+  assert(/\.geapa-page button:where\(:not\(/.test(portalDesignCss), 'portal-design.css must use :where() so .secondary-button, .danger-button, and :disabled keep higher specificity');
+});
+
+test('SET-04-R guardrails: non-text brand fill tokens cannot be used as foreground text and .privacy-self-feedback satisfies >=4.5:1 in both themes', () => {
+  const tokensCss = read('src/styles/tokens.css');
+  const lightVars = collectThemeVars(extractCssRuleBody(tokensCss, ':root {'));
+  const darkVars = collectThemeVars(extractCssRuleBody(tokensCss, ':root[data-theme="dark"] {'), lightVars);
+
+  const resolveHex = (vars, themeName, name) => {
+    let cur = vars[name];
+    let guard = 0;
+    while (cur && cur.startsWith('var(') && guard++ < 10) {
+      const inner = cur.slice(4, cur.indexOf(')')).trim();
+      cur = vars[inner];
+    }
+    assert(/^#[0-9a-fA-F]{6}$/.test(cur || ''), `[${themeName}] Expected 6-digit hex for ${name}, got ${cur}`);
+    return cur;
+  };
+
+  // 1) No CSS module outside tokens.css may consume non-text brand/action fill tokens as text color
+  const riskyColorRx = /(?<![a-zA-Z0-9-])color\s*:\s*var\(\s*(--geapa-brand-primary|--geapa-brand-primary-hover|--geapa-brand-earth(?![a-zA-Z0-9-])|--geapa-brand-soft|--geapa-green(?![a-zA-Z0-9-])|--public-green(?![a-zA-Z0-9-])|--geapa-action-[a-z-]+-bg|--geapa-action-[a-z-]+-hover)/g;
+  const cssFiles = fs.readdirSync(path.join(ROOT, 'src/styles')).filter((f) => f.endsWith('.css') && f !== 'tokens.css');
+  for (const file of cssFiles) {
+    const clean = stripCssComments(read(`src/styles/${file}`));
+    const bad = [...clean.matchAll(riskyColorRx)].map((m) => m[0]);
+    assert.deepEqual(bad, [], `${file} must use semantic text/status foreground tokens instead of brand/action fill tokens: ${bad.join(', ')}`);
+  }
+
+  // 2) Explicitly resolve .privacy-self-feedback & error state contrast against card & canvas in both themes
+  const memberCss = stripCssComments(read('src/styles/member-flows.css'));
+  for (const selector of ['.privacy-self-feedback {', ".privacy-self-feedback[data-state='error'] {"]) {
+    const body = extractCssRuleBody(memberCss, selector);
+    const colorMatch = body.match(/(?<![a-zA-Z0-9-])color\s*:\s*var\(\s*(--geapa-[a-zA-Z0-9-]+)\s*\)/);
+    assert(colorMatch, `Expected color token in ${selector}`);
+    const token = colorMatch[1];
+    for (const [themeName, vars] of [['light', lightVars], ['dark', darkVars]]) {
+      const fg = resolveHex(vars, themeName, token);
+      for (const [bgName, bgToken] of [['card', '--geapa-surface-card'], ['canvas', '--geapa-surface-canvas']]) {
+        const bg = resolveHex(vars, themeName, bgToken);
+        const ratio = contrastRatio(fg, bg);
+        assert(ratio >= 4.5, `[${themeName}] ${selector} (${token}) on ${bgName} contrast ${ratio.toFixed(2)}:1 < 4.5:1`);
+      }
+    }
+  }
 });

@@ -118,3 +118,31 @@ As frentes paralelas (**Mandatos**, **Comunicações V2**, **RH Frequência** e 
 3. Respeitar os guardrails verificáveis executando `npm run verify` e `node scripts/check-reproducible.cjs` antes de qualquer PR.
 4. Consultar a galeria viva executando `node tests/visual/serve.cjs` e abrindo `http://127.0.0.1:4178/design-system-gallery.html`.
 5. Consultar a arquitetura de cache, versionamento por hash, atualização automática da PWA e comportamento acessível da sidebar em [PWA-CACHE-UPDATE.md](PWA-CACHE-UPDATE.md).
+
+---
+
+## 8. Sistema Multi-Tema (Claro, Escuro e Sistema) e Política de Tokens Semânticos
+
+### 8.1 Arquitetura Multi-Tema (`src/styles/tokens.css`)
+- **Fonte única e determinística:** todos os temas compartilham as mesmas folhas de estilo em camadas (`@layer tokens, base, components, layout, modules`) sem duplicação de CSS por tema e sem filtros artificiais de inversão.
+- **Seletores e `color-scheme`:** `:root` define o tema Claro vigente (`color-scheme: light`) e `:root[data-theme="dark"]` sobrescreve exclusivamente os tokens semânticos da variante escura da Direção A (`color-scheme: dark`), permitindo adaptação correta de controles nativos, barras de rolagem e seletores do navegador.
+- **Vedação de primitivos fora de `tokens.css`:** tokens primitivos `--geapa-p-*` existem apenas em `src/styles/tokens.css` (guardrail automatizado em `tests/design-system-v2.test.cjs`). Componentes e módulos CSS devem consumir **apenas tokens semânticos** adequados à sua finalidade (`--geapa-surface-card`, `--geapa-surface-elevated`, `--geapa-surface-subtle`, `--geapa-surface-brand-soft`, `--geapa-text-heading`, `--geapa-text-link`, `--geapa-border-accent`, `--geapa-action-*-bg/fg/border`, `--geapa-surface-logo-badge`, `--geapa-surface-loader-well`).
+- **Saneamento de premissas claras:** novos estilos nunca devem assumir fundo claro implícito, usar `rgba(...)` com base fixa clara/escura para superfícies ou referenciar os aliases removidos (`--white`, `--green-950`, `--green-800`, `--green-700`, `--green-600`, `--green-100`, `--green-050`, `--portal-row-hover`).
+
+### 8.2 Inicialização Antecipada e Preferências Locais (`geapa.ui.theme`)
+- **Bootstrap síncrono CSP-safe:** `src/session/theme-init.js` (`/assets/act-ui/theme-init.js`) é carregado de forma síncrona no `<head>` antes de `tokens.css` em `public/index.html`, `config/variants/dev/public/index.html` e `public/membros.html`, sem relaxar a CSP para `'unsafe-inline'`.
+- **Contrato de preferência:** utiliza exclusivamente `localStorage['geapa.ui.theme']` com valores `'light' | 'dark' | 'system'` (padrão `'system'`), aplicando `data-theme`, `data-theme-pref` em `<html>` e sincronizando `<meta name="theme-color">` (`#183F32` no claro, `#112A22` no escuro).
+- **Resiliência e sincronização:** trata com segurança valores inválidos e falhas de acesso ao `localStorage` (fallback para `'system'`), acompanha alterações do sistema operacional (`matchMedia('(prefers-color-scheme: dark)')`) quando em `'system'` e sincroniza abas na mesma origem via evento `storage`.
+- **Política de isolamento (zero backend):** preferências locais de aparência pertencem exclusivamente ao navegador, não exigem autenticação, são preservadas entre login/logout/troca de conta e **nunca** geram leituras ou escritas no Core ou no Firestore.
+
+### 8.3 Navegação, Página Configurações e Componentes Reutilizáveis
+- **Acesso único na barra lateral:** `#sidebar-settings-btn` em `.sidebar-footer` (fora de `[data-portal-nav]`) aponta para a rota pública `#/configuracoes` (`src/components/portal-settings.mts`), acessível a visitantes e autenticados na barra expandida, no trilho de `68px` (com tooltip acessível `#sidebar-rail-tooltip`) e no drawer mobile. Não duplicar o controle no menu pessoal nem no cabeçalho.
+- **Uso por futuros componentes:** todo componente ou Page Pattern (`patternSettings` e demais) deve declarar suas cores via tokens semânticos, manter indicadores não dependentes apenas de cor (ex.: ícone + rótulo textual) e validar os dois temas.
+
+### 8.4 Testes Multi-Tema e Exceções Justificadas
+- **Validação independente de temas:** `tests/design-system-v2.test.cjs` extrai `:root` e `:root[data-theme="dark"]` em mapas independentes e valida contraste WCAG 2.2 AA separadamente em Claro e Escuro, além de verificar ausência de hexes literais, ausência de `--geapa-p-*` fora de `tokens.css`, ordem de carregamento de `theme-init.js` e presença no Service Worker.
+- **Suite funcional e E2E:** `tests/portal-settings.test.cjs` e `e2e/local/portal-settings-theme.e2e.cjs` verificam os 3 modos, fallback de armazenamento, sincronização entre abas, `matchMedia`, inicialização pré-render, sidebar expandida/recolhida/mobile, preservação pós-logout e ausência de requisições de rede.
+- **Exceções, limitações preexistentes e escopo documentado:**
+  - *Limitação preexistente no tema claro (borda de botão secundário):* `--geapa-action-secondary-border` permanece em `--geapa-p-neutral-300` (`#CBD4CE`, contraste `1.55:1` sobre `#FFFFFF`) no tema claro para preservar integralmente a identidade visual da baseline anterior sem regressão não autorizada. Embora o controle conte com contraste de rótulo, preenchimento e foco (`#183F32`), o registro desta limitação não atesta conformidade automática com WCAG 1.4.11 para essa borda isolada no claro; no tema escuro, o defeito identificado foi corrigido para `--geapa-p-neutral-450` (`#73887D`, `3.91:1` em cartão / `3.34:1` em superfície elevada).
+  - *Logotipo e loader SVG:* o logotipo institucional (`icon-192.png`) e o loader vetorial (`geapa-loader-brain.svg`) não têm cores alteradas; no modo escuro recebem apenas moldura/base sutil (`--geapa-surface-logo-badge`, `--geapa-surface-loader-well`) para preservar legibilidade.
+  - *Escopo de conformidade:* a validação matemática de tokens não substitui a verificação de componentes renderizados e fluxos operacionais completos com dados reais.

@@ -24,7 +24,8 @@ Este documento descreve a infraestrutura transversal de consistência de cache, 
 5. `dist/{env}/service-worker.js` recebe `BUILD_RELEASE_ID` e `STATIC_VERSIONS` diretamente do build (sem nome manual de cache).
 
 ### 2.3 Service Worker (`public/service-worker.js`)
-- Armazena **exclusivamente** ativos públicos estáticos listados em `STATIC` (CSS, fontes, loader SVG e ícones).
+- Armazena **exclusivamente** ativos públicos estáticos listados em `STATIC` (CSS, fontes, bootstrap visual `/assets/act-ui/theme-init.js`, loader SVG e ícones).
+- **Compatibilidade entre versões:** na atualização entre releases do Service Worker, versões antigas e novas de HTML ou caches permanecem compatíveis porque `theme-init.js` lê apenas a chave local `geapa.ui.theme` com fallback seguro para `'system'` e nenhum dado pessoal ou institucional é armazenado em `STATIC`.
 - **Nunca** armazena HTML (`/`, `/index.html`, `/membros.html`), `/firebase-config.json`, `/release-version.json`, respostas de API, tokens ou dados institucionais.
 - Na instalação, realiza pré-cache via `Request(..., { cache: 'no-cache' })` para impedir cópia de cache HTTP obsoleto. Em instalações iniciais ou transição a partir de cache legado `geapa-ds-v2-*`, ativa imediatamente (`skipWaiting`); em atualizações posteriores entre versões `geapa-static-*`, aguarda comando `{ type: 'SKIP_WAITING' }` do controlador.
 - Na ativação, remove todos os caches `geapa-*` diferentes do `CACHE` atual e assume os clientes (`clients.claim()`).
