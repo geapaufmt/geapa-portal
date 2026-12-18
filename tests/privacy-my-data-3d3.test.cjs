@@ -308,4 +308,33 @@ test('3D.3-06 & 3D.3-03 Profile EGRESSO read-only mode & DEV/PROD act-browser-cl
   a.equal(seenOps[0].operationId, 'a'.repeat(32));
   a.equal(seenOps[1].operationId, 'a'.repeat(32));
   a.equal(r2.reconciledPrior, true);
+
+  // Fail closed with COMMAND_RECONCILIATION_REQUIRED if persistent localStorage write throws before dispatch
+  const prevLS = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  let invokedWhenStorageFailed = false;
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: () => null,
+      setItem: () => { throw new Error('QuotaExceededError'); },
+      removeItem: () => {}
+    }
+  });
+  try {
+    await a.rejects(
+      () => clientMod.executePrivacyWriteWithJournal({
+        scopeKey: 'proj:uid1:1',
+        slot: 'directory',
+        route: '/privacidade/preferencias',
+        intentBody: { directoryPreferences: { expectedRevision: 1, hidden: true, photoRevoked: false } },
+        generateOperationId: () => 'c'.repeat(32),
+        invoke: async () => { invokedWhenStorageFailed = true; return { ok: true }; }
+      }),
+      e => e && e.code === 'COMMAND_RECONCILIATION_REQUIRED'
+    );
+    a.equal(invokedWhenStorageFailed, false);
+  } finally {
+    if (prevLS) Object.defineProperty(globalThis, 'localStorage', prevLS);
+    else delete globalThis.localStorage;
+  }
 });

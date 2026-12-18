@@ -298,6 +298,46 @@ export function downloadPrivacyExportJson(payload: Record<string, unknown>, file
 
 const PRIVACY_JOURNAL_PREFIX = 'geapa.privacy.pending.v1.';
 const memoryJournal = new Map<string, string>();
+const journalUnavailableError = (): Error & { code: string } =>
+  Object.assign(
+    new Error('Armazenamento indisponível. Abra o Portal em um navegador com armazenamento permitido antes de enviar alterações.'),
+    { code: 'COMMAND_RECONCILIATION_REQUIRED' }
+  );
+
+function getPrivacyJournalStore(): {
+  getItem: (key: string) => string | null;
+  setItem: (key: string, value: string) => void;
+  removeItem: (key: string) => void;
+} {
+  if (typeof localStorage === 'undefined') {
+    return {
+      getItem: (k: string) => memoryJournal.get(k) || null,
+      setItem: (k: string, v: string) => { memoryJournal.set(k, v); },
+      removeItem: (k: string) => { memoryJournal.delete(k); }
+    };
+  }
+  return {
+    getItem: (k: string) => {
+      try {
+        return localStorage.getItem(k);
+      } catch {
+        throw journalUnavailableError();
+      }
+    },
+    setItem: (k: string, v: string) => {
+      try {
+        localStorage.setItem(k, v);
+      } catch {
+        throw journalUnavailableError();
+      }
+    },
+    removeItem: (k: string) => {
+      try {
+        localStorage.removeItem(k);
+      } catch {}
+    }
+  };
+}
 const TERMINAL_NON_AMBIGUOUS_CODES = new Set([
   'REVISION_CONFLICT',
   'COMMAND_PAYLOAD_INVALID',
@@ -336,9 +376,9 @@ function stableJson(value: unknown): string {
 }
 
 function readJournal(key: string): { operationId: string; intentDigest: string; route: string; intentBody: Record<string, unknown> } | null {
+  const raw = getPrivacyJournalStore().getItem(key);
+  if (!raw) return null;
   try {
-    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : memoryJournal.get(key) || null;
-    if (!raw) return null;
     const parsed = JSON.parse(raw) as { operationId?: unknown; intentDigest?: unknown; route?: unknown; intentBody?: unknown };
     if (
       typeof parsed?.operationId === 'string' &&
@@ -356,19 +396,12 @@ function readJournal(key: string): { operationId: string; intentDigest: string; 
 
 function writeJournal(key: string, entry: { operationId: string; intentDigest: string; route: string; intentBody: Record<string, unknown> }): void {
   const serialized = JSON.stringify(entry);
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(key, serialized);
-    else memoryJournal.set(key, serialized);
-  } catch {
-    memoryJournal.set(key, serialized);
-  }
+  getPrivacyJournalStore().setItem(key, serialized);
 }
 
 function removeJournal(key: string): void {
   memoryJournal.delete(key);
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
-  } catch {}
+  getPrivacyJournalStore().removeItem(key);
 }
 
 export function clearPrivacyOperationJournals(): void {
