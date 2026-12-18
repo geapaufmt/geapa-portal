@@ -341,3 +341,46 @@ test('SET-03 guardrails: @media print restores light print tokens and portal-des
   const portalDesignCss = read('src/styles/portal-design.css');
   assert(/\.geapa-page button:where\(:not\(/.test(portalDesignCss), 'portal-design.css must use :where() so .secondary-button, .danger-button, and :disabled keep higher specificity');
 });
+
+test('SET-04-R guardrails: non-text brand fill tokens cannot be used as foreground text and .privacy-self-feedback satisfies >=4.5:1 in both themes', () => {
+  const tokensCss = read('src/styles/tokens.css');
+  const lightVars = collectThemeVars(extractCssRuleBody(tokensCss, ':root {'));
+  const darkVars = collectThemeVars(extractCssRuleBody(tokensCss, ':root[data-theme="dark"] {'), lightVars);
+
+  const resolveHex = (vars, themeName, name) => {
+    let cur = vars[name];
+    let guard = 0;
+    while (cur && cur.startsWith('var(') && guard++ < 10) {
+      const inner = cur.slice(4, cur.indexOf(')')).trim();
+      cur = vars[inner];
+    }
+    assert(/^#[0-9a-fA-F]{6}$/.test(cur || ''), `[${themeName}] Expected 6-digit hex for ${name}, got ${cur}`);
+    return cur;
+  };
+
+  // 1) No CSS module outside tokens.css may consume non-text brand/action fill tokens as text color
+  const riskyColorRx = /(?<![a-zA-Z0-9-])color\s*:\s*var\(\s*(--geapa-brand-primary|--geapa-brand-primary-hover|--geapa-brand-earth(?![a-zA-Z0-9-])|--geapa-brand-soft|--geapa-green(?![a-zA-Z0-9-])|--public-green(?![a-zA-Z0-9-])|--geapa-action-[a-z-]+-bg|--geapa-action-[a-z-]+-hover)/g;
+  const cssFiles = fs.readdirSync(path.join(ROOT, 'src/styles')).filter((f) => f.endsWith('.css') && f !== 'tokens.css');
+  for (const file of cssFiles) {
+    const clean = stripCssComments(read(`src/styles/${file}`));
+    const bad = [...clean.matchAll(riskyColorRx)].map((m) => m[0]);
+    assert.deepEqual(bad, [], `${file} must use semantic text/status foreground tokens instead of brand/action fill tokens: ${bad.join(', ')}`);
+  }
+
+  // 2) Explicitly resolve .privacy-self-feedback & error state contrast against card & canvas in both themes
+  const memberCss = stripCssComments(read('src/styles/member-flows.css'));
+  for (const selector of ['.privacy-self-feedback {', ".privacy-self-feedback[data-state='error'] {"]) {
+    const body = extractCssRuleBody(memberCss, selector);
+    const colorMatch = body.match(/(?<![a-zA-Z0-9-])color\s*:\s*var\(\s*(--geapa-[a-zA-Z0-9-]+)\s*\)/);
+    assert(colorMatch, `Expected color token in ${selector}`);
+    const token = colorMatch[1];
+    for (const [themeName, vars] of [['light', lightVars], ['dark', darkVars]]) {
+      const fg = resolveHex(vars, themeName, token);
+      for (const [bgName, bgToken] of [['card', '--geapa-surface-card'], ['canvas', '--geapa-surface-canvas']]) {
+        const bg = resolveHex(vars, themeName, bgToken);
+        const ratio = contrastRatio(fg, bg);
+        assert(ratio >= 4.5, `[${themeName}] ${selector} (${token}) on ${bgName} contrast ${ratio.toFixed(2)}:1 < 4.5:1`);
+      }
+    }
+  }
+});

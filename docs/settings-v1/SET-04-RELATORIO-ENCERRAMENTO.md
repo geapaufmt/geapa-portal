@@ -103,7 +103,7 @@ O PR `#108` (`d9c3336`) alterou apenas 5 arquivos (`config/variants/dev/src/sess
 - **Projeto / URL:** `geapa-convergencia-dev` (`https://geapa-convergencia-dev.web.app`)
 - **Commit / Release / Versão:** `31c8f2f` · `releaseId: 94aa2e9cf427` · `editorialReleaseId: 2026.12.18.1` · `sites/geapa-convergencia-dev/releases/1797611829552000` · `sites/geapa-convergencia-dev/versions/09c67b560d0b4e0d`
 - **Manifesto DEV:** `build/dev-manifest.json` (`211` arquivos, SHA-256 `2a9e1b8ee22fbf1f363e2a0584b79522a580fb16b0115921c49426c5c0820935`, arquivo não versionado)
-- **Rollback exclusivo de Hosting DEV:** restaurar a versão anterior preservada do PR `#108` (`1d7d01dbdd38feeb`) ou da SET-03 (`e40b606d340a12d3`) via console/API do Firebase Hosting (ex.: `firebase hosting:clone geapa-convergencia-dev:1d7d01dbdd38feeb geapa-convergencia-dev:live --account geapadev@gmail.com`), **sem rollback do Core DEV ou de dados do Firestore**.
+- **Rollback exclusivo de Hosting DEV:** restaurar a versão anterior preservada do PR `#108` (`1d7d01dbdd38feeb`) ou da SET-03 (`e40b606d340a12d3`) via console/API do Firebase Hosting (ex.: `firebase hosting:clone geapa-convergencia-dev:1d7d01dbdd38feeb geapa-convergencia-dev:live --account <conta-autorizada>`), **sem rollback do Core DEV ou de dados do Firestore**.
 
 ### 7.2 Hosting PROD (Não Publicado — Ponto de Controle)
 - **Situação atual de PROD (`https://portal-geapa.web.app/release-version.json`):** `releaseId: 254d54bab9a0`, `editorialReleaseId: 2026.12.15.1` (não modificado).

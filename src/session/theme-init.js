@@ -14,13 +14,24 @@
     return value === 'light' || value === 'dark' || value === 'system';
   }
 
-  function readPreference() {
+  function readStoredPreference() {
     try {
-      var raw = global.localStorage ? global.localStorage.getItem(STORAGE_KEY) : null;
-      return isValidPreference(raw) ? raw : 'system';
+      var storage = global.localStorage;
+      if (!storage || typeof storage.getItem !== 'function') {
+        return { ok: false, value: null };
+      }
+      var raw = storage.getItem(STORAGE_KEY);
+      return { ok: true, value: isValidPreference(raw) ? raw : 'system' };
     } catch (_err) {
-      return 'system';
+      return { ok: false, value: null };
     }
+  }
+
+  var initialRead = readStoredPreference();
+  var currentPreference = initialRead.ok ? initialRead.value : 'system';
+
+  function readPreference() {
+    return currentPreference;
   }
 
   function getSystemTheme() {
@@ -65,7 +76,8 @@
   }
 
   function applyTheme(pref) {
-    var safePref = isValidPreference(pref) ? pref : readPreference();
+    var safePref = isValidPreference(pref) ? pref : currentPreference;
+    currentPreference = safePref;
     var effective = resolveTheme(safePref);
     if (root && root.dataset) {
       root.dataset.themePref = safePref;
@@ -79,9 +91,11 @@
 
   function setPreference(pref) {
     var safePref = isValidPreference(pref) ? pref : 'system';
+    currentPreference = safePref;
     try {
-      if (global.localStorage) {
-        global.localStorage.setItem(STORAGE_KEY, safePref);
+      var storage = global.localStorage;
+      if (storage && typeof storage.setItem === 'function') {
+        storage.setItem(STORAGE_KEY, safePref);
       }
     } catch (_err) {
       /* Preferência visual local não deve bloquear navegação em armazenamento restrito. */
@@ -100,11 +114,10 @@
   }
 
   function getSnapshot() {
-    var pref = readPreference();
-    return buildSnapshot(pref, resolveTheme(pref));
+    return buildSnapshot(currentPreference, resolveTheme(currentPreference));
   }
 
-  var initial = applyTheme(readPreference());
+  var initial = applyTheme(currentPreference);
 
   if (doc && typeof doc.addEventListener === 'function') {
     doc.addEventListener('DOMContentLoaded', function onReady() {
@@ -117,7 +130,7 @@
     mediaQuery = typeof global.matchMedia === 'function' ? global.matchMedia('(prefers-color-scheme: dark)') : null;
     if (mediaQuery) {
       var onMediaChange = function handleSystemThemeChange() {
-        if (readPreference() === 'system') {
+        if (currentPreference === 'system') {
           applyTheme('system');
         } else {
           notify(getSnapshot());
@@ -135,8 +148,18 @@
 
   if (typeof global.addEventListener === 'function') {
     global.addEventListener('storage', function handleStorageSync(event) {
-      if (!event || event.key === STORAGE_KEY || event.key === null) {
-        applyTheme(readPreference());
+      if (!event) {
+        var fallback = readStoredPreference();
+        applyTheme(fallback.ok ? fallback.value : currentPreference);
+        return;
+      }
+      if (event.key === STORAGE_KEY) {
+        applyTheme(isValidPreference(event.newValue) ? event.newValue : 'system');
+        return;
+      }
+      if (event.key === null) {
+        var cleared = readStoredPreference();
+        applyTheme(cleared.ok ? cleared.value : 'system');
       }
     });
   }

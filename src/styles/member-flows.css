@@ -847,7 +847,7 @@
 .privacy-self-feedback {
   min-height: 1.25rem;
   font-size: var(--geapa-text-sm);
-  color: var(--geapa-brand-primary);
+  color: var(--geapa-text-link);
 }
 
 .privacy-self-feedback[data-state='error'] {

@@ -28,6 +28,8 @@ function createThemeSandbox(options = {}) {
 
   const throwOnRead = Boolean(options.throwOnRead);
   const throwOnWrite = Boolean(options.throwOnWrite);
+  const unavailableStorage = Boolean(options.unavailableStorage);
+  const missingStorage = Boolean(options.missingStorage);
 
   const localStorageMock = {
     getItem(k) {
@@ -39,6 +41,7 @@ function createThemeSandbox(options = {}) {
       store.set(String(k), String(v));
     },
     removeItem(k) {
+      if (throwOnWrite) throw new Error('QuotaExceededError: storage denied');
       store.delete(String(k));
     }
   };
@@ -76,7 +79,6 @@ function createThemeSandbox(options = {}) {
   };
 
   const win = {
-    localStorage: localStorageMock,
     matchMedia(query) {
       assert.equal(query, '(prefers-color-scheme: dark)');
       return mql;
@@ -90,10 +92,20 @@ function createThemeSandbox(options = {}) {
     }
   };
 
+  if (unavailableStorage) {
+    Object.defineProperty(win, 'localStorage', {
+      configurable: true,
+      get() { throw new Error('SecurityError: storage completely unavailable'); }
+    });
+  } else if (missingStorage) {
+    win.localStorage = undefined;
+  } else {
+    win.localStorage = localStorageMock;
+  }
+
   const sandbox = {
     window: win,
     document: doc,
-    localStorage: localStorageMock,
     Object,
     Set,
     Array,
@@ -188,6 +200,143 @@ test('theme-init falls back safely on invalid storage values or storage exceptio
   assert.equal(snap.preference, 'dark');
   assert.equal(snap.effective, 'dark');
   assert.equal(denied.dataset.theme, 'dark');
+});
+
+test('theme-init retains in-memory preference across getSnapshot, OS changes, subscribers, and return to system under read/write/unavailable storage failures', () => {
+  // 1) Isolated read failure (setItem works, getItem throws)
+  const readFail = createThemeSandbox({ throwOnRead: true, throwOnWrite: false, systemDark: true });
+  const readEvents = [];
+  readFail.api.subscribe((s) => readEvents.push(s));
+  assert.equal(readFail.api.getSnapshot().preference, 'system');
+
+  readFail.api.setPreference('dark');
+  assert.equal(readFail.api.readPreference(), 'dark');
+  assert.deepEqual(plain(readFail.api.getSnapshot()), { preference: 'dark', effective: 'dark', systemTheme: 'dark' });
+  readFail.setSystemDark(false);
+  assert.equal(readFail.dataset.theme, 'dark');
+  assert.equal(readFail.dataset.themePref, 'dark');
+  assert.deepEqual(plain(readEvents.at(-1)), { preference: 'dark', effective: 'dark', systemTheme: 'light' });
+
+  // Voluntary return to system mode re-enables OS tracking
+  readFail.api.setPreference('system');
+  assert.equal(readFail.api.getSnapshot().preference, 'system');
+  assert.equal(readFail.dataset.theme, 'light');
+  readFail.setSystemDark(true);
+  assert.equal(readFail.dataset.theme, 'dark');
+
+  // 2) Isolated write failure (getItem returns stale 'light', setItem throws)
+  const writeFail = createThemeSandbox({
+    initialStorage: { 'geapa.ui.theme': 'light' },
+    throwOnRead: false,
+    throwOnWrite: true,
+    systemDark: true
+  });
+  assert.equal(writeFail.api.getSnapshot().preference, 'light');
+  writeFail.api.setPreference('dark');
+  assert.equal(writeFail.store.get('geapa.ui.theme'), 'light');
+  assert.equal(writeFail.api.readPreference(), 'dark');
+  assert.deepEqual(plain(writeFail.api.getSnapshot()), { preference: 'dark', effective: 'dark', systemTheme: 'dark' });
+  writeFail.setSystemDark(false);
+  assert.equal(writeFail.dataset.theme, 'dark');
+  assert.equal(writeFail.dataset.themePref, 'dark');
+
+  // Switch voluntarily to system even with stale 'light' in storage
+  writeFail.api.setPreference('system');
+  assert.equal(writeFail.api.getSnapshot().preference, 'system');
+  assert.equal(writeFail.dataset.theme, 'light');
+  writeFail.setSystemDark(true);
+  assert.equal(writeFail.dataset.theme, 'dark');
+
+  // 3) Storage completely unavailable (throws on property access or undefined)
+  for (const mode of [{ unavailableStorage: true }, { missingStorage: true }]) {
+    const sb = createThemeSandbox({ ...mode, systemDark: false });
+    assert.equal(sb.api.getSnapshot().preference, 'system');
+    sb.api.setPreference('dark');
+    assert.deepEqual(plain(sb.api.getSnapshot()), { preference: 'dark', effective: 'dark', systemTheme: 'light' });
+    sb.setSystemDark(true);
+    sb.setSystemDark(false);
+    assert.equal(sb.dataset.theme, 'dark');
+    assert.equal(sb.dataset.themePref, 'dark');
+    sb.api.setPreference('system');
+    assert.equal(sb.dataset.theme, 'light');
+    sb.setSystemDark(true);
+    assert.equal(sb.dataset.theme, 'dark');
+  }
+
+  // 4) Unrelated storage key does not override in-memory preference, while target key syncs even if getItem throws
+  const crossFail = createThemeSandbox({ throwOnRead: true, throwOnWrite: true, systemDark: true });
+  crossFail.api.setPreference('light');
+  crossFail.dispatchStorage('other.key', 'ignored');
+  assert.equal(crossFail.api.getSnapshot().preference, 'light');
+  assert.equal(crossFail.dataset.theme, 'light');
+  crossFail.dispatchStorage('geapa.ui.theme', 'dark');
+  assert.equal(crossFail.api.getSnapshot().preference, 'dark');
+  assert.equal(crossFail.dataset.themePref, 'dark');
+  crossFail.dispatchStorage('geapa.ui.theme', null);
+  assert.equal(crossFail.api.getSnapshot().preference, 'system');
+});
+
+test('portal-settings UI preserves in-memory selection across route unmount/remount under denied storage', async () => {
+  const { mountPortalSettings } = await import(
+    pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-ui/portal-settings.mjs')).href
+  );
+
+  const dom = new JSDOM('<!doctype html><html><body><div id="portal-settings-content"></div></body></html>');
+  let systemDark = false;
+  const mediaListeners = new Set();
+  Object.defineProperty(dom.window, 'localStorage', {
+    configurable: true,
+    get() { throw new dom.window.DOMException('Blocked storage', 'SecurityError'); }
+  });
+  dom.window.matchMedia = () => ({
+    get matches() { return systemDark; },
+    addEventListener(type, fn) { if (type === 'change') mediaListeners.add(fn); },
+    removeEventListener(type, fn) { mediaListeners.delete(fn); }
+  });
+
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevEvent = globalThis.Event;
+  const prevInput = globalThis.HTMLInputElement;
+  try {
+    globalThis.window = dom.window;
+    globalThis.document = dom.window.document;
+    globalThis.Event = dom.window.Event;
+    globalThis.HTMLInputElement = dom.window.HTMLInputElement;
+
+    // Boot real theme-init.js against denied storage
+    const initCtx = { window: dom.window, document: dom.window.document, Object, Set, Array, Error };
+    vm.createContext(initCtx);
+    vm.runInContext(themeInitSrc, initCtx);
+
+    let cleanup = mountPortalSettings();
+    const darkRadio = dom.window.document.querySelector('input[name="geapa-theme"][value="dark"]');
+    darkRadio.checked = true;
+    darkRadio.dispatchEvent(new dom.window.Event('change', { bubbles: true }));
+    assert.equal(dom.window.document.documentElement.dataset.theme, 'dark');
+
+    // Simulate navigating away from #/configuracoes and back after OS theme change
+    cleanup();
+    dom.window.document.getElementById('portal-settings-content').innerHTML = '';
+    systemDark = true;
+    for (const fn of mediaListeners) fn({ matches: true });
+    systemDark = false;
+    for (const fn of mediaListeners) fn({ matches: false });
+
+    cleanup = mountPortalSettings();
+    assert.equal(dom.window.document.documentElement.dataset.theme, 'dark');
+    assert.equal(dom.window.document.documentElement.dataset.themePref, 'dark');
+    assert.equal(dom.window.document.querySelector('input[name="geapa-theme"][value="dark"]').checked, true);
+    assert.equal(dom.window.document.querySelector('[data-theme-option="dark"]').classList.contains('is-selected'), true);
+    assert.equal(dom.window.document.querySelector('[data-theme-active-badge="dark"]').hidden, false);
+    assert(dom.window.document.querySelector('[data-theme-status]').textContent.includes('Aparência ativa: Escuro'));
+    cleanup();
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.Event = prevEvent;
+    globalThis.HTMLInputElement = prevInput;
+  }
 });
 
 test('theme-init reacts to OS matchMedia changes only on system mode and synchronizes cross-tab storage events', () => {

@@ -258,4 +258,66 @@ test('Real Chromium E2E: Configurações & global theme lifecycle (early init, v
   } finally {
     await mobileCtx.close();
   }
+
+  // 3. Storage-denied context: in-memory preference survives OS change & route transitions, and returning to Sistema restores OS tracking
+  const deniedCtx = await setupIsolatedContext(browser, baseUrl, { colorScheme: 'dark' });
+  try {
+    const dPage = await deniedCtx.newPage();
+    await dPage.addInitScript(() => {
+      window.__cspViolations = [];
+      document.addEventListener('securitypolicyviolation', (e) => {
+        window.__cspViolations.push(`${e.violatedDirective}:${e.blockedURI}`);
+      });
+      Object.defineProperty(window, 'localStorage', {
+        configurable: true,
+        get() {
+          throw new DOMException('Storage disabled for E2E verification', 'SecurityError');
+        }
+      });
+    });
+
+    await dPage.goto(`${baseUrl}/index.html#/configuracoes`, { waitUntil: 'domcontentloaded' });
+    await dPage.waitForSelector('#tela-configuracoes:not([hidden]) [data-theme-option="dark"]');
+    assert.equal(await dPage.evaluate(() => document.documentElement.dataset.themePref), 'system');
+    assert.equal(await dPage.evaluate(() => document.documentElement.dataset.theme), 'dark');
+
+    // Select Escuro explicitly, switch OS to light, navigate away and return to Configurações
+    await dPage.click('[data-theme-option="dark"]');
+    await dPage.emulateMedia({ colorScheme: 'light' });
+    await dPage.waitForTimeout(100);
+    const afterOsChange = await dPage.evaluate(() => ({
+      theme: document.documentElement.dataset.theme,
+      pref: document.documentElement.dataset.themePref,
+      snap: window.GeapaTheme.getSnapshot()
+    }));
+    assert.equal(afterOsChange.theme, 'dark');
+    assert.equal(afterOsChange.pref, 'dark');
+    assert.equal(afterOsChange.snap.preference, 'dark');
+    assert.equal(afterOsChange.snap.systemTheme, 'light');
+
+    await dPage.click('.header-session [data-route-target="login"]');
+    await dPage.waitForSelector('#tela-acesso:not([hidden])');
+    await dPage.click('#sidebar-settings-btn');
+    await dPage.waitForSelector('#tela-configuracoes:not([hidden])');
+    const returnedState = await dPage.evaluate(() => ({
+      theme: document.documentElement.dataset.theme,
+      pref: document.documentElement.dataset.themePref,
+      darkChecked: document.querySelector('input[name="geapa-theme"][value="dark"]')?.checked,
+      darkSelected: document.querySelector('[data-theme-option="dark"]')?.classList.contains('is-selected')
+    }));
+    assert.equal(returnedState.theme, 'dark');
+    assert.equal(returnedState.pref, 'dark');
+    assert.equal(returnedState.darkChecked, true);
+    assert.equal(returnedState.darkSelected, true);
+
+    // Voluntary return to Sistema re-enables OS tracking
+    await dPage.click('[data-theme-option="system"]');
+    await dPage.waitForFunction(() => document.documentElement.dataset.theme === 'light');
+    await dPage.emulateMedia({ colorScheme: 'dark' });
+    await dPage.waitForFunction(() => document.documentElement.dataset.theme === 'dark');
+
+    assert.deepEqual(await dPage.evaluate(() => [...(window.__cspViolations || [])]), []);
+  } finally {
+    await deniedCtx.close();
+  }
 });
