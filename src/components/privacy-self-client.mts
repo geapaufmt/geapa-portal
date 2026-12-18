@@ -295,3 +295,168 @@ export function downloadPrivacyExportJson(payload: Record<string, unknown>, file
   }
   return filename;
 }
+
+const PRIVACY_JOURNAL_PREFIX = 'geapa.privacy.pending.v1.';
+const memoryJournal = new Map<string, string>();
+const TERMINAL_NON_AMBIGUOUS_CODES = new Set([
+  'REVISION_CONFLICT',
+  'COMMAND_PAYLOAD_INVALID',
+  'SCHEMA_INVALID',
+  'PHONE_CONFIRMATION_REQUIRED',
+  'MANIFESTATION_NOT_REVOCABLE',
+  'INVALID_STATE_TRANSITION',
+  'OPERATION_CONFLICT',
+  'ACCESS_REVOKED',
+  'M13_AUTHZ_DENIED',
+  'AUTHORIZATION_DENIED',
+  'RESOURCE_NOT_FOUND',
+  'PILOT_DISABLED',
+  'APP_CHECK_REQUIRED',
+  'APP_CHECK_INVALID',
+  'DESTINATION_INVALID',
+  'RATE_LIMIT_EXCEEDED'
+]);
+
+function isAmbiguousPrivacyCode(code: unknown): boolean {
+  const text = String(code || '').trim();
+  if (!text) return true;
+  if (TERMINAL_NON_AMBIGUOUS_CODES.has(text)) return false;
+  return true;
+}
+
+function stableJson(value: unknown): string {
+  if (Array.isArray(value)) return '[' + value.map(stableJson).join(',') + ']';
+  if (value && typeof value === 'object') {
+    const entries = Object.entries(value as Record<string, unknown>)
+      .filter(([, v]) => v !== undefined)
+      .sort(([a], [b]) => a.localeCompare(b));
+    return '{' + entries.map(([k, v]) => JSON.stringify(k) + ':' + stableJson(v)).join(',') + '}';
+  }
+  return JSON.stringify(value);
+}
+
+function readJournal(key: string): { operationId: string; intentDigest: string; route: string; intentBody: Record<string, unknown> } | null {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(key) : memoryJournal.get(key) || null;
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as { operationId?: unknown; intentDigest?: unknown; route?: unknown; intentBody?: unknown };
+    if (
+      typeof parsed?.operationId === 'string' &&
+      /^[a-f0-9]{32}$/.test(parsed.operationId) &&
+      typeof parsed?.intentDigest === 'string' &&
+      typeof parsed?.route === 'string' &&
+      parsed?.intentBody &&
+      typeof parsed.intentBody === 'object'
+    ) {
+      return parsed as { operationId: string; intentDigest: string; route: string; intentBody: Record<string, unknown> };
+    }
+  } catch {}
+  return null;
+}
+
+function writeJournal(key: string, entry: { operationId: string; intentDigest: string; route: string; intentBody: Record<string, unknown> }): void {
+  const serialized = JSON.stringify(entry);
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.setItem(key, serialized);
+    else memoryJournal.set(key, serialized);
+  } catch {
+    memoryJournal.set(key, serialized);
+  }
+}
+
+function removeJournal(key: string): void {
+  memoryJournal.delete(key);
+  try {
+    if (typeof localStorage !== 'undefined') localStorage.removeItem(key);
+  } catch {}
+}
+
+export function clearPrivacyOperationJournals(): void {
+  memoryJournal.clear();
+  try {
+    if (typeof localStorage !== 'undefined') {
+      for (let i = localStorage.length - 1; i >= 0; i--) {
+        const k = localStorage.key(i);
+        if (k && k.startsWith(PRIVACY_JOURNAL_PREFIX)) localStorage.removeItem(k);
+      }
+    }
+  } catch {}
+}
+
+if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
+  document.addEventListener('portal:act-session-cleared', clearPrivacyOperationJournals);
+}
+
+export type PrivacyApiAnswer = {
+  ok: boolean;
+  data?: unknown;
+  message?: string;
+  errorCode?: string;
+  reconciledPrior?: boolean;
+};
+
+export async function executePrivacyWriteWithJournal({
+  scopeKey,
+  slot,
+  route,
+  intentBody,
+  invoke,
+  generateOperationId = () => crypto.randomUUID().replaceAll('-', '')
+}: {
+  scopeKey: string;
+  slot: string;
+  route: string;
+  intentBody: Record<string, unknown>;
+  invoke: (targetRoute: string, body: Record<string, unknown>) => Promise<PrivacyApiAnswer>;
+  generateOperationId?: () => string;
+}): Promise<PrivacyApiAnswer> {
+  const safeScope = String(scopeKey || 'session').replace(/[^A-Za-z0-9_.:-]/g, '_');
+  const key = `${PRIVACY_JOURNAL_PREFIX}${safeScope}.${slot}`;
+  const intentDigest = stableJson({ route, intentBody });
+  const existing = readJournal(key);
+
+  if (existing && existing.intentDigest !== intentDigest) {
+    try {
+      const recon = await invoke(existing.route, { operationId: existing.operationId, ...existing.intentBody });
+      if (recon?.ok) {
+        removeJournal(key);
+        return { ...recon, reconciledPrior: true };
+      }
+      if (!isAmbiguousPrivacyCode(recon?.errorCode)) {
+        removeJournal(key);
+      } else {
+        return {
+          ok: false,
+          errorCode: recon?.errorCode || 'COMMAND_PENDING',
+          message: recon?.message || 'A operação anterior ainda aguarda confirmação. Aguarde ou tente novamente antes de alterar esta seção.'
+        };
+      }
+    } catch (err) {
+      const code = (err as { code?: unknown })?.code;
+      if (isAmbiguousPrivacyCode(code)) {
+        return {
+          ok: false,
+          errorCode: String(code || 'COMMAND_PENDING'),
+          message: 'Não foi possível reconciliar a operação anterior. Tente novamente para confirmar o estado atual.'
+        };
+      }
+      removeJournal(key);
+    }
+  }
+
+  const operationId = existing && existing.intentDigest === intentDigest ? existing.operationId : generateOperationId();
+  writeJournal(key, { operationId, intentDigest, route, intentBody });
+  try {
+    const answer = await invoke(route, { operationId, ...intentBody });
+    if (answer?.ok || !isAmbiguousPrivacyCode(answer?.errorCode)) {
+      removeJournal(key);
+    }
+    return answer;
+  } catch (err) {
+    const code = (err as { code?: unknown })?.code;
+    if (!isAmbiguousPrivacyCode(code)) {
+      removeJournal(key);
+    }
+    throw err;
+  }
+}

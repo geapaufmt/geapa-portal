@@ -3,14 +3,18 @@ import {
   icon,
   callout,
   statusBadge,
+  statusToneFor,
   confirmAdministrative,
   emptyState,
   detailFacts,
   techDetails,
-  formatDateTimePtBr,
-  type StatusTone
+  formatDateTimePtBr
 } from './design-system.mjs';
-import { downloadPrivacyExportJson, type PrivacySelfSummary } from './privacy-self-client.mjs';
+import {
+  downloadPrivacyExportJson,
+  executePrivacyWriteWithJournal,
+  type PrivacySelfSummary
+} from './privacy-self-client.mjs';
 
 const CATEGORY_LABELS: Array<{ key: keyof PrivacySelfSummary['communicationPreferences']['categories']; label: string }> = [
   { key: 'ACADEMIC_EVENTS', label: 'Eventos acadêmicos, simpósios e palestras' },
@@ -25,29 +29,29 @@ const CHANNEL_LABELS: Array<{ key: keyof PrivacySelfSummary['communicationPrefer
   { key: 'phoneWhatsapp', label: 'Telefone / WhatsApp' }
 ];
 
-function imageStatusMeta(state: PrivacySelfSummary['imageAuthorization']['effectiveState']): { label: string; tone: StatusTone } {
+function imageStatusLabel(state: PrivacySelfSummary['imageAuthorization']['effectiveState']): string {
   switch (state) {
     case 'GRANTED':
-      return { label: 'Autorizado pelo titular', tone: 'completed' };
+      return 'Autorizado pelo titular';
     case 'DECLINED':
-      return { label: 'Não autorizado', tone: 'neutral' };
+      return 'Não autorizado';
     case 'REVOKED':
-      return { label: 'Revogado pelo titular', tone: 'unavailable' };
+      return 'Revogado pelo titular';
     default:
-      return { label: 'Sem manifestação registrada', tone: 'pending' };
+      return 'Sem manifestação registrada';
   }
 }
 
-function presentationStatusMeta(status: PrivacySelfSummary['presentationAuthorizations'][number]['effectiveStatus']): { label: string; tone: StatusTone } {
+function presentationStatusLabel(status: PrivacySelfSummary['presentationAuthorizations'][number]['effectiveStatus']): string {
   switch (status) {
     case 'AUTHORIZED':
-      return { label: 'Disponibilização autorizada', tone: 'completed' };
+      return 'Disponibilização autorizada';
     case 'REVOKED':
-      return { label: 'Revogada pelo titular', tone: 'unavailable' };
+      return 'Revogada pelo titular';
     case 'DECLINED':
-      return { label: 'Não autorizada', tone: 'neutral' };
+      return 'Não autorizada';
     default:
-      return { label: 'Não aplicável', tone: 'info' };
+      return 'Não aplicável';
   }
 }
 
@@ -59,14 +63,14 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
   const isEgress = data.subject?.state === 'EGRESSO';
 
   const dirBadge = dir.hidden
-    ? statusBadge('Oculto pelo titular', 'neutral')
+    ? statusBadge('Oculto pelo titular', statusToneFor('HIDDEN', 'privacy'))
     : dir.publicListed
-      ? statusBadge('Visível no diretório público', 'completed')
+      ? statusBadge('Visível no diretório público', statusToneFor('VISIBLE', 'privacy'))
       : dir.eligibleForPublicDirectory
-        ? statusBadge('Visível quando publicado', 'info')
-        : statusBadge('Não projetado neste vínculo', 'neutral');
+        ? statusBadge('Visível quando publicado', statusToneFor('ELIGIBLE', 'privacy'))
+        : statusBadge('Não projetado neste vínculo', statusToneFor('NOT_PROJECTED', 'privacy'));
 
-  const imgBadgeInfo = imageStatusMeta(img.effectiveState);
+  const imgBadge = statusBadge(imageStatusLabel(img.effectiveState), statusToneFor(img.effectiveState, 'privacy'));
   const phoneBlocked = comm.phonePresent && !comm.canUsePhoneWhatsapp;
   const includedList = Array.isArray(trans?.exportCoverage?.included) ? trans.exportCoverage.included : [];
   const adminList = Array.isArray(trans?.exportCoverage?.administrativeHandlingRequired) ? trans.exportCoverage.administrativeHandlingRequired : [];
@@ -78,10 +82,10 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
         <h3 class="profile-section-title" id="privacy-my-data-heading">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3>
         <p class="section-note">Autogestão de visibilidade, consentimentos específicos, comunicações facultativas e direitos do titular (LGPD, art. 18).</p>
       </div>
-      ${isEgress ? statusBadge('Consulta de egresso (somente leitura cadastral)', 'info') : ''}
+      ${isEgress ? statusBadge('Consulta de egresso (somente leitura cadastral)', statusToneFor('EGRESSO', 'membership')) : ''}
     </div>
 
-    ${isEgress ? callout({ tone: 'info', title: 'Acesso de membro egresso', message: 'Seu vínculo atual é de Egresso. A edição cadastral ordinária de membro ativo não está habilitada, mas você mantém acesso integral aos seus dados pessoais, revogações, preferências de comunicação e exportação conforme a LGPD.' }) : ''}
+    ${isEgress ? callout({ tone: statusToneFor('OPEN', 'common'), title: 'Acesso de membro egresso', message: 'Seu vínculo atual é de Egresso. A edição cadastral ordinária de membro ativo não está habilitada, mas você mantém acesso integral aos seus dados pessoais, revogações, preferências de comunicação e exportação conforme a LGPD.' }) : ''}
 
     <div class="privacy-self-feedback" role="status" aria-live="polite" data-privacy-feedback></div>
 
@@ -120,7 +124,7 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
             <h4>${icon('camera', 16)} Autorização de uso de imagem</h4>
             <p class="section-note">Manifestação facultativa distinta do ingresso. Alterações posteriores registram novo histórico sem apagar o termo de ingresso.</p>
           </div>
-          ${statusBadge(imgBadgeInfo.label, imgBadgeInfo.tone)}
+          ${imgBadge}
         </div>
         ${img.onboardingHistory.length ? `
           <div class="privacy-history-block">
@@ -142,7 +146,7 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
             <ul class="privacy-history-list">
               ${img.postOnboardingHistory.slice(0, 5).map(h => `
                 <li>
-                  <strong>${esc(imageStatusMeta(h.decision).label)}</strong>
+                  <strong>${esc(imageStatusLabel(h.decision))}</strong>
                   · ${esc(formatDateTimePtBr(h.at, 'Data não informada'))}
                 </li>
               `).join('')}
@@ -166,7 +170,6 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
         ${data.presentationAuthorizations.length ? `
           <div class="privacy-pres-list">
             ${data.presentationAuthorizations.map(p => {
-              const st = presentationStatusMeta(p.effectiveStatus);
               return `
                 <div class="privacy-pres-item" data-submission-id="${esc(p.submissionId)}">
                   <div class="privacy-pres-main">
@@ -175,7 +178,7 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
                       <p class="section-note">Ciclo ${esc(p.cycleId)} · Manifestação em ${esc(formatDateTimePtBr(p.recordedAt, 'Data não informada'))}${p.versionNumber ? ` · Versão ${esc(p.versionNumber)}` : ''}${p.isCurrentSubmission === false ? ' · Submissão anterior' : ''}</p>
                       ${p.revokedAt ? `<p class="section-note">Revogada em ${esc(formatDateTimePtBr(p.revokedAt))}${p.revocationId ? ` · Registro ${esc(p.revocationId.slice(0, 8))}` : ''}</p>` : ''}
                     </div>
-                    ${statusBadge(st.label, st.tone)}
+                    ${statusBadge(presentationStatusLabel(p.effectiveStatus), statusToneFor(p.effectiveStatus, 'privacy'))}
                   </div>
                   ${p.canRevoke ? `
                     <div class="privacy-self-actions">
@@ -197,10 +200,10 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
             <h4>${icon('bell', 16)} Preferências de comunicações facultativas</h4>
             <p class="section-note">${esc(comm.essentialNotice)}</p>
           </div>
-          ${statusBadge(comm.optionalEnabled ? 'Facultativas ativas' : 'Somente essenciais', comm.optionalEnabled ? 'completed' : 'neutral')}
+          ${statusBadge(comm.optionalEnabled ? 'Facultativas ativas' : 'Somente essenciais', statusToneFor(comm.optionalEnabled ? 'OPT_IN' : 'ESSENTIAL_ONLY', 'privacy'))}
         </div>
 
-        ${phoneBlocked ? callout({ tone: 'pending', title: 'Telefone aguardando confirmação do titular', message: 'Seu telefone recuperado de registro histórico está bloqueado para comunicações facultativas até confirmação explícita.' }) : ''}
+        ${phoneBlocked ? callout({ tone: statusToneFor('HISTORICAL_UNCONFIRMED', 'privacy'), title: 'Telefone aguardando confirmação do titular', message: 'Seu telefone recuperado de registro histórico está bloqueado para comunicações facultativas até confirmação explícita.' }) : ''}
         ${phoneBlocked ? `
           <div class="privacy-self-actions">
             <button type="button" class="secondary-button compact-button" data-privacy-phone-confirm>${icon('checkCircle', 15)} Confirmar meu telefone para comunicações</button>
@@ -302,11 +305,24 @@ export function mountMemberPrivacySection(
 
   const valid = () => active && isCurrent() && target.contains(section);
   const host = globalThis as unknown as {
+    PortalDevContext?: { identityScope?: string | null };
     PortalGeapaApi?: {
       apiGet: (r: string, p?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown; message?: string; errorCode?: string }>;
       apiPost: (r: string, p?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown; message?: string; errorCode?: string }>;
     };
   };
+
+  function runWrite(slot: string, route: string, intentBody: Record<string, unknown>) {
+    const scopeKey = host.PortalDevContext?.identityScope || latestData?.subject?.idPessoa || 'session';
+    return executePrivacyWriteWithJournal({
+      scopeKey,
+      slot,
+      route,
+      intentBody,
+      invoke: (targetRoute, body) =>
+        host.PortalGeapaApi!.apiPost(targetRoute, { payload: JSON.stringify(body) })
+    });
+  }
 
   function setFeedback(text: string, isError = false): void {
     const fb = section.querySelector<HTMLElement>('[data-privacy-feedback]');
@@ -327,15 +343,12 @@ export function mountMemberPrivacySection(
       dirSave.disabled = true;
       setFeedback('Salvando preferências de visibilidade no diretório…');
       try {
-        const answer = await host.PortalGeapaApi.apiPost('/privacidade/preferencias', {
-          payload: JSON.stringify({
-            operationId: crypto.randomUUID().replaceAll('-', ''),
-            directoryPreferences: {
-              expectedRevision: data.directoryPreferences.revision,
-              hidden: hiddenEl.checked,
-              photoRevoked: photoRevEl.checked
-            }
-          })
+        const answer = await runWrite('directory', '/privacidade/preferencias', {
+          directoryPreferences: {
+            expectedRevision: data.directoryPreferences.revision,
+            hidden: hiddenEl.checked,
+            photoRevoked: photoRevEl.checked
+          }
         });
         if (!valid()) return;
         if (!answer?.ok) {
@@ -344,7 +357,7 @@ export function mountMemberPrivacySection(
           return;
         }
         document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'directory', data: answer.data } }));
-        await load('Preferências do diretório atualizadas.');
+        await load(answer.reconciledPrior ? 'Operação pendente anterior confirmada e diretório atualizado.' : 'Preferências do diretório atualizadas.');
         await options.onProfileSync?.();
       } catch {
         if (valid()) {
@@ -370,12 +383,9 @@ export function mountMemberPrivacySection(
         btn.disabled = true;
         setFeedback('Registrando manifestação sobre uso de imagem…');
         try {
-          const answer = await host.PortalGeapaApi.apiPost('/privacidade/imagem', {
-            payload: JSON.stringify({
-              operationId: crypto.randomUUID().replaceAll('-', ''),
-              decision,
-              expectedRevision: data.imageAuthorization.revision
-            })
+          const answer = await runWrite('image', '/privacidade/imagem', {
+            decision,
+            expectedRevision: data.imageAuthorization.revision
           });
           if (!valid()) return;
           if (!answer?.ok) {
@@ -384,7 +394,7 @@ export function mountMemberPrivacySection(
             return;
           }
           document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'image', data: answer.data } }));
-          await load('Manifestação de uso de imagem registrada.');
+          await load(answer.reconciledPrior ? 'Operação pendente anterior confirmada e histórico atualizado.' : 'Manifestação de uso de imagem registrada.');
         } catch {
           if (valid()) {
             setFeedback('Não foi possível registrar a manifestação de imagem. Tente novamente.', true);
@@ -410,12 +420,9 @@ export function mountMemberPrivacySection(
         btn.disabled = true;
         setFeedback('Revogando disponibilização pública da apresentação…');
         try {
-          const answer = await host.PortalGeapaApi.apiPost('/privacidade/apresentacoes/revogar', {
-            payload: JSON.stringify({
-              operationId: crypto.randomUUID().replaceAll('-', ''),
-              presentationId,
-              submissionId
-            })
+          const answer = await runWrite(`presentation:${presentationId}:${submissionId}`, '/privacidade/apresentacoes/revogar', {
+            presentationId,
+            submissionId
           });
           if (!valid()) return;
           if (!answer?.ok) {
@@ -424,7 +431,7 @@ export function mountMemberPrivacySection(
             return;
           }
           document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'presentation', presentationId, submissionId } }));
-          await load('Disponibilização pública da apresentação revogada.');
+          await load(answer.reconciledPrior ? 'Revogação pendente confirmada.' : 'Disponibilização pública da apresentação revogada.');
         } catch {
           if (valid()) {
             setFeedback('Não foi possível concluir a revogação. Tente novamente.', true);
@@ -452,11 +459,8 @@ export function mountMemberPrivacySection(
       confirmPhoneBtn.disabled = true;
       setFeedback('Confirmando telefone cadastral…');
       try {
-        const answer = await host.PortalGeapaApi.apiPost('/privacidade/preferencias', {
-          payload: JSON.stringify({
-            operationId: crypto.randomUUID().replaceAll('-', ''),
-            confirmPhone: true
-          })
+        const answer = await runWrite('phone-confirm', '/privacidade/preferencias', {
+          confirmPhone: true
         });
         if (!valid()) return;
         if (!answer?.ok) {
@@ -465,7 +469,7 @@ export function mountMemberPrivacySection(
           return;
         }
         document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'phone', data: answer.data } }));
-        await load('Telefone confirmado pelo titular.');
+        await load(answer.reconciledPrior ? 'Confirmação pendente reconciliada.' : 'Telefone confirmado pelo titular.');
         await options.onProfileSync?.();
       } catch {
         if (valid()) {
@@ -489,16 +493,13 @@ export function mountMemberPrivacySection(
       commSaveBtn.disabled = true;
       setFeedback('Salvando preferências de comunicação…');
       try {
-        const answer = await host.PortalGeapaApi.apiPost('/privacidade/preferencias', {
-          payload: JSON.stringify({
-            operationId: crypto.randomUUID().replaceAll('-', ''),
-            communicationPreferences: {
-              expectedRevision: data.communicationPreferences.revision,
-              optionalEnabled: masterEl.checked,
-              categories,
-              channels
-            }
-          })
+        const answer = await runWrite('communications', '/privacidade/preferencias', {
+          communicationPreferences: {
+            expectedRevision: data.communicationPreferences.revision,
+            optionalEnabled: masterEl.checked,
+            categories,
+            channels
+          }
         });
         if (!valid()) return;
         if (!answer?.ok) {
@@ -507,7 +508,7 @@ export function mountMemberPrivacySection(
           return;
         }
         document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'communications', data: answer.data } }));
-        await load('Preferências de comunicação atualizadas.');
+        await load(answer.reconciledPrior ? 'Preferências pendentes reconciliadas e atualizadas.' : 'Preferências de comunicação atualizadas.');
         await options.onProfileSync?.();
       } catch {
         if (valid()) {

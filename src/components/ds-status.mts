@@ -42,7 +42,11 @@ const DOMAIN_LABELS: Record<string, Record<string, string>> = {
     COMPLETED: 'Concluído',
     ARCHIVED: 'Arquivado',
     PUBLISHED: 'Publicado',
-    REVOKED: 'Revogado'
+    REVOKED: 'Revogado',
+    AUTHORIZED: 'Autorizado',
+    GRANTED: 'Concedido',
+    VISIBLE: 'Visível',
+    OPT_IN: 'Ativo'
   },
   norm: {
     VIGENTE: 'Vigente',
@@ -109,7 +113,8 @@ const COMPLETED_TOKENS = new Set([
   'REALIZADA', 'REALIZADO', 'OCCURRED', 'ENACTED', 'EFETIVADA', 'EFETIVADO',
   'CADASTRO_COMPLETO', 'EM_EXERCICIO', 'MEMBRO_EFETIVO', 'INTEGRATED', 'INTEGRADO',
   'PRESENTE', 'PRESENTE_PRESENCIAL', 'PRESENTE_REMOTO', 'REGULAR', 'APLICADA',
-  'DISPONIVEL', 'COMPLETO', 'PUBLICACAO_EM_VIGOR', 'PUBLICACAO_NO_PRAZO'
+  'DISPONIVEL', 'COMPLETO', 'PUBLICACAO_EM_VIGOR', 'PUBLICACAO_NO_PRAZO',
+  'AUTHORIZED', 'GRANTED', 'CONFIRMED', 'VISIBLE', 'OPT_IN'
 ]);
 
 const PENDING_TOKENS = new Set([
@@ -121,7 +126,7 @@ const PENDING_TOKENS = new Set([
   'SUSPENSAO_VOLUNTARIA', 'SUSPENSAO_TEMPORARIA', 'MEMBRO_EM_ESPERA', 'VACANT', 'VAGO',
   'CONFERIR_REGISTROS', 'PENDENCIA', 'CORRECTIONS_REQUESTED', 'CORRECOES_SOLICITADAS',
   'EVIDENCE_PENDING', 'AGUARDANDO_EVIDENCIAS', 'AGUARDANDO_MANIFESTACAO_DO_INTERESSADO',
-  'AGUARDANDO_ACEITE', 'CONFERIR'
+  'AGUARDANDO_ACEITE', 'CONFERIR', 'HISTORICAL_UNCONFIRMED', 'NOT_RECORDED'
 ]);
 
 const INFO_TOKENS = new Set([
@@ -155,6 +160,12 @@ export function statusToneFor(value: unknown, domain = 'common'): StatusTone {
   if (domain === 'board' && norm === 'SEM_OCUPANTE_INFORMADO') return 'neutral';
   if (domain === 'board' && norm === 'VAGO') return 'pending';
   if (domain === 'norm' && norm.includes('ATUALIZACAO_JA_VIGENTE')) return 'pending';
+  if (domain === 'privacy') {
+    if (['AUTHORIZED', 'GRANTED', 'VISIBLE', 'OPT_IN', 'ELIGIBLE'].includes(norm)) return 'completed';
+    if (['DECLINED', 'REVOKED'].includes(norm)) return 'unavailable';
+    if (['NOT_RECORDED', 'HISTORICAL_UNCONFIRMED'].includes(norm)) return 'pending';
+    if (['HIDDEN', 'NOT_PROJECTED', 'ESSENTIAL_ONLY', 'NOT_APPLICABLE'].includes(norm)) return 'neutral';
+  }
   if (COMPLETED_TOKENS.has(norm)) return 'completed';
   if (PENDING_TOKENS.has(norm)) return 'pending';
   if (UNAVAILABLE_TOKENS.has(norm)) return 'unavailable';

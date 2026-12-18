@@ -270,4 +270,42 @@ test('3D.3-06 & 3D.3-03 Profile EGRESSO read-only mode & DEV/PROD act-browser-cl
   const tsPrivacy = fs.readFileSync(path.join(ROOT, 'src/components/member-privacy-section.mts'), 'utf8');
   a.equal(/#[0-9a-fA-F]{3,8}\b/.test(tsPrivacy), false);
   a.equal(/[\u{1F300}-\u{1FAFF}]/u.test(tsPrivacy), false);
+
+  // Verify canonical statusToneFor treats DECLINED as unavailable
+  const dsMod = await import(pathToFileURL(path.join(ROOT, 'dist/prod/assets/act-ui/design-system.mjs')));
+  a.equal(dsMod.statusToneFor('DECLINED', 'privacy'), 'unavailable');
+  a.equal(dsMod.statusToneFor('GRANTED', 'privacy'), 'completed');
+  a.equal(dsMod.statusToneFor('REVOKED', 'privacy'), 'unavailable');
+
+  // Verify privacy journal retains operationId across ambiguous REQUEST_TIMEOUT and replays exact same operationId on retry or reconciles before replacement
+  const clientMod = await import(pathToFileURL(path.join(ROOT, 'dist/prod/assets/act-ui/privacy-self-client.mjs')));
+  const seenOps = [];
+  const r1 = await clientMod.executePrivacyWriteWithJournal({
+    scopeKey: 'proj:uid1:1',
+    slot: 'directory',
+    route: '/privacidade/preferencias',
+    intentBody: { directoryPreferences: { expectedRevision: 1, hidden: true, photoRevoked: false } },
+    generateOperationId: () => 'a'.repeat(32),
+    invoke: async (_r, b) => {
+      seenOps.push(b);
+      return { ok: false, errorCode: 'REQUEST_TIMEOUT', message: 'Timeout' };
+    }
+  });
+  a.equal(r1.ok, false);
+  // Retrying same or even modified intent reconciles original operationId ('a'*32) first!
+  const r2 = await clientMod.executePrivacyWriteWithJournal({
+    scopeKey: 'proj:uid1:1',
+    slot: 'directory',
+    route: '/privacidade/preferencias',
+    intentBody: { directoryPreferences: { expectedRevision: 1, hidden: true, photoRevoked: true } },
+    generateOperationId: () => 'b'.repeat(32),
+    invoke: async (_r, b) => {
+      seenOps.push(b);
+      return { ok: true, data: { idempotentReplay: true } };
+    }
+  });
+  a.equal(seenOps.length, 2);
+  a.equal(seenOps[0].operationId, 'a'.repeat(32));
+  a.equal(seenOps[1].operationId, 'a'.repeat(32));
+  a.equal(r2.reconciledPrior, true);
 });
