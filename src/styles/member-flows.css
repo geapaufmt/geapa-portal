@@ -875,4 +875,97 @@
     align-items: stretch;
   }
 }
+
+.privacy-gov-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.privacy-gov-tab {
+  min-height: 44px;
+  padding: 0.55rem 0.95rem;
+  border-radius: var(--geapa-radius-md);
+  border: 1px solid var(--geapa-border-subtle);
+  background: var(--geapa-surface-card);
+  color: var(--geapa-text-primary);
+  font: inherit;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.privacy-gov-tab[aria-selected='true'] {
+  background: var(--geapa-brand-primary);
+  color: var(--geapa-text-inverse);
+  border-color: var(--geapa-brand-primary);
+}
+
+.privacy-gov-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.privacy-gov-toolbar label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: var(--geapa-text-sm);
+  color: var(--geapa-text-secondary);
+}
+
+.privacy-gov-form {
+  display: grid;
+  gap: 0.85rem;
+  margin-top: 0.75rem;
+}
+
+.privacy-gov-form-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.75rem;
+}
+
+.privacy-gov-form label {
+  display: grid;
+  gap: 0.35rem;
+  font-size: var(--geapa-text-sm);
+  color: var(--geapa-text-primary);
+}
+
+.privacy-gov-form input,
+.privacy-gov-form select,
+.privacy-gov-form textarea,
+.privacy-gov-toolbar select {
+  min-height: 44px;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--geapa-radius-sm);
+  border: 1px solid var(--geapa-border-subtle);
+  background: var(--geapa-surface-canvas);
+  color: var(--geapa-text-primary);
+  font: inherit;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+
+.privacy-gov-checkboxes {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.privacy-gov-checkboxes label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-height: 44px;
+}
+
+@media (max-width: 720px) {
+  .privacy-gov-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 }

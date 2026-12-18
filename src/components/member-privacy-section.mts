@@ -8,6 +8,7 @@ import {
   emptyState,
   detailFacts,
   techDetails,
+  formatDatePtBr,
   formatDateTimePtBr
 } from './design-system.mjs';
 import {
@@ -15,6 +16,11 @@ import {
   executePrivacyWriteWithJournal,
   type PrivacySelfSummary
 } from './privacy-self-client.mjs';
+import type {
+  PrivacyGovernanceSelfResponse,
+  TitularRequestRecord,
+  TitularRequestType
+} from './privacy-governance-client.mjs';
 
 const CATEGORY_LABELS: Array<{ key: keyof PrivacySelfSummary['communicationPreferences']['categories']; label: string }> = [
   { key: 'ACADEMIC_EVENTS', label: 'Eventos acadêmicos, simpósios e palestras' },
@@ -55,7 +61,139 @@ function presentationStatusLabel(status: PrivacySelfSummary['presentationAuthori
   }
 }
 
-export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection = ''): string {
+const TITULAR_REQUEST_LABELS: Record<TitularRequestType, string> = {
+  ACCESS: 'Acesso ou confirmação de tratamento (Art. 18, I e II)',
+  CORRECTION: 'Correção de dados (reaproveita fluxo de correção quando aplicável)',
+  OPPOSITION: 'Oposição ao tratamento (Art. 18, §2º)',
+  REVOCATION: 'Revogação de consentimento (Art. 18, IX)',
+  TREATMENT_INFO: 'Informação sobre tratamento e compartilhamento',
+  BLOCK_OR_ANONYMIZATION: 'Bloqueio ou anonimização de dados',
+  ELIMINATION: 'Solicitação de eliminação (sujeita à retenção legal/RET-01..08)',
+  PORTABILITY_EXPORT: 'Portabilidade / exportação estruturada',
+  OTHER_LGPD: 'Outro direito do titular (LGPD)'
+};
+
+const TITULAR_STATUS_LABELS: Record<string, string> = {
+  RECEBIDA: 'Recebida',
+  EM_TRIAGEM: 'Em triagem',
+  EM_ANALISE: 'Em análise',
+  AGUARDANDO_COMPLEMENTO: 'Aguardando complemento',
+  ENCAMINHADA_FLUXO_EXISTENTE: 'Encaminhada a fluxo existente',
+  RESPONDIDA: 'Respondida',
+  ENCERRADA: 'Encerrada'
+};
+
+const TITULAR_OUTCOME_LABELS: Record<string, string> = {
+  PENDENTE: 'Em análise',
+  DEFERIDA: 'Deferida',
+  PARCIALMENTE_DEFERIDA: 'Parcialmente deferida',
+  INDEFERIDA_FUNDAMENTADA: 'Indeferida fundamentadamente',
+  REDIRECIONADA_AUTOGESTAO: 'Redirecionada para autogestão',
+  ARQUIVADA_SEM_IDENTIFICACAO: 'Arquivada por identificação insuficiente'
+};
+
+function renderRequestsBlock(
+  reqState: { data?: PrivacyGovernanceSelfResponse | null; errorCode?: string | undefined; message?: string | undefined } = {}
+): string {
+  if (reqState.errorCode === 'PILOT_DISABLED') {
+    return `
+      <article class="geapa-profile-card privacy-self-card privacy-self-card--wide" data-privacy-block="requests">
+        <div class="privacy-self-card-head">
+          <div>
+            <h4>${icon('clipboard', 16)} Solicitações formais ao titular (LGPD, art. 18)</h4>
+            <p class="section-note">Protocolo interno ainda em ativação controlada neste ambiente.</p>
+          </div>
+          ${statusBadge('Canal institucional oficial', statusToneFor('OPEN', 'common'))}
+        </div>
+        ${callout({
+          tone: statusToneFor('OPEN', 'common'),
+          title: 'Atendimento via canal institucional',
+          message: 'Para protocolar solicitações de direitos do titular (acesso, correção, oposição, bloqueio ou eliminação), utilize secretaria.geapaufmt@gmail.com ou as ferramentas de autogestão já disponíveis neste painel.'
+        })}
+      </article>
+    `;
+  }
+  const reqData = reqState.data;
+  if (!reqData) {
+    return `
+      <article class="geapa-profile-card privacy-self-card privacy-self-card--wide" data-privacy-block="requests">
+        <div class="privacy-self-card-head">
+          <div>
+            <h4>${icon('clipboard', 16)} Solicitações formais ao titular (LGPD, art. 18)</h4>
+            <p class="section-note">${esc(reqState.message || 'Consulte suas solicitações ou acione secretaria.geapaufmt@gmail.com.')}</p>
+          </div>
+        </div>
+      </article>
+    `;
+  }
+  const requests = Array.isArray(reqData.requests) ? reqData.requests : [];
+  return `
+    <article class="geapa-profile-card privacy-self-card privacy-self-card--wide" data-privacy-block="requests">
+      <div class="privacy-self-card-head">
+        <div>
+          <h4>${icon('clipboard', 16)} Minhas solicitações LGPD e protocolo administrativo</h4>
+          <p class="section-note">Utilize este protocolo quando a demanda exigir análise administrativa. Correções cadastrais ordinárias e preferências continuam disponíveis nos fluxos próprios.</p>
+        </div>
+        ${statusBadge(`${requests.length} protocolo(s)`, statusToneFor(requests.length ? 'RECEBIDA' : 'NOT_APPLICABLE', 'privacy'))}
+      </div>
+      ${callout({
+        tone: statusToneFor('OPEN', 'common'),
+        title: 'Reaproveitamento dos fluxos já existentes',
+        message: `${reqData.existingFlows?.profileCorrectionHint || 'Correções cadastrais possuem fluxo próprio neste perfil.'} ${reqData.existingFlows?.privacySelfHint || ''} Pedidos de eliminação são analisados individualmente conforme critérios de retenção (sem exclusão física automática).`
+      })}
+      <form class="privacy-gov-form" data-privacy-request-form>
+        <div class="privacy-gov-form-grid">
+          <label>Tipo de solicitação (Art. 18)
+            <select name="requestType" required>
+              ${(Object.keys(TITULAR_REQUEST_LABELS) as TitularRequestType[]).map(k => `<option value="${k}">${esc(TITULAR_REQUEST_LABELS[k])}</option>`).join('')}
+            </select>
+          </label>
+          <label>Fluxo relacionado
+            <select name="reusedExistingFlow">
+              <option value="NONE">Atendimento administrativo específico</option>
+              <option value="PRIVACY_SELF_HUB">Complemento de autogestão em Meu Perfil</option>
+              <option value="PROFILE_CORRECTION">Relacionada à Correção Cadastral</option>
+              <option value="DOCUMENT_MANIFESTATION">Relacionada a Manifestação Documental</option>
+            </select>
+          </label>
+          <label>Canal preferencial de resposta (opcional)
+            <input type="text" name="preferredChannel" maxlength="140" placeholder="Seu e-mail de cadastro ou secretaria.geapaufmt@gmail.com" />
+          </label>
+          <label>Referência prévia (opcional)
+            <input type="text" name="linkedFlowRef" maxlength="120" placeholder="Ex.: protocolo ou solicitação anterior" />
+          </label>
+        </div>
+        <label>Descrição objetiva da solicitação (não insira CPF completo nem documentos anexos)
+          <textarea name="subjectSummary" rows="2" required minlength="10" maxlength="1000" placeholder="Descreva o pedido de exercício de direitos nos termos da LGPD."></textarea>
+        </label>
+        <div class="privacy-self-actions">
+          <button type="submit" class="primary-button compact-button" data-privacy-req-submit>${icon('fileCheck', 15)} Registrar solicitação (Art. 18)</button>
+        </div>
+      </form>
+      ${requests.length ? `
+        <div class="privacy-legal-bases">
+          <p class="privacy-subheading">Histórico dos seus protocolos</p>
+          <ul class="privacy-history-list">
+            ${requests.map((r: TitularRequestRecord) => `
+              <li>
+                <strong>${esc(r.protocolCode)}</strong> — ${esc(TITULAR_REQUEST_LABELS[r.requestType] || r.requestType)}
+                · ${statusBadge(TITULAR_STATUS_LABELS[r.status] || r.status, statusToneFor(r.status, 'privacy'))}
+                <br><small>Recebida em ${esc(formatDatePtBr(r.receivedAt))} · Prazo previsto: ${esc(formatDatePtBr(r.deadlineAt))}</small>
+                ${r.decisionOutcome && r.decisionOutcome !== 'PENDENTE' ? `<br><small>Desfecho: ${esc(TITULAR_OUTCOME_LABELS[r.decisionOutcome] || r.decisionOutcome)}${r.responseSummary ? ` — ${esc(r.responseSummary)}` : ''}</small>` : ''}
+              </li>
+            `).join('')}
+          </ul>
+        </div>
+      ` : '<p class="section-note">Nenhuma solicitação administrativa protocolada por sua conta até o momento.</p>'}
+    </article>
+  `;
+}
+
+export function renderMemberPrivacyHtml(
+  data: PrivacySelfSummary,
+  focusSection = '',
+  requestsState: { data?: PrivacyGovernanceSelfResponse | null; errorCode?: string | undefined; message?: string | undefined } = {}
+): string {
   const dir = data.directoryPreferences;
   const img = data.imageAuthorization;
   const comm = data.communicationPreferences;
@@ -287,6 +425,7 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
           <button type="button" class="primary-button compact-button" data-privacy-export>${icon('fileText', 16)} Exportar meus dados (JSON)</button>
         </div>
       </article>
+      ${renderRequestsBlock(requestsState)}
     </div>
   `;
 }
@@ -300,6 +439,7 @@ export function mountMemberPrivacySection(
   let active = true;
   let loading = false;
   let latestData: PrivacySelfSummary | null = null;
+  let latestRequestsState: { data?: PrivacyGovernanceSelfResponse | null; errorCode?: string | undefined; message?: string | undefined } = {};
   let focusPending = options.focusSection === 'privacidade';
 
   const section = document.createElement('section');
@@ -558,6 +698,44 @@ export function mountMemberPrivacySection(
         if (valid()) exportBtn.disabled = false;
       }
     });
+
+    const reqForm = section.querySelector<HTMLFormElement>('[data-privacy-request-form]');
+    reqForm?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (!host.PortalGeapaApi) return;
+      const fd = new FormData(reqForm);
+      const submitBtn = reqForm.querySelector<HTMLButtonElement>('[data-privacy-req-submit]');
+      if (submitBtn) submitBtn.disabled = true;
+      setFeedback('Registrando solicitação formal de direitos do titular (Art. 18)…');
+      try {
+        const bytes = new Uint8Array(16);
+        crypto.getRandomValues(bytes);
+        const operationId = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+        const answer = await host.PortalGeapaApi.apiPost('/privacidade/solicitacoes', {
+          payload: JSON.stringify({
+            operationId,
+            requestType: String(fd.get('requestType') || 'ACCESS'),
+            subjectSummary: String(fd.get('subjectSummary') || '').trim(),
+            preferredChannel: String(fd.get('preferredChannel') || '').trim(),
+            reusedExistingFlow: String(fd.get('reusedExistingFlow') || 'NONE'),
+            linkedFlowRef: String(fd.get('linkedFlowRef') || '').trim()
+          })
+        });
+        if (!valid()) return;
+        if (!answer?.ok) {
+          setFeedback(answer?.message || 'Não foi possível registrar a solicitação.', true);
+          if (submitBtn) submitBtn.disabled = false;
+          return;
+        }
+        const proto = (answer.data as { request?: TitularRequestRecord } | undefined)?.request?.protocolCode || '';
+        await load(proto ? `Solicitação registrada com o protocolo ${proto}.` : 'Solicitação registrada com sucesso.');
+      } catch {
+        if (valid()) {
+          setFeedback('Não foi possível registrar a solicitação. Tente novamente ou acione secretaria.geapaufmt@gmail.com.', true);
+          if (submitBtn) submitBtn.disabled = false;
+        }
+      }
+    });
   }
 
   async function load(statusMessage = ''): Promise<void> {
@@ -579,7 +757,16 @@ export function mountMemberPrivacySection(
         return;
       }
       latestData = answer.data as PrivacySelfSummary;
-      section.innerHTML = renderMemberPrivacyHtml(latestData, focusPending ? 'privacidade' : '');
+      try {
+        const reqAnswer = await host.PortalGeapaApi.apiGet('/privacidade/solicitacoes', {});
+        if (!valid()) return;
+        latestRequestsState = reqAnswer?.ok && reqAnswer.data
+          ? { data: reqAnswer.data as PrivacyGovernanceSelfResponse }
+          : { errorCode: reqAnswer?.errorCode, message: reqAnswer?.message };
+      } catch {
+        if (valid()) latestRequestsState = { message: 'Consulta aos protocolos temporariamente indisponível.' };
+      }
+      section.innerHTML = renderMemberPrivacyHtml(latestData, focusPending ? 'privacidade' : '', latestRequestsState);
       bindHandlers();
       if (statusMessage) setFeedback(statusMessage);
       if (focusPending) {

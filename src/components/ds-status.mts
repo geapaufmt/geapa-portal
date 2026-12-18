@@ -161,10 +161,11 @@ export function statusToneFor(value: unknown, domain = 'common'): StatusTone {
   if (domain === 'board' && norm === 'VAGO') return 'pending';
   if (domain === 'norm' && norm.includes('ATUALIZACAO_JA_VIGENTE')) return 'pending';
   if (domain === 'privacy') {
-    if (['AUTHORIZED', 'GRANTED', 'VISIBLE', 'OPT_IN', 'ELIGIBLE'].includes(norm)) return 'completed';
-    if (['DECLINED', 'REVOKED'].includes(norm)) return 'unavailable';
-    if (['NOT_RECORDED', 'HISTORICAL_UNCONFIRMED'].includes(norm)) return 'pending';
-    if (['HIDDEN', 'NOT_PROJECTED', 'ESSENTIAL_ONLY', 'NOT_APPLICABLE'].includes(norm)) return 'neutral';
+    if (['AUTHORIZED', 'GRANTED', 'VISIBLE', 'OPT_IN', 'ELIGIBLE', 'RESPONDIDA', 'ENCERRADA', 'DEFERIDA', 'ENCERRADO', 'DISPENSADA_FUNDAMENTADA', 'NAO_RELEVANTE'].includes(norm)) return 'completed';
+    if (['DECLINED', 'REVOKED', 'INDEFERIDA_FUNDAMENTADA', 'CRITICO', 'RELEVANTE'].includes(norm)) return 'unavailable';
+    if (['NOT_RECORDED', 'HISTORICAL_UNCONFIRMED', 'EM_TRIAGEM', 'AGUARDANDO_COMPLEMENTO', 'PARCIALMENTE_DEFERIDA', 'EM_CONTENCAO', 'EM_AVALIACAO', 'ALTO', 'MEDIO', 'COMUNICACAO_ANPD_E_TITULARES'].includes(norm)) return 'pending';
+    if (['RECEBIDA', 'EM_ANALISE', 'ENCAMINHADA_FLUXO_EXISTENTE', 'REDIRECIONADA_AUTOGESTAO', 'DETECTADO', 'COMUNICACAO_DECIDIDA', 'ACOMPANHAMENTO', 'COMUNICACAO_INTERNA_DIRETORIA', 'BAIXO'].includes(norm)) return 'info';
+    if (['HIDDEN', 'NOT_PROJECTED', 'ESSENTIAL_ONLY', 'NOT_APPLICABLE', 'ARQUIVADA_SEM_IDENTIFICACAO'].includes(norm)) return 'neutral';
   }
   if (COMPLETED_TOKENS.has(norm)) return 'completed';
   if (PENDING_TOKENS.has(norm)) return 'pending';

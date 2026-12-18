@@ -1266,6 +1266,22 @@
       "generated": "build/typescript/member-privacy-section.mjs"
     },
     {
+      "url": "/assets/act-ui/privacy-governance-client.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/privacy-governance-client.mjs"
+    },
+    {
+      "url": "/assets/act-ui/admin-privacy-governance.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/admin-privacy-governance.mjs"
+    },
+    {
       "url": "/assets/act-ui/admin-navigation.mjs",
       "environments": [
         "dev",
