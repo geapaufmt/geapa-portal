@@ -419,4 +419,12 @@ test('3D.3-06 & 3D.3-03 Profile EGRESSO read-only mode & DEV/PROD act-browser-cl
     if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
     else delete globalThis.document;
   }
+
+  // Verify privacy CSS stays balanced and enforces mobile containment (no horizontal overflow)
+  const css = fs.readFileSync(path.join(ROOT, 'src/styles/member-flows.css'), 'utf8');
+  const opens = (css.match(/\{/g) || []).length;
+  const closes = (css.match(/\}/g) || []).length;
+  a.equal(opens, closes, 'member-flows.css braces must stay balanced');
+  a.ok(css.includes('min-inline-size: 0;'));
+  a.ok(css.includes('minmax(min(100%, 300px), 1fr)'));
 });
