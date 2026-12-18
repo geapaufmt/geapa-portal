@@ -468,7 +468,7 @@ export function mountAdminPrivacyGovernance(): () => void {
           ${callout({
             tone: 'ineligible',
             title: 'Aviso normativo e ausência de disparo automático',
-            message: 'Este registro administrativo NÃO envia notificações reais à ANPD nem aos titulares. Enquanto pendente formalização como agente de pequeno porte, a contagem segue o prazo padrão de 3 e 20 dias úteis.'
+            message: 'Este registro administrativo NÃO envia notificações reais à ANPD nem aos titulares. Enquanto pendente formalização como agente de pequeno porte, a contagem segue 3 dias úteis para comunicação inicial e 20 dias úteis para complementação contados da comunicação inicial à ANPD (Art. 6º, § 3º, Res. CD/ANPD nº 15/2024).'
           })}
           <form class="privacy-gov-form" data-pg-form="new-incident">
             <div class="privacy-gov-form-grid">
@@ -579,7 +579,12 @@ export function mountAdminPrivacyGovernance(): () => void {
             ['Risco/dano relevante', inc.relevantRiskOrDamage],
             ['Conhecimento em', formatDateTimePtBr(inc.awarenessAt)],
             [`Prazo comunicação inicial (${inc.initialBusinessDays}d úteis)`, formatDatePtBr(inc.initialDeadlineAt)],
-            [`Prazo complementação (${inc.complementBusinessDays}d úteis)`, formatDatePtBr(inc.complementDeadlineAt)],
+            [
+              `Prazo complementação (${inc.complementBusinessDays}d úteis — Art. 6º, § 3º)`,
+              inc.complementDeadlineAnchored && inc.complementDeadlineAt
+                ? `${formatDatePtBr(inc.complementDeadlineAt)} (ancorado na comunicação inicial de ${inc.initialCommunicationAt ? formatDatePtBr(inc.initialCommunicationAt) : '—'})`
+                : `Aguardando comunicação inicial à ANPD${inc.complementDeadlineEstimatedMaxAt ? ` (estimativa máxima: ${formatDatePtBr(inc.complementDeadlineEstimatedMaxAt)})` : ''}`
+            ],
             ['Critério aplicado', inc.deadlineBasis],
             ['Retenção mínima (Art. 10 Res. 15/2024)', formatDatePtBr(inc.retentionUntil)],
             ['Decisão de comunicação', COMM_DECISION_LABELS[inc.communicationDecision] || inc.communicationDecision]
@@ -589,6 +594,11 @@ export function mountAdminPrivacyGovernance(): () => void {
           ${inc.status !== 'ENCERRADO' ? `
             <section class="geapa-detail-section">
               <h3>Atualizar contenção, avaliação de risco e encerramento</h3>
+              ${callout({
+                tone: 'info',
+                title: 'Regra de encerramento (Res. CD/ANPD nº 15/2024)',
+                message: 'Incidentes classificados como RELEVANTE exigem registro manual de comunicação INICIAL à ANPD e aos TITULARES antes do encerramento. A comunicação inicial à ANPD define o marco dos 20 dias úteis para complementação.'
+              })}
               <form class="privacy-gov-form" data-pg-form="update-incident">
                 <div class="privacy-gov-form-grid">
                   <label>Situação
@@ -763,7 +773,7 @@ export function mountAdminPrivacyGovernance(): () => void {
       `
       : `
         <div class="privacy-gov-toolbar">
-          <p class="section-note">${summary.control.smallAgentFormalized ? 'Contagem diferenciada de pequeno porte formalizada.' : 'Prazo padrão ativo: 3 dias úteis (inicial) e 20 dias úteis (complementar), sem presunção de pequeno porte.'}</p>
+          <p class="section-note">${summary.control.smallAgentFormalized ? 'Contagem diferenciada de pequeno porte formalizada.' : 'Prazo padrão ativo: 3 dias úteis (inicial) e 20 dias úteis (complementar, contado da comunicação inicial à ANPD — Art. 6º, § 3º), sem presunção de pequeno porte.'}</p>
           <button type="button" class="primary-button compact-button" data-pg-action="new-incident">${icon('plus', 16)} Registrar incidente</button>
         </div>
         ${summary.incidents.length ? dataTable({

@@ -99,7 +99,10 @@ export interface SecurityIncidentRecord {
   detectedAt: number;
   awarenessAt: number;
   initialDeadlineAt: number;
-  complementDeadlineAt: number;
+  initialCommunicationAt?: number | null;
+  complementDeadlineAnchored?: boolean;
+  complementDeadlineAt: number | null;
+  complementDeadlineEstimatedMaxAt?: number | null;
   initialBusinessDays: number;
   complementBusinessDays: number;
   smallAgentApplied: boolean;
