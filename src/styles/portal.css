@@ -57,8 +57,8 @@ body {
   border-right: 1px solid var(--border);
   border-radius: 0;
   padding: 14px;
-  background: var(--white);
-  box-shadow: 18px 0 38px rgba(13, 47, 32, 0.18);
+  background: var(--geapa-surface-card);
+  box-shadow: var(--geapa-shadow-lg);
   transform: translateX(calc(-100% - 2px));
   visibility: hidden;
   pointer-events: none;
@@ -76,7 +76,7 @@ body {
   position: fixed;
   inset: var(--portal-header-height) 0 0;
   z-index: 20;
-  background: rgba(13, 47, 32, 0.36);
+  background: var(--geapa-surface-overlay);
 }
 
 .portal-nav {
@@ -147,15 +147,15 @@ body {
 
 .nav-button:hover,
 .nav-button:focus-visible {
-  color: var(--green-950);
-  background: var(--green-100);
+  color: var(--geapa-text-heading);
+  background: var(--geapa-brand-soft);
 }
 
 #sair.danger-button {
   width: 100%;
   min-height: 44px;
-  border: 1px solid var(--geapa-status-danger-border);
-  color: var(--white);
+  border: 1px solid var(--geapa-action-danger-bg);
+  color: var(--geapa-action-danger-fg);
   background: var(--geapa-action-danger-bg);
 }
 
@@ -167,8 +167,8 @@ body {
 .nav-button.active,
 .portal-body:has(.view-situacao) [data-voltar-situacao],
 .portal-body:has(.view-atividades) [data-open-atividades] {
-  color: var(--white);
-  background: var(--green-700);
+  color: var(--geapa-action-primary-fg);
+  background: var(--geapa-action-primary-bg);
 }
 
 .portal-footer {
@@ -209,8 +209,8 @@ body {
   border: 1px solid var(--border);
   border-radius: 4px;
   padding: 2px 6px;
-  color: var(--green-800);
-  background: var(--green-50);
+  color: var(--geapa-status-success-fg);
+  background: var(--geapa-surface-brand-soft);
   font-size: 0.72rem;
   font-weight: 700;
 }
@@ -235,7 +235,7 @@ body {
 .situation-panel {
   position: relative;
   overflow: hidden;
-  background: var(--white);
+  background: var(--geapa-surface-card);
   border: 1px solid var(--portal-panel-border);
   border-radius: var(--portal-panel-radius);
   box-shadow: var(--shadow);
@@ -273,13 +273,13 @@ body {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px;
-  background: var(--green-050);
+  background: var(--geapa-surface-brand-soft);
 }
 
 .public-home-grid span {
   display: block;
   margin-bottom: 6px;
-  color: var(--green-700);
+  color: var(--geapa-text-link);
   font-size: 0.78rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -287,7 +287,7 @@ body {
 
 .public-home-grid strong {
   display: block;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   line-height: 1.35;
 }
 
@@ -337,7 +337,7 @@ body {
 .portal-page-eyebrow,
 .eyebrow {
   margin: 0 0 10px;
-  color: var(--green-700);
+  color: var(--geapa-text-link);
   font-size: 0.78rem;
   font-weight: 700;
   letter-spacing: 0;
@@ -356,7 +356,7 @@ p {
 
 h1 {
   margin-bottom: 14px;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: clamp(2.25rem, 7vw, 4rem);
   line-height: 1;
   letter-spacing: 0;
@@ -364,7 +364,7 @@ h1 {
 
 h2 {
   margin-bottom: 0;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1.45rem;
   line-height: 1.2;
   letter-spacing: 0;
@@ -372,7 +372,7 @@ h2 {
 
 .portal-page-title {
   margin: 0;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: clamp(1.45rem, 2.4vw, 1.85rem);
   line-height: 1.18;
 }
@@ -427,7 +427,7 @@ h2 {
 
 label {
   font-weight: 700;
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
 }
 
 .field-row {
@@ -450,15 +450,16 @@ textarea {
   min-width: 0;
   border: 1px solid var(--border);
   padding: 0 14px;
-  color: var(--ink);
-  background: var(--white);
+  color: var(--geapa-text-primary);
+  background: var(--geapa-surface-card);
 }
 
 select:focus,
 input:focus,
 textarea:focus {
-  outline: 3px solid rgba(45, 138, 90, 0.22);
-  border-color: var(--green-600);
+  outline: var(--geapa-focus-ring-width) solid var(--geapa-focus-ring-color);
+  outline-offset: var(--geapa-focus-ring-offset);
+  border-color: var(--geapa-border-control-hover);
 }
 
 textarea {
@@ -473,8 +474,8 @@ button {
   flex: 0 0 auto;
   border: 0;
   padding: 0 20px;
-  color: var(--white);
-  background: var(--green-700);
+  color: var(--geapa-action-primary-fg);
+  background: var(--geapa-action-primary-bg);
   font-weight: 700;
   cursor: pointer;
   white-space: nowrap;
@@ -482,19 +483,20 @@ button {
 
 button:hover,
 button:focus-visible {
-  background: var(--green-950);
+  background: var(--geapa-action-primary-bg-hover);
 }
 
 .secondary-button {
-  border: 1px solid var(--border);
-  color: var(--green-950);
-  background: var(--white);
+  border: 1px solid var(--geapa-action-secondary-border);
+  color: var(--geapa-action-secondary-fg);
+  background: var(--geapa-action-secondary-bg);
 }
 
 .secondary-button:hover,
 .secondary-button:focus-visible {
-  color: var(--white);
-  background: var(--green-950);
+  border-color: var(--geapa-border-control-hover);
+  color: var(--geapa-action-secondary-fg);
+  background: var(--geapa-action-secondary-hover);
 }
 
 .compact-button {
@@ -509,18 +511,18 @@ button:focus-visible {
   align-items: center;
   width: 100%;
   min-height: 44px;
-  border-color: var(--geapa-brand-earth);
+  border-color: var(--geapa-action-earth-bg);
   border-radius: 5px;
   text-decoration: none;
-  color: var(--white);
-  background: var(--geapa-brand-earth);
+  color: var(--geapa-action-earth-fg);
+  background: var(--geapa-action-earth-bg);
 }
 
 .activity-folder-link:hover,
 .activity-folder-link:focus-visible {
-  border-color: var(--geapa-brand-earth-text);
-  color: var(--white);
-  background: var(--geapa-brand-earth-text);
+  border-color: var(--geapa-action-earth-hover);
+  color: var(--geapa-action-earth-fg);
+  background: var(--geapa-action-earth-hover);
 }
 
 button:disabled {
@@ -536,8 +538,8 @@ button:disabled:hover {
 }
 
 #sair.danger-button {
-  border-color: var(--geapa-status-danger-border);
-  color: var(--white);
+  border-color: var(--geapa-action-danger-bg);
+  color: var(--geapa-action-danger-fg);
   background: var(--geapa-action-danger-bg);
 }
 
@@ -572,8 +574,8 @@ button:disabled:hover {
   border-left-width: 5px;
   border-radius: 8px;
   padding: 14px 16px;
-  color: var(--ink);
-  background: var(--white);
+  color: var(--geapa-text-primary);
+  background: var(--geapa-surface-elevated);
   box-shadow: var(--shadow-soft);
 }
 
@@ -588,8 +590,8 @@ button:disabled:hover {
 
 .portal-feedback-success,
 .portal-toast-success {
-  border-left-color: var(--green-600);
-  background: var(--green-050);
+  border-left-color: var(--geapa-border-accent);
+  background: var(--geapa-surface-brand-soft);
 }
 
 .portal-feedback-info,
@@ -624,7 +626,7 @@ button:disabled:hover {
 .portal-feedback-title {
   display: block;
   margin: 0 32px 4px 0;
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
 }
 
 .portal-feedback-message {
@@ -686,7 +688,7 @@ textarea[aria-invalid="true"] {
   display: grid;
   place-items: center;
   padding: 24px;
-  background: rgba(247, 250, 248, 0.84);
+  background: var(--geapa-surface-loading);
   backdrop-filter: blur(6px);
 }
 
@@ -779,12 +781,12 @@ textarea[aria-invalid="true"] {
 
 .global-loading p {
   margin: 0;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 0.9rem;
   font-weight: 700;
   line-height: 1.35;
   text-align: center;
-  text-shadow: 0 1px 8px rgba(255, 255, 255, 0.9);
+  text-shadow: 0 1px 8px var(--geapa-text-loading-shadow);
 }
 
 .geapa-inline-loading {
@@ -804,7 +806,7 @@ textarea[aria-invalid="true"] {
 
 .geapa-inline-loading p {
   margin: 0;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 0.9rem;
   font-weight: 700;
   line-height: 1.35;
@@ -857,7 +859,7 @@ textarea[aria-invalid="true"] {
 .route-placeholder h2,
 .access-denied-panel h2 {
   margin: 0 0 10px;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1.55rem;
   letter-spacing: 0;
 }
@@ -874,12 +876,12 @@ textarea[aria-invalid="true"] {
 .public-document-item {
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--green-050);
+  background: var(--geapa-surface-brand-soft);
   box-shadow: var(--shadow-soft);
 }
 
 .public-document-item span {
-  color: var(--green-700);
+  color: var(--geapa-text-link);
   font-size: 0.78rem;
   font-weight: 700;
   text-transform: uppercase;
@@ -887,7 +889,7 @@ textarea[aria-invalid="true"] {
 
 .public-document-item h3 {
   margin: 0;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1.04rem;
   line-height: 1.25;
 }
@@ -924,13 +926,13 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 18px;
-  background: var(--green-050);
+  background: var(--geapa-surface-subtle);
   box-shadow: var(--shadow-soft);
 }
 
 .route-policy-card h3 {
   margin: 0 0 12px;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1rem;
 }
 
@@ -962,7 +964,7 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 20px;
-  background: var(--green-050);
+  background: var(--geapa-surface-subtle);
   box-shadow: var(--shadow-soft);
 }
 
@@ -974,7 +976,7 @@ textarea[aria-invalid="true"] {
 
 .simulation-title {
   margin-bottom: 10px;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-weight: 700;
 }
 
@@ -997,8 +999,8 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 6px 10px;
-  color: var(--green-950);
-  background: var(--white);
+  color: var(--geapa-text-primary);
+  background: var(--geapa-surface-card);
   font-size: 0.86rem;
   font-weight: 700;
   white-space: nowrap;
@@ -1006,7 +1008,7 @@ textarea[aria-invalid="true"] {
 
 .status-pill-muted {
   color: var(--muted);
-  background: var(--green-050);
+  background: var(--geapa-surface-subtle);
   font-weight: 600;
 }
 
@@ -1028,8 +1030,8 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 12px;
-  background: var(--white);
-  box-shadow: 0 4px 14px rgba(18, 61, 42, 0.06);
+  background: var(--geapa-surface-card);
+  box-shadow: var(--geapa-shadow-sm);
 }
 
 .summary-item dt {
@@ -1041,14 +1043,14 @@ textarea[aria-invalid="true"] {
 
 .summary-item dd {
   margin: 0;
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
   font-weight: 700;
   line-height: 1.3;
 }
 
 .profile-section-title {
   margin: 22px 0 10px;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1rem;
 }
 
@@ -1066,7 +1068,7 @@ textarea[aria-invalid="true"] {
 
 .situation-section h3 {
   margin: 0 0 10px;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1rem;
   letter-spacing: 0;
 }
@@ -1106,8 +1108,8 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
-  background: var(--white);
-  box-shadow: 0 4px 14px rgba(18, 61, 42, 0.06);
+  background: var(--geapa-surface-card);
+  box-shadow: var(--geapa-shadow-sm);
 }
 
 .presentation-list {
@@ -1133,7 +1135,7 @@ textarea[aria-invalid="true"] {
 }
 
 .presentation-card strong {
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
   font-size: 1.05rem;
 }
 
@@ -1143,7 +1145,7 @@ textarea[aria-invalid="true"] {
 }
 
 .pendency-card {
-  border-left: 4px solid var(--green-600);
+  border-left: 4px solid var(--geapa-border-accent);
 }
 
 .pendency-card p {
@@ -1160,7 +1162,7 @@ textarea[aria-invalid="true"] {
 }
 
 .pendency-heading span {
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
   font-weight: 700;
 }
 
@@ -1176,7 +1178,7 @@ textarea[aria-invalid="true"] {
 }
 
 .activity-list span {
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
   font-weight: 700;
 }
 
@@ -1228,8 +1230,8 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 7px 10px;
-  color: var(--ink);
-  background: var(--white);
+  color: var(--geapa-text-primary);
+  background: var(--geapa-surface-card);
 }
 
 .activity-history-check {
@@ -1250,7 +1252,7 @@ textarea[aria-invalid="true"] {
 .activity-section-heading h3,
 .activity-list-title {
   margin: 0;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1.08rem;
   letter-spacing: 0;
 }
@@ -1262,18 +1264,18 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px 16px;
-  background: var(--green-050);
+  background: var(--geapa-surface-subtle);
   box-shadow: var(--shadow-soft);
 }
 
 .activity-card-featured {
-  border-color: rgba(121, 83, 43, 0.55);
+  border-color: var(--geapa-border-earth);
   background: var(--geapa-surface-subtle);
-  box-shadow: 0 14px 34px rgba(18, 61, 42, 0.14);
+  box-shadow: var(--geapa-shadow-md);
 }
 
 .activity-card-with-presentation {
-  border-left: 4px solid var(--green-600);
+  border-left: 4px solid var(--geapa-border-accent);
 }
 
 .activity-card-main {
@@ -1286,7 +1288,7 @@ textarea[aria-invalid="true"] {
 
 .activity-card h3 {
   margin: 0 0 4px;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1.02rem;
   letter-spacing: 0;
 }
@@ -1306,11 +1308,11 @@ textarea[aria-invalid="true"] {
 
 .activity-attendance-note {
   margin: 0 0 14px;
-  border: 1px solid rgba(121, 83, 43, 0.28);
+  border: 1px solid var(--geapa-status-warning-border);
   border-radius: 8px;
   padding: 10px 12px;
   background: var(--geapa-status-warning-bg);
-  color: var(--geapa-brand-earth-text);
+  color: var(--geapa-status-warning-fg);
   font-weight: 700;
   line-height: 1.4;
 }
@@ -1319,16 +1321,16 @@ textarea[aria-invalid="true"] {
   display: grid;
   gap: 5px;
   margin: 0;
-  border: 1px solid rgba(45, 138, 90, 0.22);
+  border: 1px solid var(--geapa-border-brand);
   border-radius: 8px;
   padding: 9px 11px;
-  background: var(--white);
+  background: var(--geapa-surface-card);
 }
 
 .activity-presentation-summary strong,
 .activity-presentation-detail strong,
 .activity-detail-section h4 {
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   line-height: 1.3;
 }
 
@@ -1346,8 +1348,8 @@ textarea[aria-invalid="true"] {
   gap: 10px 14px;
   min-width: 0;
   margin: 0;
-  border-top: 1px solid rgba(30, 105, 67, 0.14);
-  border-bottom: 1px solid rgba(30, 105, 67, 0.14);
+  border-top: 1px solid var(--geapa-border-subtle);
+  border-bottom: 1px solid var(--geapa-border-subtle);
   padding: 10px 0;
 }
 
@@ -1365,7 +1367,7 @@ textarea[aria-invalid="true"] {
 .activity-metadata dd {
   margin: 0;
   overflow-wrap: anywhere;
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
   font-weight: 700;
   line-height: 1.3;
 }
@@ -1394,20 +1396,20 @@ textarea[aria-invalid="true"] {
   align-items: center;
   gap: 5px;
   min-height: 30px;
-  border: 1px solid rgba(95, 110, 102, 0.24);
+  border: 1px solid var(--geapa-border-subtle);
   border-radius: 999px;
   padding: 4px 9px;
   color: var(--muted);
-  background: rgba(255, 255, 255, 0.68);
+  background: var(--geapa-surface-chip);
   font-size: 0.78rem;
   font-weight: 600;
   line-height: 1.2;
 }
 
 .activity-indicator-chip-positive {
-  border-color: rgba(30, 105, 67, 0.25);
-  color: var(--green-800);
-  background: rgba(233, 246, 238, 0.84);
+  border-color: var(--geapa-status-success-border);
+  color: var(--geapa-status-success-fg);
+  background: var(--geapa-surface-chip-positive);
 }
 
 .activity-indicator-chip-positive [aria-hidden="true"] {
@@ -1425,7 +1427,7 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 8px 10px;
-  background: var(--white);
+  background: var(--geapa-surface-card);
 }
 
 .activity-detail-grid dt {
@@ -1437,7 +1439,7 @@ textarea[aria-invalid="true"] {
 
 .activity-detail-grid dd {
   margin: 0;
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
   font-weight: 700;
   line-height: 1.3;
 }
@@ -1470,11 +1472,11 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
-  background: var(--white);
+  background: var(--geapa-surface-card);
 }
 
 .activity-presentation-detail a {
-  color: var(--green-700);
+  color: var(--geapa-text-link);
   font-weight: 700;
   text-decoration: none;
 }
@@ -1488,10 +1490,10 @@ textarea[aria-invalid="true"] {
   display: grid;
   gap: 12px;
   margin: 18px 0 14px;
-  border: 1px solid rgba(31, 107, 69, 0.18);
+  border: 1px solid var(--geapa-border-brand);
   border-radius: 8px;
   padding: 14px;
-  background: linear-gradient(145deg, var(--white), var(--green-050));
+  background: linear-gradient(145deg, var(--geapa-surface-card), var(--geapa-surface-subtle));
 }
 
 .portal-filter-grid {
@@ -1516,7 +1518,7 @@ textarea[aria-invalid="true"] {
   justify-content: space-between;
   gap: 10px;
   cursor: pointer;
-  color: var(--green-800);
+  color: var(--geapa-text-link);
   font-size: 0.86rem;
   font-weight: 800;
 }
@@ -1528,7 +1530,7 @@ textarea[aria-invalid="true"] {
   border-radius: 999px;
   padding: 3px 8px;
   color: var(--muted);
-  background: var(--white);
+  background: var(--geapa-surface-card);
   font-size: 0.74rem;
 }
 
@@ -1556,7 +1558,7 @@ textarea[aria-invalid="true"] {
   overflow: auto;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--white);
+  background: var(--geapa-surface-card);
   box-shadow: var(--shadow-soft);
 }
 
@@ -1579,8 +1581,8 @@ textarea[aria-invalid="true"] {
   position: sticky;
   top: 0;
   z-index: 1;
-  color: var(--green-950);
-  background: var(--green-050);
+  color: var(--geapa-text-heading);
+  background: var(--geapa-surface-subtle);
   font-size: 0.82rem;
 }
 
@@ -1598,7 +1600,7 @@ textarea[aria-invalid="true"] {
 
 .readonly-table tbody tr:hover td,
 .readonly-table tbody tr:focus-within td {
-  background: var(--portal-row-hover);
+  background: var(--geapa-surface-subtle);
 }
 
 .admin-activities-heading,
@@ -1652,11 +1654,11 @@ textarea[aria-invalid="true"] {
 
 .admin-pending-chip {
   display: inline-block;
-  border: 1px solid var(--border);
+  border: 1px solid var(--geapa-status-success-border);
   border-radius: 6px;
   padding: 3px 6px;
-  color: var(--green-800);
-  background: var(--green-050);
+  color: var(--geapa-status-success-fg);
+  background: var(--geapa-surface-brand-soft);
   font-size: 0.76rem;
   font-weight: 700;
 }
@@ -1721,7 +1723,7 @@ textarea[aria-invalid="true"] {
 
 .admin-protected-fields dl div {
   padding: 8px;
-  background: var(--green-050);
+  background: var(--geapa-surface-subtle);
   border-radius: 6px;
 }
 
@@ -1798,7 +1800,7 @@ textarea[aria-invalid="true"] {
   position: absolute;
   inset: 0;
   z-index: 0;
-  background: rgba(13, 47, 32, 0.42);
+  background: var(--geapa-surface-overlay);
 }
 
 .portal-modal-card {
@@ -1813,7 +1815,7 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 22px;
-  background: var(--white);
+  background: var(--geapa-surface-elevated);
   box-shadow: var(--shadow);
 }
 
@@ -1828,7 +1830,7 @@ textarea[aria-invalid="true"] {
   margin-bottom: 16px;
   border-bottom: 1px solid var(--border);
   padding: 0 0 12px;
-  background: var(--white);
+  background: var(--geapa-surface-elevated);
 }
 
 .portal-modal-header h2 {
@@ -1849,7 +1851,7 @@ textarea[aria-invalid="true"] {
   margin: 18px -22px -22px;
   border-top: 1px solid var(--border);
   padding: 14px 22px 22px;
-  background: var(--white);
+  background: var(--geapa-surface-elevated);
 }
 
 .admin-members-updated {
@@ -1899,7 +1901,7 @@ textarea[aria-invalid="true"] {
 }
 
 .admin-members-summary strong {
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-family: Georgia, 'Times New Roman', serif;
   font-size: 1.5rem;
 }
@@ -1924,8 +1926,8 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--geapa-border-strong);
   border-radius: 999px;
   padding: 4px 8px;
-  color: var(--green-800);
-  background: var(--green-050);
+  color: var(--geapa-status-success-fg);
+  background: var(--geapa-surface-brand-soft);
   font-size: 0.76rem;
   font-weight: 800;
 }
@@ -1959,7 +1961,7 @@ textarea[aria-invalid="true"] {
   padding: 28px;
   color: var(--muted);
   text-align: center;
-  background: linear-gradient(145deg, var(--white), var(--green-050));
+  background: linear-gradient(145deg, var(--geapa-surface-card), var(--geapa-surface-subtle));
 }
 
 .admin-members-state p {
@@ -1994,7 +1996,7 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 7px;
   padding: 10px;
-  background: var(--green-050);
+  background: var(--geapa-surface-subtle);
 }
 
 .admin-member-detail-grid > .is-updating {
@@ -2072,7 +2074,7 @@ textarea[aria-invalid="true"] {
     border: 1px solid var(--border);
     border-radius: 8px;
     padding: 14px;
-    background: var(--white);
+    background: var(--geapa-surface-card);
     box-shadow: var(--shadow-soft);
   }
 
@@ -2095,7 +2097,7 @@ textarea[aria-invalid="true"] {
 
   .admin-member-card > p {
     margin: 12px 0;
-    color: var(--green-950);
+    color: var(--geapa-text-primary);
     font-weight: 700;
   }
 
@@ -2123,7 +2125,7 @@ textarea[aria-invalid="true"] {
   border: 1px dashed var(--border);
   border-radius: 8px;
   padding: 18px;
-  background: var(--green-050);
+  background: var(--geapa-surface-subtle);
 }
 
 .presentation-actions-list {
@@ -2135,7 +2137,7 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px;
-  background: var(--white);
+  background: var(--geapa-surface-card);
   box-shadow: var(--shadow-soft);
 }
 
@@ -2150,8 +2152,8 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 4px 9px;
-  color: var(--green-950);
-  background: var(--green-050);
+  color: var(--geapa-text-primary);
+  background: var(--geapa-surface-subtle);
   font-size: 0.82rem;
   font-weight: 700;
 }
@@ -2170,7 +2172,7 @@ textarea[aria-invalid="true"] {
 
 .presentation-action-main h3 {
   margin: 0 0 6px;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1rem;
   letter-spacing: 0;
 }
@@ -2199,7 +2201,7 @@ textarea[aria-invalid="true"] {
 .presentation-status-stack span {
   margin-bottom: 4px;
   font-weight: 700;
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
 }
 
 .presentation-resource-row {
@@ -2215,7 +2217,7 @@ textarea[aria-invalid="true"] {
 .presentation-resource-row strong {
   display: block;
   margin-bottom: 6px;
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
   font-size: 0.86rem;
 }
 
@@ -2227,7 +2229,7 @@ textarea[aria-invalid="true"] {
 .presentation-pendency-summary strong {
   display: block;
   margin-bottom: 4px;
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
   font-size: 0.9rem;
 }
 
@@ -2251,29 +2253,30 @@ textarea[aria-invalid="true"] {
   bottom: -22px;
   z-index: 2;
   padding: 12px 0 0;
-  background: var(--white);
+  background: var(--geapa-surface-elevated);
 }
 
 .presentation-action-primary {
-  color: var(--white);
-  background: var(--green-700);
+  color: var(--geapa-action-primary-fg);
+  background: var(--geapa-action-primary-bg);
 }
 
 .presentation-action-primary:hover,
 .presentation-action-primary:focus-visible {
-  background: var(--green-950);
+  background: var(--geapa-action-primary-bg-hover);
 }
 
 .presentation-action-warning {
-  border: 1px solid var(--warning-border);
+  border: 1px solid var(--geapa-status-warning-border);
   color: var(--geapa-status-warning-fg);
-  background: var(--warning-bg);
+  background: var(--geapa-status-warning-bg);
 }
 
 .presentation-action-warning:hover,
 .presentation-action-warning:focus-visible {
-  color: var(--white);
-  background: var(--geapa-brand-earth);
+  border-color: var(--geapa-action-earth-bg);
+  color: var(--geapa-action-earth-fg);
+  background: var(--geapa-action-earth-bg);
 }
 
 .presentation-material-link {
@@ -2328,7 +2331,7 @@ textarea[aria-invalid="true"] {
   display: grid;
   gap: 6px;
   min-width: min(280px, 100%);
-  color: var(--green-800);
+  color: var(--geapa-text-link);
   font-size: 0.9rem;
   font-weight: 700;
 }
@@ -2346,7 +2349,7 @@ textarea[aria-invalid="true"] {
 
 .frequency-section h2 {
   margin: 0;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1.15rem;
 }
 
@@ -2361,8 +2364,8 @@ textarea[aria-invalid="true"] {
   min-width: 30px;
   padding: 4px 8px;
   border-radius: 4px;
-  color: var(--white);
-  background: var(--green-700);
+  color: var(--geapa-action-primary-fg);
+  background: var(--geapa-action-primary-bg);
   text-align: center;
   font-weight: 700;
 }
@@ -2388,9 +2391,9 @@ textarea[aria-invalid="true"] {
 }
 
 .frequency-history-filters .is-active {
-  border-color: var(--green-700);
-  color: var(--white);
-  background: var(--green-700);
+  border-color: var(--geapa-action-primary-bg);
+  color: var(--geapa-action-primary-fg);
+  background: var(--geapa-action-primary-bg);
 }
 
 .readonly-justification-detail {
@@ -2442,9 +2445,9 @@ textarea[aria-invalid="true"] {
 }
 
 .painel-diretoria-ok {
-  border: 1px solid rgba(45, 138, 90, 0.28);
-  color: var(--green-800);
-  background: var(--green-050);
+  border: 1px solid var(--geapa-status-success-border);
+  color: var(--geapa-status-success-fg);
+  background: var(--geapa-status-success-bg);
 }
 
 .painel-diretoria-stale {
@@ -2464,7 +2467,7 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px 12px;
-  background: var(--white);
+  background: var(--geapa-surface-card);
   font-weight: 700;
 }
 
@@ -2478,17 +2481,17 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 999px;
   padding: 0 14px;
-  color: var(--green-950);
-  background: var(--white);
+  color: var(--geapa-text-primary);
+  background: var(--geapa-surface-card);
   font-weight: 700;
   cursor: pointer;
 }
 
 .painel-diretoria-filtro.is-active,
 .painel-diretoria-filtro:hover {
-  border-color: var(--green-700);
-  color: var(--white);
-  background: var(--green-700);
+  border-color: var(--geapa-action-primary-bg);
+  color: var(--geapa-action-primary-fg);
+  background: var(--geapa-action-primary-bg);
 }
 
 .painel-diretoria-grid {
@@ -2502,7 +2505,7 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 14px;
-  background: var(--white);
+  background: var(--geapa-surface-card);
   box-shadow: var(--shadow-soft);
 }
 
@@ -2521,7 +2524,7 @@ textarea[aria-invalid="true"] {
 }
 
 .painel-diretoria-bloco-topo h3 {
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1rem;
   line-height: 1.25;
 }
@@ -2531,8 +2534,8 @@ textarea[aria-invalid="true"] {
   border-radius: 8px;
   padding: 6px 8px;
   text-align: center;
-  color: var(--green-950);
-  background: var(--green-050);
+  color: var(--geapa-text-primary);
+  background: var(--geapa-surface-subtle);
 }
 
 .painel-diretoria-nivel {
@@ -2626,7 +2629,7 @@ textarea[aria-invalid="true"] {
   display: grid;
   place-items: center;
   padding: 20px;
-  background: rgba(13, 47, 32, 0.38);
+  background: var(--geapa-surface-overlay);
 }
 
 .modal-panel {
@@ -2636,7 +2639,7 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 22px;
-  background: var(--white);
+  background: var(--geapa-surface-elevated);
   box-shadow: var(--shadow);
 }
 
@@ -2650,12 +2653,12 @@ textarea[aria-invalid="true"] {
   align-items: flex-start;
   margin-bottom: 16px;
   padding: 0 0 10px;
-  background: var(--white);
+  background: var(--geapa-surface-elevated);
 }
 
 .modal-panel h3 {
   margin: 0 0 10px;
-  color: var(--green-950);
+  color: var(--geapa-text-heading);
   font-size: 1.3rem;
   letter-spacing: 0;
 }
@@ -2689,7 +2692,7 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 10px;
-  background: var(--green-050);
+  background: var(--geapa-surface-subtle);
 }
 
 .attendance-summary dt {
@@ -2701,7 +2704,7 @@ textarea[aria-invalid="true"] {
 
 .attendance-summary dd {
   margin: 0;
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
   font-weight: 700;
 }
 
@@ -2723,9 +2726,9 @@ textarea[aria-invalid="true"] {
 }
 
 .attendance-filters .is-active {
-  border-color: var(--green-700);
-  color: var(--white);
-  background: var(--green-700);
+  border-color: var(--geapa-action-primary-bg);
+  color: var(--geapa-action-primary-fg);
+  background: var(--geapa-action-primary-bg);
 }
 
 .attendance-row {
@@ -2736,7 +2739,7 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 8px;
   padding: 12px;
-  background: var(--green-050);
+  background: var(--geapa-surface-subtle);
 }
 
 .attendance-person strong,
@@ -2746,7 +2749,7 @@ textarea[aria-invalid="true"] {
 }
 
 .attendance-person strong {
-  color: var(--green-950);
+  color: var(--geapa-text-primary);
   line-height: 1.3;
 }
 
@@ -2785,22 +2788,22 @@ textarea[aria-invalid="true"] {
   border: 1px solid var(--border);
   border-radius: 6px;
   padding: 8px 10px;
-  color: var(--green-950);
-  background: var(--white);
+  color: var(--geapa-text-primary);
+  background: var(--geapa-surface-card);
   font-weight: 700;
   cursor: pointer;
 }
 
 .attendance-mark-button:hover,
 .attendance-mark-button:focus-visible {
-  border-color: var(--green-700);
+  border-color: var(--geapa-border-accent);
   outline: none;
 }
 
 .attendance-mark-button.is-active {
-  border-color: var(--green-700);
-  color: var(--white);
-  background: var(--green-700);
+  border-color: var(--geapa-action-primary-bg);
+  color: var(--geapa-action-primary-fg);
+  background: var(--geapa-action-primary-bg);
 }
 
 .attendance-mark-button:disabled {
@@ -3013,9 +3016,9 @@ textarea[aria-invalid="true"] {
 
 .admin-correction-card {
   padding: 16px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--geapa-border-subtle);
   border-radius: 6px;
-  background: var(--white);
+  background: var(--geapa-surface-card);
 }
 
 .admin-corrections-cards {

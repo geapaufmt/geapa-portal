@@ -45,10 +45,13 @@
 }
 
 :is(.geapa-page, .geapa-admin, .geapa-detail-modal, .geapa-directory) button:disabled {
-  opacity: 0.55;
+  opacity: 0.68;
   cursor: not-allowed;
   transform: none;
   box-shadow: none;
+  background: var(--geapa-surface-subtle);
+  color: var(--geapa-text-secondary);
+  border-color: var(--geapa-border-subtle);
 }
 
 :is(.geapa-page, .geapa-admin, .geapa-detail-modal, .geapa-directory) [aria-busy=true] {
@@ -135,8 +138,8 @@
   gap: 16px;
 }
 
-.geapa-page button,
-.geapa-directory button {
+.geapa-page button:where(:not(.geapa-record-title):not(.geapa-icon-btn):not(.notifications-action-btn)),
+.geapa-directory button:where(:not(.geapa-record-title):not(.geapa-icon-btn)) {
   border: 1px solid var(--geapa-action-primary-bg);
   background: var(--geapa-action-primary-bg);
   color: var(--geapa-action-primary-fg);
@@ -183,8 +186,8 @@
 }
 
 @media(hover:hover) {
-  .geapa-page button:hover:not(:disabled),
-  .geapa-directory button:hover:not(:disabled) {
+  .geapa-page button:where(:not(.geapa-record-title):not(.geapa-icon-btn):not(.notifications-action-btn)):hover:not(:disabled),
+  .geapa-directory button:where(:not(.geapa-record-title):not(.geapa-icon-btn)):hover:not(:disabled) {
     box-shadow: var(--geapa-shadow-sm);
     background: var(--geapa-action-primary-hover);
   }
@@ -205,7 +208,7 @@
 
 .geapa-page a,
 .geapa-directory a {
-  color: var(--geapa-brand-primary);
+  color: var(--geapa-text-link);
   text-underline-offset: 3px;
 }
 
@@ -488,7 +491,7 @@
   font-family: var(--geapa-font-display);
   font-size: clamp(1.75rem, 3vw, 2.25rem);
   letter-spacing: -0.025em;
-  color: var(--geapa-brand-deep);
+  color: var(--geapa-text-heading);
 }
 
 .geapa-directory #people {
@@ -726,9 +729,9 @@
 
 /* SELF dialogs retain their original forms, listeners and submission contract. */
 .geapa-self-dialog .modal-panel {
-  background: var(--geapa-surface-card);
+  background: var(--geapa-surface-elevated);
   color: var(--geapa-text-primary);
-  border: 1px solid var(--geapa-border-subtle);
+  border: 1px solid var(--geapa-border-strong);
   border-radius: var(--geapa-radius-lg);
   padding: 24px;
   max-width: 720px;

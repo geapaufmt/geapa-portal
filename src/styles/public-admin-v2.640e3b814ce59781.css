@@ -3,7 +3,7 @@
 #portal-app.view-public-admin #tela-public-admin { display: block; }
 #tela-public-admin { padding: 0; max-width: 100%; margin: 0; width: 100%; box-sizing: border-box; }
 #public-admin-content { color: var(--geapa-text-primary); overflow-wrap: anywhere; }
-#public-admin-content h1 { font-family: var(--geapa-font-display); font-size: clamp(1.6rem, 4vw, 2.25rem); margin: 0.2em 0; color: var(--geapa-brand-deep); }
+#public-admin-content h1 { font-family: var(--geapa-font-display); font-size: clamp(1.6rem, 4vw, 2.25rem); margin: 0.2em 0; color: var(--geapa-text-heading); }
 #public-admin-content p { line-height: 1.6; color: var(--geapa-text-secondary); }
 .editor-tabs, .editor-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .editor-tabs { margin: 24px 0 16px; border-bottom: 1px solid var(--geapa-border-subtle); padding-bottom: 12px; }
@@ -35,7 +35,7 @@
 .media-field { border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-md); background: var(--geapa-surface-card); padding: 14px; margin: 14px 0; display: grid; gap: 12px; }
 .media-field-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
 .media-field-title { font-weight: 700; color: var(--geapa-text-primary); }
-.media-badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: var(--geapa-text-xs); font-weight: 600; background: var(--geapa-brand-soft); color: var(--geapa-brand-deep); }
+.media-badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: var(--geapa-text-xs); font-weight: 600; background: var(--geapa-brand-soft); color: var(--geapa-text-heading); }
 .media-badge[data-status="PUBLISHED"] { background: var(--geapa-status-success-bg); color: var(--geapa-status-success-fg); }
 .media-badge[data-status="IN_DRAFT"] { background: var(--geapa-status-warning-bg, var(--geapa-brand-soft)); color: var(--geapa-text-primary); }
 .media-preview-card { display: grid; grid-template-columns: minmax(0, 148px) minmax(0, 1fr); gap: 12px; align-items: center; padding: 10px; border-radius: var(--geapa-radius-md); background: var(--geapa-surface-subtle); border: 1px solid var(--geapa-border-subtle); }

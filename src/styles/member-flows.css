@@ -294,7 +294,7 @@
   border: 1px solid var(--geapa-border-subtle);
   border-radius: var(--geapa-radius-md);
   padding: 12px;
-  background: var(--geapa-p-green-50);
+  background: var(--geapa-surface-brand-soft);
 }
 
 .member-registration-card [data-member-registration-complete] {
@@ -669,7 +669,7 @@
 .geapa-mask-token-literal {
   background: var(--geapa-brand-soft);
   border-color: var(--geapa-border-brand);
-  color: var(--geapa-brand-primary);
+  color: var(--geapa-text-link);
   font-weight: 700;
 }
 

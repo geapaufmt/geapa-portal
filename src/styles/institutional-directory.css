@@ -2,7 +2,7 @@
 @layer modules {
 .institutional-tabs { display: flex; flex-wrap: wrap; gap: 0.35rem; margin: 1rem 0; }
 .institutional-tabs :is(a, button) { min-height: 44px; padding: 0.6rem 0.9rem; color: var(--geapa-text-secondary); background: transparent; border: 0; border-radius: var(--geapa-radius-sm) var(--geapa-radius-sm) 0 0; border-bottom: 2px solid transparent; text-decoration: none; font: inherit; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; transition: background var(--geapa-motion-fast), color var(--geapa-motion-fast), border-color var(--geapa-motion-fast); }
-.institutional-tabs :is(a[aria-current=page], button[aria-selected=true]) { background: var(--geapa-p-green-50); color: var(--geapa-brand-primary); font-weight: 600; border-bottom-color: var(--geapa-brand-primary); }
+.institutional-tabs :is(a[aria-current=page], button[aria-selected=true]) { background: var(--geapa-surface-brand-soft); color: var(--geapa-text-link); font-weight: 600; border-bottom-color: var(--geapa-border-accent); }
 .institutional-tabs :is(a, button):hover { background: var(--geapa-surface-subtle); color: var(--geapa-text-primary); }
 .institutional-search { display: flex; gap: 1rem; align-items: end; margin: 1rem 0; }
 .institutional-search label { display: grid; gap: 0.35rem; flex: 1; }
@@ -32,7 +32,7 @@
 .norm-section > summary span { font-size: var(--geapa-text-xs); color: var(--geapa-text-primary); margin-left: 8px; }
 .norm-section .geapa-record-grid { margin: 12px 0; }
 .norm-instrument { padding: 16px 0; }
-.norm-instrument h3 { color: var(--geapa-brand-primary); }
+.norm-instrument h3 { color: var(--geapa-text-heading); }
 .norm-record p { margin: 4px 0; }
 .norms-search select { max-width: 100%; }
 .norm-section summary:focus-visible { outline: var(--geapa-focus-ring-width) solid var(--geapa-focus-ring-color); outline-offset: 3px; }
@@ -77,7 +77,7 @@
 .norm-management-workspace dd { margin: 0; overflow-wrap: anywhere; word-break: break-word; }
 .norm-management-head { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .norm-management-actions, .norm-instrument-actions, .norm-conference-actions, .norm-version-files, .norm-conference-files { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: 100%; }
-.norm-conference-panel { border: 1px solid var(--geapa-border-subtle); border-left: 4px solid var(--geapa-brand-primary); border-radius: var(--geapa-radius-md); padding: 16px; background: var(--geapa-p-green-50); display: grid; gap: 12px; }
+.norm-conference-panel { border: 1px solid var(--geapa-border-subtle); border-left: 4px solid var(--geapa-border-accent); border-radius: var(--geapa-radius-md); padding: 16px; background: var(--geapa-surface-brand-soft); display: grid; gap: 12px; }
 .norm-version-card { display: grid; gap: 10px; }
 .geapa-document-history { margin-top: 10px; font-size: var(--geapa-text-sm); }
 .geapa-document-history ul { margin: 8px 0 0; padding-left: 18px; display: grid; gap: 6px; }

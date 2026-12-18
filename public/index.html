@@ -10,6 +10,7 @@
       content="Portal institucional do GEAPA com acesso público, vínculos, atividades, apresentações e gestão."
     >
     <meta name="theme-color" content="#183F32">
+    <script src="/assets/act-ui/theme-init.js"></script>
     <link rel="stylesheet" href="/assets/act-ui/tokens.css" data-geapa-tokens>
     <link rel="manifest" href="manifest.json?v=cc90cbd58c35">
     <link rel="stylesheet" href="style.9ae9da92320b5588.css">
@@ -96,6 +97,7 @@
         <div class="sidebar-backdrop" data-close-sidebar hidden></div>
         <aside class="portal-sidebar" id="portal-sidebar" aria-label="Navegação principal">
           <div class="sidebar-toolbar"><button type="button" id="sidebar-collapse-toggle" class="sidebar-collapse-btn" aria-label="Recolher menu lateral" aria-expanded="true"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="geapa-svg-icon" aria-hidden="true" focusable="false"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M9 3v18"/></svg><span>Recolher menu</span></button></div><nav class="portal-nav" data-portal-nav aria-label="Navegação do portal"></nav>
+          <div class="sidebar-footer"><button type="button" id="sidebar-settings-btn" class="sidebar-settings-btn" data-route-target="configuracoes" aria-label="Configurações"><svg xmlns="http://www.w3.org/2000/svg" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" class="geapa-svg-icon" aria-hidden="true" focusable="false"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg><span>Configurações</span></button></div>
         </aside>
 
         <main class="portal-shell view-inicio" id="portal-app">
@@ -291,6 +293,10 @@
             <div id="admin-solicitacoes-vinculo-content">
               <p class="empty-state">Abra a área para carregar as solicitações de vínculo.</p>
             </div>
+          </section>
+
+          <section class="situation-panel geapa-page" id="tela-configuracoes" aria-labelledby="configuracoes-title" hidden>
+            <div id="portal-settings-content"></div>
           </section>
 
           <section class="situation-panel route-placeholder" id="tela-placeholder" hidden>
