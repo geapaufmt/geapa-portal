@@ -5,7 +5,13 @@ import { mountPortalFooter } from './portal-footer.mjs';
 import { setupNotificationsBell } from './notifications-bell.mjs';
 
 type Route = { id: string; label: string; grupoMenu: string; status: string };
-type Navigation = { getAllowedRoutes(): Route[]; getRotaAtual(): string; fecharMenu(): void };
+type Navigation = {
+  getAllowedRoutes(): Route[];
+  getRotas?(): Route[];
+  resolveRouteAccess?(sessao: unknown, rota: Route): { ok: boolean };
+  getRotaAtual(): string;
+  fecharMenu(): void;
+};
 type Context = { authenticated?: boolean; accessPending?: boolean; enrollment?: boolean };
 
 const PERSONAL_ICON_MAP: Record<string, string> = {
@@ -285,7 +291,10 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
       memberDash.hidden = !showMemberDash;
       if (showMemberDash) {
         const allAllowed = typeof nav.getAllowedRoutes === 'function' ? nav.getAllowedRoutes() : [];
-        const showAtividadesAction = allAllowed.some((r) => r.id === 'atividades');
+        const ativRoute = typeof nav.getRotas === 'function' ? nav.getRotas().find((r) => r.id === 'atividades') : null;
+        const showAtividadesAction = ativRoute && typeof nav.resolveRouteAccess === 'function'
+          ? nav.resolveRouteAccess({}, ativRoute).ok
+          : allAllowed.some((r) => r.id === 'atividades');
         const situacaoAtivBtn = document.querySelector<HTMLButtonElement>('[data-open-atividades]');
         if (situacaoAtivBtn) situacaoAtivBtn.hidden = !showAtividadesAction;
         const adminShortcuts = allAllowed.filter((r) => r.grupoMenu === 'gestao-geapa' && r.status === 'implementado');

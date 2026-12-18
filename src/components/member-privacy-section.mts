@@ -56,18 +56,21 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
   const img = data.imageAuthorization;
   const comm = data.communicationPreferences;
   const trans = data.transparency;
-  const isEgress = data.subject?.isEgress === true;
+  const isEgress = data.subject?.state === 'EGRESSO';
 
   const dirBadge = dir.hidden
     ? statusBadge('Oculto pelo titular', 'neutral')
-    : dir.isPubliclyProjected
+    : dir.publicListed
       ? statusBadge('Visível no diretório público', 'completed')
-      : dir.eligibleByState
+      : dir.eligibleForPublicDirectory
         ? statusBadge('Visível quando publicado', 'info')
         : statusBadge('Não projetado neste vínculo', 'neutral');
 
   const imgBadgeInfo = imageStatusMeta(img.effectiveState);
-  const phoneBlocked = comm.phonePresent && !comm.phoneAllowedForCommunications;
+  const phoneBlocked = comm.phonePresent && !comm.canUsePhoneWhatsapp;
+  const includedList = Array.isArray(trans?.exportCoverage?.included) ? trans.exportCoverage.included : [];
+  const adminList = Array.isArray(trans?.exportCoverage?.administrativeHandlingRequired) ? trans.exportCoverage.administrativeHandlingRequired : [];
+  const retentionList = Array.isArray(trans?.retentionSummary) ? trans.retentionSummary : [];
 
   return `
     <div class="privacy-self-header">
@@ -105,9 +108,9 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
           <button type="button" class="primary-button compact-button" data-privacy-dir-save>Salvar visibilidade no diretório</button>
         </div>
         ${techDetails('Detalhes técnicos do diretório', [
-          ['Esquema', dir.schemaVersion],
+          ['Esquema', dir.schemaVersion || 'Não configurado'],
           ['Revisão', dir.revision],
-          ...(dir.legacyMetadataPreserved ? [['Metadados editoriais', 'Preservados'] as const] : [])
+          ['Elegível neste vínculo', dir.eligibleForPublicDirectory ? 'Sim' : 'Não']
         ])}
       </article>
 
@@ -169,8 +172,8 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
                   <div class="privacy-pres-main">
                     <div>
                       <strong>${esc(p.title)}</strong>
-                      <p class="section-note">${esc(p.cycleLabel || p.cycleId)} · Enviado em ${esc(formatDateTimePtBr(p.submittedAt, 'Data não informada'))}${p.versionNumber ? ` · Versão ${esc(p.versionNumber)}` : ''}</p>
-                      ${p.revokedAt ? `<p class="section-note">Revogada em ${esc(formatDateTimePtBr(p.revokedAt))}${p.revocationReason ? ` · Motivo: ${esc(p.revocationReason)}` : ''}</p>` : ''}
+                      <p class="section-note">Ciclo ${esc(p.cycleId)} · Manifestação em ${esc(formatDateTimePtBr(p.recordedAt, 'Data não informada'))}${p.versionNumber ? ` · Versão ${esc(p.versionNumber)}` : ''}${p.isCurrentSubmission === false ? ' · Submissão anterior' : ''}</p>
+                      ${p.revokedAt ? `<p class="section-note">Revogada em ${esc(formatDateTimePtBr(p.revokedAt))}${p.revocationId ? ` · Registro ${esc(p.revocationId.slice(0, 8))}` : ''}</p>` : ''}
                     </div>
                     ${statusBadge(st.label, st.tone)}
                   </div>
@@ -222,7 +225,7 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
             <fieldset class="privacy-fieldset">
               <legend>Canais permitidos</legend>
               ${CHANNEL_LABELS.map(ch => {
-                const blockedPhone = ch.key === 'phoneWhatsapp' && !comm.phoneAllowedForCommunications;
+                const blockedPhone = ch.key === 'phoneWhatsapp' && !comm.canUsePhoneWhatsapp;
                 return `
                   <label class="privacy-check-row ${blockedPhone ? 'is-locked' : ''}">
                     <input type="checkbox" data-privacy-comm-chan="${esc(ch.key)}" ${comm.channels[ch.key] ? 'checked' : ''} ${(!comm.optionalEnabled || blockedPhone) ? 'disabled' : ''} />
@@ -246,29 +249,29 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
           </div>
         </div>
         ${detailFacts([
-          ['Exportação estruturada imediata', `${trans.automatedExportCoverage.length} categorias de registros próprios (JSON)`],
+          ['Exportação estruturada imediata', `${includedList.length} categorias de registros próprios (JSON)`],
           ['Demandas administrativas (e-mail oficial)', trans.officialChannel],
-          ['Retenção e descarte', trans.retentionSummary]
+          ['Prazo legal (LGPD, art. 19)', trans.legalResponseNotice]
         ])}
         <div class="privacy-coverage-grid">
           <div class="privacy-coverage-box">
             <p class="privacy-subheading">${icon('checkCircle', 15)} Cobertura na autogestão e exportação JSON</p>
             <ul class="privacy-plain-list">
-              ${trans.automatedExportCoverage.map(item => `<li>${esc(item)}</li>`).join('')}
+              ${includedList.map(item => `<li>${esc(item)}</li>`).join('')}
             </ul>
           </div>
           <div class="privacy-coverage-box">
             <p class="privacy-subheading">${icon('info', 15)} Atendimento administrativo pelo canal oficial</p>
             <ul class="privacy-plain-list">
-              ${trans.administrativeRequestOnly.map(item => `<li>${esc(item)}</li>`).join('')}
+              ${adminList.map(item => `<li>${esc(item)}</li>`).join('')}
             </ul>
-            <p class="section-note">A exclusão física automática não ocorre pelo Portal para preservar a integridade histórica e regimental; pedidos de eliminação ou revisão são analisados via ${esc(trans.officialChannel)}.</p>
+            <p class="section-note">${esc(trans.autoDeletionNotice)}</p>
           </div>
         </div>
         <div class="privacy-legal-bases">
-          <p class="privacy-subheading">Finalidades e hipóteses legais principais</p>
+          <p class="privacy-subheading">Critérios de retenção e eliminação institucional</p>
           <ul class="privacy-plain-list">
-            ${trans.legalBasesSummary.map(b => `<li><strong>${esc(b.title)}:</strong> ${esc(b.detail)}</li>`).join('')}
+            ${retentionList.map(r => `<li><strong>${esc(r.code)} — ${esc(r.label)}:</strong> ${esc(r.policy)}</li>`).join('')}
           </ul>
         </div>
         <div class="privacy-self-actions">
@@ -439,7 +442,7 @@ export function mountMemberPrivacySection(
       });
       section.querySelectorAll<HTMLInputElement>('[data-privacy-comm-chan]').forEach(el => {
         const key = el.dataset.privacyCommChan;
-        el.disabled = !enabled || (key === 'phoneWhatsapp' && !data.communicationPreferences.phoneAllowedForCommunications);
+        el.disabled = !enabled || (key === 'phoneWhatsapp' && !data.communicationPreferences.canUsePhoneWhatsapp);
       });
     });
 

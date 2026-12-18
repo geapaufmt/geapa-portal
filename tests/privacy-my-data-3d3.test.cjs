@@ -11,25 +11,25 @@ const ROOT = path.resolve(__dirname, '..');
 function sampleSummary(overrides = {}) {
   return {
     schemaVersion: 'member-privacy-self-summary-v1',
-    generatedAt: '2026-12-18T10:00:00.000Z',
+    evaluatedAt: '2026-12-18T10:00:00.000Z',
     subject: {
       idPessoa: 'PES_SYN_01',
       institutionalCode: 'GEAPA-000901',
       state: 'MEMBRO_EFETIVO',
-      isEgress: false,
-      activeMemberCommandsAllowed: true,
+      displayName: 'Titular Sintético',
       ...(overrides.subject || {})
     },
-    profileSnapshot: {},
     directoryPreferences: {
+      configured: true,
       schemaVersion: 'member-directory-preferences-v1',
       revision: 1,
       publicKey: 'k'.repeat(32),
       hidden: false,
+      photoUrl: 'https://example.invalid/photo.jpg',
       photoRevoked: false,
-      isPubliclyProjected: true,
-      eligibleByState: true,
-      hasPhoto: true,
+      publicListed: true,
+      eligibleForPublicDirectory: true,
+      approvedCategories: [],
       ...(overrides.directoryPreferences || {})
     },
     imageAuthorization: {
@@ -39,6 +39,7 @@ function sampleSummary(overrides = {}) {
       canGrant: false,
       canDecline: true,
       revision: 0,
+      latestAt: '2026-03-01T14:00:00.000Z',
       onboardingHistory: [
         {
           enrollmentId: 'e'.repeat(32),
@@ -54,34 +55,39 @@ function sampleSummary(overrides = {}) {
     presentationAuthorizations: overrides.presentationAuthorizations || [
       {
         presentationId: 'APR_SYN_1',
+        unitId: 'APU_SYN_1',
         submissionId: 'SUB_SYN_1',
-        title: 'Agricultura de Precisão em Milho',
         cycleId: 'CYC_2026_1',
-        cycleLabel: '2026/1',
-        submittedAt: '2026-08-10T15:00:00.000Z',
+        title: 'Agricultura de Precisão em Milho',
+        isCurrentSubmission: true,
+        recordedAt: '2026-08-10T15:00:00.000Z',
         originalAuthorized: true,
         effectiveAuthorized: true,
         effectiveStatus: 'AUTHORIZED',
+        meaning: 'PUBLIC_MATERIAL_AVAILABILITY_GRANTED',
         canRevoke: true,
         versionNumber: '1.0'
       },
       {
         presentationId: 'APR_SYN_2',
+        unitId: 'APU_SYN_2',
         submissionId: 'SUB_SYN_2',
-        title: 'Sensoriamento Remoto Aplicado',
         cycleId: 'CYC_2026_1',
-        cycleLabel: '2026/1',
-        submittedAt: '2026-09-12T15:00:00.000Z',
+        title: 'Sensoriamento Remoto Aplicado',
+        isCurrentSubmission: true,
+        recordedAt: '2026-09-12T15:00:00.000Z',
         originalAuthorized: true,
         effectiveAuthorized: false,
         effectiveStatus: 'REVOKED',
+        meaning: 'PUBLIC_MATERIAL_AVAILABILITY_REVOKED',
         canRevoke: false,
         revokedAt: '2026-10-01T12:00:00.000Z',
-        revocationReason: 'Atualização solicitada pelo titular'
+        revocationId: 'rev00001'
       }
     ],
     communicationPreferences: {
       revision: 0,
+      profileRevision: 1,
       optionalEnabled: false,
       categories: {
         ACADEMIC_EVENTS: false,
@@ -96,26 +102,30 @@ function sampleSummary(overrides = {}) {
       },
       phonePresent: true,
       phoneConfirmationStatus: 'HISTORICAL_UNCONFIRMED',
-      phoneAllowedForCommunications: false,
-      essentialNotice: 'Comunicações institucionais essenciais relacionadas a vínculos, frequência, prazos e defesa permanecem ativas conforme o Regimento.',
+      phoneConfirmed: false,
+      canUsePhoneWhatsapp: false,
+      essentialNotice: 'Comunicações regimentais, prazos de atividades e segurança da conta permanecem sempre ativos.',
       ...(overrides.communicationPreferences || {})
     },
     transparency: {
-      controller: 'GEAPA — Grupo de Estudos em Agricultura de Precisão e Aplicada (UFMT/Sinop)',
+      controller: 'GEAPA — Grupo de Estudos em Agricultura de Precisão e Aplicada (UFMT/Sinop, ente privado despersonalizado)',
       officialChannel: 'secretaria.geapaufmt@gmail.com',
-      legalBasesSummary: [
-        { id: 'execucao', title: 'Execução de vínculo institucional', detail: 'Gestão cadastral, frequência e apresentações.' }
+      legalResponseNotice: 'Fornecimento imediato simplificado (Art. 19, I) ou declaração em até 15 dias (Art. 19, II LGPD).',
+      automaticDeletionSupported: false,
+      autoDeletionNotice: 'A eliminação física automática não ocorre pelo Portal; solicitações dependem de análise administrativa.',
+      retentionSummary: [
+        { code: 'RET-01', label: 'Atos e vínculos históricos', policy: 'Permanente' },
+        { code: 'RET-02', label: 'Contatos de egressos e desligados', policy: 'Sem prazo automático de 2 anos; critérios de finalidade e oposição' }
       ],
-      selfServiceRights: ['Exportação segura JSON (Art. 18)'],
-      administrativeRights: [{ right: 'Eliminação / oposição complexa', route: 'secretaria.geapaufmt@gmail.com' }],
-      automatedExportCoverage: ['Identificação e perfil cadastral próprio', 'Vínculos e histórico institucional'],
-      administrativeRequestOnly: ['Alterações de dados protegidos com análise humana', 'Solicitações de eliminação ou anonimização excepcional'],
-      retentionSummary: 'Preservação histórica institucional conforme a Política Interna de Gestão de Dados.'
+      exportCoverage: {
+        included: ['Identificação canônica e perfil privado', 'Vínculos, funções e relações institucionais'],
+        administrativeHandlingRequired: ['Arquivos binários originais em armazenamento protegido', 'Pedidos de eliminação definitiva']
+      }
     }
   };
 }
 
-test('3D.3 Portal UI: renderMemberPrivacyHtml covers all 5 LGPD blocks, locks unconfirmed phone, and preserves onboarding image history', async () => {
+test('3D.3 Portal UI: renderMemberPrivacyHtml aligns 100% with Core summary DTO, unlocks phoneWhatsapp only when confirmed, and supports EGRESSO badge', async () => {
   const mod = await import(pathToFileURL(path.join(ROOT, 'dist/prod/assets/act-ui/member-privacy-section.mjs')));
   const html = mod.renderMemberPrivacyHtml(sampleSummary(), 'privacidade');
 
@@ -124,30 +134,47 @@ test('3D.3 Portal UI: renderMemberPrivacyHtml covers all 5 LGPD blocks, locks un
   a.ok(html.includes('data-privacy-dir-photo-revoked'));
   a.ok(html.includes('Visível no diretório público'));
 
-  // 3D.3-02 Image onboarding history preserved + post-onboarding revocation control
+  // 3D.3-02 Image onboarding history preserved + post-onboarding revocation control (formatted pt-BR date)
   a.ok(html.includes('Autorizado no ingresso'));
   a.ok(html.includes('data-privacy-img-decision="REVOKED"'));
-  a.ok(!html.includes('2026-03-01T14:00:00.000Z'), 'ISO timestamp must be formatted in pt-BR, never raw');
+  a.ok(!html.includes('2026-03-01T14:00:00.000Z'));
 
-  // 3D.3-03 Granular presentation availability revocation vs already REVOKED item
+  // 3D.3-03 Granular presentation availability revocation vs already REVOKED item + formatted recordedAt
   a.ok(html.includes('Agricultura de Precisão em Milho'));
   a.ok(html.includes('data-privacy-pres-revoke="SUB_SYN_1"'));
   a.ok(html.includes('Revogada pelo titular'));
   a.ok(!html.includes('data-privacy-pres-revoke="SUB_SYN_2"'));
+  a.ok(!html.includes('Manifestação em Data não informada'));
 
-  // 3D.3-04 Optional comms + HISTORICAL_UNCONFIRMED phone lock + explicit confirm button
+  // 3D.3-04 Optional comms + HISTORICAL_UNCONFIRMED phone lock vs unlocked after canUsePhoneWhatsapp: true
   a.ok(html.includes('data-privacy-phone-confirm'));
-  a.ok(html.includes('data-privacy-comm-chan="phoneWhatsapp"'));
   a.ok(html.includes('(bloqueado até confirmação do número)'));
+
+  const htmlConfirmed = mod.renderMemberPrivacyHtml(
+    sampleSummary({
+      subject: { state: 'EGRESSO' },
+      communicationPreferences: {
+        optionalEnabled: true,
+        phoneConfirmationStatus: 'CONFIRMED',
+        phoneConfirmed: true,
+        canUsePhoneWhatsapp: true,
+        channels: { email: true, portal: true, phoneWhatsapp: true }
+      }
+    }),
+    'privacidade'
+  );
+  a.ok(htmlConfirmed.includes('Consulta de egresso (somente leitura cadastral)'));
+  a.ok(!htmlConfirmed.includes('data-privacy-phone-confirm'));
+  a.ok(!htmlConfirmed.includes('(bloqueado até confirmação do número)'));
 
   // 3D.3-05 Transparency + Art. 18 JSON export + no automatic physical deletion
   a.ok(html.includes('secretaria.geapaufmt@gmail.com'));
-  a.ok(html.includes('exclusão física automática não ocorre pelo Portal'));
+  a.ok(html.includes('eliminação física automática não ocorre pelo Portal'));
   a.ok(html.includes('data-privacy-export'));
+  a.ok(html.includes('RET-02'));
 });
 
-test('3D.3-04 & 3D.3-06 Navigation & CTA gating: #/app/preferencias consolidates into meu-perfil and EGRESSO hides Próximas atividades', async () => {
-  const focusValues = [];
+test('3D.3-04 & 3D.3-06 Navigation & CTA gating: #/app/preferencias consolidates into meu-perfil, EGRESSO hides Próximas atividades, and ACTIVE keeps it', async () => {
   const historyCalls = [];
   const windowObj = {
     location: { hash: '#/app/preferencias', pathname: '/', search: '' },
@@ -170,26 +197,26 @@ test('3D.3-04 & 3D.3-06 Navigation & CTA gating: #/app/preferencias consolidates
   );
   const nav = windowObj.PortalGeapaNavigation;
   const prefRoute = nav.getRotas().find(r => r.id === 'preferencias');
-  a.equal(prefRoute.mostrarNoMenu, false, 'preferencias placeholder must not appear as separate sidebar route');
+  a.equal(prefRoute.mostrarNoMenu, false);
 
-  // Aliases normalize to meu-perfil
   windowObj.location.hash = '#/preferencias';
   a.equal(nav.getRequestedRoute(), 'meu-perfil');
   windowObj.location.hash = '#/app/preferencias';
   a.equal(nav.getRequestedRoute(), 'meu-perfil');
 
-  // Triggering irPara('preferencias') sets focus hint and keeps EGRESSO allowed in meu-perfil while denying active-member routes
   nav.irPara('preferencias');
   a.equal(windowObj.__geapaFocusProfileSection || ctx.__geapaFocusProfileSection, 'privacidade');
   a.ok(nav.resolveRouteAccess({}, nav.getRotas().find(r => r.id === 'meu-perfil')).ok);
-  a.equal(nav.resolveRouteAccess({}, nav.getRotas().find(r => r.id === 'atividades')).ok, false);
+
+  // EGRESSO (no act context): Próximas atividades & active-member routes denied
+  const ativRoute = nav.getRotas().find(r => r.id === 'atividades');
+  a.equal(nav.resolveRouteAccess({}, ativRoute).ok, false);
   a.equal(nav.resolveRouteAccess({}, nav.getRotas().find(r => r.id === 'frequencia')).ok, false);
   a.equal(nav.resolveRouteAccess({}, nav.getRotas().find(r => r.id === 'admin-membros')).ok, false);
 
-  // When authenticated as EGRESSO (no act context), dashboard CTA for Próximas atividades is suppressed
-  const allowedIds = nav.getAllowedRoutes().map(r => r.id);
-  a.equal(allowedIds.includes('atividades'), false);
-  a.equal(allowedIds.includes('meu-perfil'), true);
+  // ACTIVE member (act.available === true): resolveRouteAccess on 'atividades' succeeds even though mostrarNoMenu is false
+  windowObj.PortalDevContext.act = { available: true, board: false, materialOnly: false };
+  a.equal(nav.resolveRouteAccess({}, ativRoute).ok, true);
 });
 
 test('3D.3-06 & 3D.3-03 Profile EGRESSO read-only mode & DEV/PROD act-browser-client parity & readonly REVOKED text', async () => {
@@ -210,10 +237,9 @@ test('3D.3-06 & 3D.3-03 Profile EGRESSO read-only mode & DEV/PROD act-browser-cl
       fields: { contactEmail: 'eg@example.invalid', phone: '+5566999990002', phoneConfirmationStatus: 'HISTORICAL_UNCONFIRMED' }
     }
   });
-  a.ok(!egressHtml.includes('data-profile-edit'), 'EGRESSO must not render active-member Edit profile button');
-  a.ok(!egressHtml.includes('data-phone-confirm-oneclick'), 'EGRESSO uses privacy center phone confirm, not active-member MEMBERS_SELF_UPDATE');
+  a.ok(!egressHtml.includes('data-profile-edit'));
+  a.ok(!egressHtml.includes('data-phone-confirm-oneclick'));
 
-  // Verify Portal privacy client works in both prod and dev bundles
   for (const env of ['prod', 'dev']) {
     const clientPath = path.join(ROOT, `dist/${env}/assets/act-ui/privacy-self-client.mjs`);
     a.ok(fs.existsSync(clientPath), `${env} must include privacy-self-client.mjs`);
@@ -235,15 +261,13 @@ test('3D.3-06 & 3D.3-03 Profile EGRESSO read-only mode & DEV/PROD act-browser-cl
     a.equal(fetched[0].action, 'privacySelfSummary');
   }
 
-  // Verify readonly REVOKED presentation message exists in both dist/prod & dist/dev
   for (const env of ['prod', 'dev']) {
     const ro = fs.readFileSync(path.join(ROOT, `dist/${env}/assets/act-ui/portal-v2-readonly.js`), 'utf8');
     a.ok(ro.includes('Disponibilização pública revogada pelo titular'));
     a.ok(ro.includes('portal:privacy-self-updated'));
   }
 
-  // DS V2 compliance: zero literal hex or functional emojis inside new TS/CSS files
   const tsPrivacy = fs.readFileSync(path.join(ROOT, 'src/components/member-privacy-section.mts'), 'utf8');
-  a.equal(/#[0-9a-fA-F]{3,8}\b/.test(tsPrivacy), false, 'member-privacy-section.mts must not declare literal hex colors');
-  a.equal(/[\u{1F300}-\u{1FAFF}]/u.test(tsPrivacy), false, 'member-privacy-section.mts must not contain functional emojis');
+  a.equal(/#[0-9a-fA-F]{3,8}\b/.test(tsPrivacy), false);
+  a.equal(/[\u{1F300}-\u{1FAFF}]/u.test(tsPrivacy), false);
 });

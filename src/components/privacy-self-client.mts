@@ -25,40 +25,50 @@ const trackPrivacyInFlight = async <T,>(label: string, work: () => Promise<T>): 
 
 export type PrivacySelfSummary = {
   schemaVersion: 'member-privacy-self-summary-v1';
-  generatedAt: string;
+  evaluatedAt: string;
   subject: {
     idPessoa: string;
-    institutionalCode?: string | null;
     state: 'MEMBRO_EFETIVO' | 'MEMBRO_INGRESSANTE' | 'EGRESSO';
-    isEgress: boolean;
-    activeMemberCommandsAllowed: boolean;
+    institutionalCode?: string | null;
+    displayName?: string | null;
+    givenNames?: string | null;
+    familyNames?: string | null;
+    socialName?: string | null;
+    nickname?: string | null;
+    preferredName?: string | null;
+    contactEmail?: string | null;
+    phone?: string | null;
+    phoneConfirmationStatus?: string | null;
+    courseName?: string | null;
   };
-  profileSnapshot: Record<string, unknown>;
   directoryPreferences: {
-    schemaVersion: string;
+    configured: boolean;
+    schemaVersion: string | null;
     revision: number;
-    publicKey: string;
+    publicKey: string | null;
     hidden: boolean;
+    photoUrl: string | null;
     photoRevoked: boolean;
-    isPubliclyProjected: boolean;
-    eligibleByState: boolean;
-    hasPhoto: boolean;
-    legacyMetadataPreserved?: boolean;
+    publicListed: boolean;
+    eligibleForPublicDirectory: boolean;
+    approvedCategories: string[];
   };
   imageAuthorization: {
     effectiveState: 'GRANTED' | 'DECLINED' | 'REVOKED' | 'NOT_RECORDED';
     currentSource: 'POST_ONBOARDING' | 'ONBOARDING' | 'NONE';
-    canRevoke: boolean;
+    revision: number;
+    latestAt: string | null;
     canGrant: boolean;
     canDecline: boolean;
-    revision: number;
-    currentPostOnboardingId?: string | null;
+    canRevoke: boolean;
     onboardingHistory: Array<{
       enrollmentId: string;
-      at: string | null;
+      enrollmentStatus?: string | null;
       state: string;
-      termVersion?: string | null;
       purpose?: string | null;
+      termVersion?: string | null;
+      text?: string | null;
+      at: string | null;
     }>;
     postOnboardingHistory: Array<{
       id: string;
@@ -66,31 +76,35 @@ export type PrivacySelfSummary = {
       decision: 'GRANTED' | 'DECLINED' | 'REVOKED';
       meaning: string;
       purpose?: string | null;
+      supersedesEnrollmentId?: string | null;
+      previousManifestationId?: string | null;
       at: string | null;
     }>;
   };
   presentationAuthorizations: Array<{
     presentationId: string;
+    unitId: string;
     submissionId: string;
-    title: string;
     cycleId: string;
-    cycleLabel?: string | null;
-    submittedAt?: string | null;
+    title: string;
+    isCurrentSubmission: boolean;
     originalAuthorized: boolean;
     effectiveAuthorized: boolean;
-    effectiveStatus: 'AUTHORIZED' | 'REVOKED' | 'DECLINED' | 'NOT_APPLICABLE';
-    canRevoke: boolean;
+    effectiveStatus: 'AUTHORIZED' | 'REVOKED' | 'DECLINED';
+    meaning: string;
     instrumentId?: string | null;
     versionId?: string | null;
     versionNumber?: string | null;
+    purposeId?: string | null;
     recordedAt?: string | null;
     revokedAt?: string | null;
     revocationId?: string | null;
-    revocationReason?: string | null;
-    publicProjectionPresent?: boolean;
+    canRevoke: boolean;
+    publicMaterialActive?: boolean;
   }>;
   communicationPreferences: {
     revision: number;
+    profileRevision: number;
     optionalEnabled: boolean;
     categories: {
       ACADEMIC_EVENTS: boolean;
@@ -105,18 +119,25 @@ export type PrivacySelfSummary = {
     };
     phonePresent: boolean;
     phoneConfirmationStatus: string | null;
-    phoneAllowedForCommunications: boolean;
+    phoneConfirmed: boolean;
+    canUsePhoneWhatsapp: boolean;
     essentialNotice: string;
   };
   transparency: {
     controller: string;
     officialChannel: string;
-    legalBasesSummary: Array<{ id: string; title: string; detail: string }>;
-    selfServiceRights: string[];
-    administrativeRights: Array<{ right: string; route: string }>;
-    automatedExportCoverage: string[];
-    administrativeRequestOnly: string[];
-    retentionSummary: string;
+    legalResponseNotice: string;
+    automaticDeletionSupported: boolean;
+    autoDeletionNotice: string;
+    retentionSummary: Array<{
+      code: string;
+      label: string;
+      policy: string;
+    }>;
+    exportCoverage: {
+      included: string[];
+      administrativeHandlingRequired: string[];
+    };
   };
 };
 
