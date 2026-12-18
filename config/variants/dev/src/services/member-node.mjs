@@ -69,11 +69,11 @@ export function createMemberNode({auth,db,storage,config,fetchImpl=fetch,attest}
   let saved;try{saved=JSON.parse(storage.getItem(name)||'null')}catch{fail('COMMAND_RECONCILIATION_REQUIRED')}
   if(saved&&(!/^[a-f0-9]{32}$/.test(saved.operationId)||Object.keys(saved).join()!=='operationId'))fail('COMMAND_RECONCILIATION_REQUIRED');
   if(phase==='pending')return saved||{};
-  const names={context:'memberBindingContext',verify:'memberBindingVerify',proposal:'memberBindingProposal',confirm:'memberBindingConfirm',recover:'memberBindingRecover',status:'memberBindingStatus'};need(names[phase]);
+  const names={context:'memberBindingContext',challenge:'memberBindingChallengeIssue',verify:'memberBindingVerify',proposal:'memberBindingProposal',confirm:'memberBindingConfirm',recover:'memberBindingRecover',status:'memberBindingStatus'};need(names[phase]);
   if(active.has(name))fail('COMMAND_PENDING');active.add(name);
   try{const runBinding=async()=>{
    if(phase==='verify'&&!saved){saved={operationId:crypto.randomUUID().replaceAll('-','')};storage.setItem(name,JSON.stringify(saved));}
-   const input=phase==='context'?{personId:payload.personId}:{...payload,operationId:saved?.operationId};need(phase==='context'||saved);
+   const input=phase==='context'?{personId:payload.personId}:phase==='challenge'?{challengeId:'CHG_'+crypto.randomUUID().replaceAll('-','').slice(0,24),...payload}:{...payload,operationId:saved?.operationId};need(['context','challenge'].includes(phase)||saved);
    const v=(await request(names[phase],input,t)).result;auth.assert(t);
    if(v.state==='EXPIRED'||['COMPLETED','FAILED'].includes(v.receiptState))storage.removeItem(name);
    return v;

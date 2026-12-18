@@ -30,3 +30,35 @@ test('revocation during confirmation removes the proposal and leaves no enabled 
  const h=await ui(async phase=>{if(phase==='context')return {canManage:true,state:'UNASSOCIATED'};if(phase==='pending')return {};if(phase==='verify')return {operationId:'a'.repeat(32),email:'synthetic@example.invalid'};throw {code:'ACCESS_REVOKED'};});
  await h.click('[data-binding-open]');await h.submit();h.target.querySelector('[data-binding-confirmed]').checked=true;await h.click('[data-binding-confirm]');a.equal(h.target.dataset.bindingState,'denied');a(!h.target.querySelector('form,button,input'));a.doesNotMatch(h.target.textContent,/synthetic@example.invalid|Consultando associação/);h.dom.window.close();
 });
+
+test('EGRESSO without CPF/RGA runs two-step challenge recovery flow with institutional fallback guidance',async()=>{
+ const calls=[];
+ const h=await ui(async(phase,payload)=>{
+  calls.push({phase,payload});
+  if(phase==='context')return {canManage:true,state:'UNASSOCIATED',egressoRecoveryAvailable:true,memberState:'EGRESSO'};
+  if(phase==='pending')return {};
+  if(phase==='challenge')return {challengeId:'CHG_TEST_1',email:'egresso@example.invalid',challengeCode:'a'.repeat(24),reference:'ATEND_1'};
+  if(phase==='verify')return {operationId:'b'.repeat(32),personId:'SYN_PERSON',email:'egresso@example.invalid'};
+  return {state:'COMMIT_APPLIED',receiptState:'COMPLETED'};
+ });
+ a.match(h.target.textContent,/Recuperar conta de egresso \(sem CPF\/RGA\)/);
+ await h.click('[data-binding-open]');
+ a.match(h.target.textContent,/secretaria\.geapaufmt@gmail\.com/);
+ const f1=h.target.querySelector('[data-binding-challenge-form]');
+ f1.elements.email.value='egresso@example.invalid';
+ f1.elements.displayName.value='Egresso Teste';
+ f1.elements.secondaryType.value='CANONICAL_EMAIL';
+ f1.elements.secondaryValue.value='egresso@example.invalid';
+ f1.elements.reference.value='ATEND_1';
+ await h.submit();
+ const f2=h.target.querySelector('[data-binding-recovery-verify]');
+ a.ok(f2);
+ f2.elements.identityConfirmed.checked=true;
+ await h.submit();
+ a.equal(calls.find(c=>c.phase==='verify').payload.evidence.kind,'EGRESSO_VERIFIED_RECOVERY');
+ a.equal(calls.find(c=>c.phase==='verify').payload.evidence.challengeId,'CHG_TEST_1');
+ h.target.querySelector('[data-binding-confirmed]').checked=true;
+ await h.click('[data-binding-confirm]');
+ a.match(h.target.textContent,/associada com sucesso/);
+ h.dom.window.close();
+});
