@@ -66,7 +66,7 @@ export function renderProfile(v){
  '<section class="geapa-profile-card"><h3 class="profile-section-title">3. Contato</h3><dl class="summary-grid">'+item('E-mail de contato',f.contactEmail)+item('Telefone/WhatsApp',f.phone?formatPhone(f.phone)+(phoneBadge?' ('+phoneBadge+')':''):'')+'</dl><p class="section-note">Alterar o e-mail de contato não modifica sua conta Google usada para acessar o Portal.</p></section>'+
  '<section class="geapa-profile-card"><h3 class="profile-section-title">4. Dados demográficos e naturalidade</h3><p class="section-note">Finalidade: caracterização demográfica e estatísticas institucionais. Campos complementares podem ser dispensados sem prejuízo.</p><dl class="summary-grid">'+item('Sexo',sexDisplay)+item('Data de nascimento',birthDisplay)+item('Naturalidade',naturalLabel)+'</dl></section>'+
  '<section class="geapa-profile-card"><h3 class="profile-section-title">5. Perfil acadêmico e profissional</h3><p class="section-note">Links e descrições opcionais. A divulgação pública depende de autorização específica.</p><dl class="summary-grid">'+item('Instagram',f.instagram)+[['Currículo Lattes','lattes'],['LinkedIn','linkedin'],['ORCID','orcid'],['Site pessoal','website'],['Foto de perfil','photoUrl']].map(([n,k])=>linkItem(n,f[k],k)).join('')+item('Biografia acadêmica',f.academicBio)+item('Histórico de atividades acadêmicas',f.academicHistory)+'</dl></section>'+
- '<section class="geapa-profile-card"><h3 class="profile-section-title">6. Preferências individuais</h3><dl class="summary-grid">'+item('Comunicações não essenciais',f.optionalCommunications===true?'Autorizado':'Não selecionado')+item('Eixos temáticos de interesse',Array.isArray(f.interestAxisIds)&&f.interestAxisIds.length?f.interestAxisIds.length+' selecionado(s)':'Nenhum selecionado')+'</dl></section>'+
+ '<section class="geapa-profile-card"><h3 class="profile-section-title">6. Preferências individuais</h3><dl class="summary-grid">'+item('Comunicações não essenciais',f.optionalCommunications===true?'Autorizado':'Não selecionado')+item('Eixos temáticos de interesse',Array.isArray(f.interestAxisIds)&&f.interestAxisIds.length?f.interestAxisIds.length+' selecionado(s)':'Nenhum selecionado')+'</dl><div class="profile-form-actions"><button type="button" class="secondary-button compact-button" data-open-privacy-comms>Gerenciar em Privacidade e Meus Dados</button></div></section>'+
  '</div>';
 }
 const inputs=[['socialName','Nome social (autodeclarado, opcional)','text',180],['nickname','Apelido (opcional)','text',80],['preferredName','Nome de preferência (legado)','text',120],['contactEmail','E-mail de contato','email',180],['phone','Telefone/WhatsApp','tel',20],['instagram','Instagram','text',30],['lattes','Currículo Lattes','url',2000],['linkedin','LinkedIn','url',2000],['orcid','ORCID','text',19],['website','Site pessoal','url',2000],['photoUrl','Link da foto de perfil','url',2000]];
@@ -87,17 +87,15 @@ export function profileEditHtml(v){
  const geoFallback=allowed.includes('birthplace')||allowed.includes('city')||allowed.includes('countryCode')
   ?'<div class="profile-form-wide"><h4>Naturalidade (complementar)</h4><div data-geo-picker-root><div class="profile-form-grid">'+(allowed.includes('city')?'<label><span>Cidade/Município de naturalidade</span><input name="city" type="text" maxlength="180" value="'+escape(f.city||f.birthCity||'')+'"></label>':'')+(allowed.includes('stateCode')?'<label><span>UF de naturalidade</span><input name="stateCode" type="text" maxlength="2" value="'+escape(f.stateCode||'')+'"></label>':'')+'</div></div>'+(allowed.includes('declinedComplementary')?'<input type="hidden" name="declineBirthplacePresent" value="true"><label class="member-registration-check"><input type="checkbox" name="declineBirthplace" value="true"'+(declined.has('birthplace')?' checked':'')+'><span>Prefiro não informar naturalidade</span></label>':'')+'</div>'
   :'';
- const commToggle=allowed.includes('optionalCommunications')?'<input type="hidden" name="optionalCommunicationsPresent" value="true"><label class="member-registration-check profile-form-wide"><input type="checkbox" name="optionalCommunications" value="true"'+(f.optionalCommunications===true?' checked':'')+'><span>Desejo receber comunicações institucionais não essenciais (opcional)</span></label>':'';
- return '<div class="member-header"><div><p class="geapa-eyebrow">Atualização cadastral</p><p class="simulation-title">Editar meu perfil</p><p class="member-subtitle">Atualizações ordinárias não exigem justificativa nem aprovação administrativa. Campos de identificação protegida podem ser contestados via solicitação de correção.</p></div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div><div class="geapa-pattern geapa-pattern-form"><div class="geapa-pattern-form-surface"><form class="profile-edit-form" data-profile-edit-form><div class="profile-form-grid">'+baseFields+sexField+'</div>'+birthDeclineHtml+geoFallback+(allowed.includes('academicBio')?'<label class="profile-form-wide"><span>Biografia acadêmica (opcional)</span><textarea name="academicBio" rows="4" maxlength="3000">'+escape(f.academicBio||'')+'</textarea></label>':'')+(allowed.includes('academicHistory')?'<label class="profile-form-wide"><span>Histórico de atividades acadêmicas anteriores (opcional)</span><textarea name="academicHistory" rows="4" maxlength="3000">'+escape(f.academicHistory||'')+'</textarea></label>':'')+commToggle+'<div class="profile-form-actions"><button class="secondary-button" type="button" data-profile-cancel>Cancelar</button><button class="primary-button" type="submit">Salvar alterações</button></div></form></div></div>';
+ return '<div class="member-header"><div><p class="geapa-eyebrow">Atualização cadastral</p><p class="simulation-title">Editar meu perfil</p><p class="member-subtitle">Atualizações ordinárias não exigem justificativa nem aprovação administrativa. Campos de identificação protegida podem ser contestados via solicitação de correção.</p></div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div><div class="geapa-pattern geapa-pattern-form"><div class="geapa-pattern-form-surface"><form class="profile-edit-form" data-profile-edit-form><div class="profile-form-grid">'+baseFields+sexField+'</div>'+birthDeclineHtml+geoFallback+(allowed.includes('academicBio')?'<label class="profile-form-wide"><span>Biografia acadêmica (opcional)</span><textarea name="academicBio" rows="4" maxlength="3000">'+escape(f.academicBio||'')+'</textarea></label>':'')+(allowed.includes('academicHistory')?'<label class="profile-form-wide"><span>Histórico de atividades acadêmicas anteriores (opcional)</span><textarea name="academicHistory" rows="4" maxlength="3000">'+escape(f.academicHistory||'')+'</textarea></label>':'')+'<div class="profile-form-actions"><button class="secondary-button" type="button" data-profile-cancel>Cancelar</button><button class="primary-button" type="submit">Salvar alterações</button></div></form></div></div>';
 }
 export function profilePatch(entries,details){
  const patch={};
  const rows=Array.isArray(entries)?entries:[...entries];
  const declined=new Set(Array.isArray(details.declinedComplementary)?details.declinedComplementary:(Array.isArray(details.fields?.declinedComplementary)?details.fields.declinedComplementary:[]));
- let hasCommField=false,commChecked=false,hasDeclineSex=false,hasDeclineBd=false,hasDeclineBp=false,hasDeclineSexPresent=false,hasDeclineBdPresent=false,hasDeclineBpPresent=false,birthplaceJson='';
+ let hasDeclineSex=false,hasDeclineBd=false,hasDeclineBp=false,hasDeclineSexPresent=false,hasDeclineBdPresent=false,hasDeclineBpPresent=false,birthplaceJson='';
  for(const [k,raw]of rows){
-  if(k==='optionalCommunications'){hasCommField=true;commChecked=Boolean(raw);continue;}
-  if(k==='optionalCommunicationsPresent'){hasCommField=true;continue;}
+  if(k==='optionalCommunications'||k==='optionalCommunicationsPresent')continue;
   if(k==='declineSexPresent'){hasDeclineSexPresent=true;continue;}
   if(k==='declineBirthDatePresent'){hasDeclineBdPresent=true;continue;}
   if(k==='declineBirthplacePresent'){hasDeclineBpPresent=true;continue;}
@@ -121,12 +119,6 @@ export function profilePatch(entries,details){
  if(!hasDeclineSex&&rows.some(([k,r])=>k==='sex'&&String(r||'').trim()!==''))declined.delete('sex');
  if(!hasDeclineBd&&details.editableFields.includes('declinedComplementary')&&(hasDeclineBdPresent||details.fields.birthDate!==null))declined.delete('birthDate');
  if(!hasDeclineBp&&((hasDeclineBpPresent)||(birthplaceJson&&birthplaceJson!=='null'))){declined.delete('birthplace');}
- if(details.editableFields.includes('optionalCommunications')&&hasCommField||rows.some(([k])=>k==='contactEmail'||k==='nickname')){
-  if(details.editableFields.includes('optionalCommunications')){
-   const prevComm=Boolean(details.fields.optionalCommunications);
-   if(commChecked!==prevComm)patch.optionalCommunications=commChecked;
-  }
- }
  if(details.editableFields.includes('birthplace')&&birthplaceJson&&!declined.has('birthplace')){
   try{
    const nextBp=JSON.parse(birthplaceJson);
@@ -157,6 +149,11 @@ export function bindProfile(target,v,{save,reload,readCorrections,writeCorrectio
  function message(text){const el=target.querySelector('#profile-persistent-feedback');if(el){el.hidden=false;el.textContent=text;}}
  function bindViewButtons(){
   target.querySelectorAll('[data-profile-edit]').forEach(btn=>btn.addEventListener('click',edit));
+  target.querySelector('[data-open-privacy-comms]')?.addEventListener('click',()=>{
+   const sec=target.querySelector('[data-privacy-block="communications"]')||target.querySelector('#privacy-my-data-section');
+   if(sec){sec.scrollIntoView?.({behavior:'smooth',block:'start'});sec.querySelector('input,button')?.focus?.();}
+   else{globalThis.__geapaFocusProfileSection='privacidade';}
+  });
   target.querySelector('[data-phone-confirm-oneclick]')?.addEventListener('click',async ev=>{
    const btn=ev.currentTarget;btn.disabled=true;message('Confirmando telefone…');
    try{
