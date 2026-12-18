@@ -704,6 +704,9 @@ export function installDocumentManifestationsRuntime(): void {
   document.addEventListener('portal:act-context-ready', () => {
     void ensure()?.refreshStatus({ forceOpen: false });
   });
+  document.addEventListener('portal:self-session-ready', () => {
+    void ensure()?.refreshStatus({ forceOpen: false });
+  });
   document.addEventListener('portal:document-manifestation-required', () => {
     void ensure()?.refreshStatus({ forceOpen: true });
   });

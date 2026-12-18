@@ -6,7 +6,13 @@ import { mountPortalSettings } from './portal-settings.mjs';
 import { setupNotificationsBell } from './notifications-bell.mjs';
 
 type Route = { id: string; label: string; grupoMenu: string; status: string };
-type Navigation = { getAllowedRoutes(): Route[]; getRotaAtual(): string; fecharMenu(): void };
+type Navigation = {
+  getAllowedRoutes(): Route[];
+  getRotas?(): Route[];
+  resolveRouteAccess?(sessao: unknown, rota: Route): { ok: boolean };
+  getRotaAtual(): string;
+  fecharMenu(): void;
+};
 type Context = { authenticated?: boolean; accessPending?: boolean; enrollment?: boolean };
 
 const PERSONAL_ICON_MAP: Record<string, string> = {
@@ -286,15 +292,21 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
       memberDash.hidden = !showMemberDash;
       if (showMemberDash) {
         const allAllowed = typeof nav.getAllowedRoutes === 'function' ? nav.getAllowedRoutes() : [];
+        const ativRoute = typeof nav.getRotas === 'function' ? nav.getRotas().find((r) => r.id === 'atividades') : null;
+        const showAtividadesAction = ativRoute && typeof nav.resolveRouteAccess === 'function'
+          ? nav.resolveRouteAccess({}, ativRoute).ok
+          : allAllowed.some((r) => r.id === 'atividades');
+        const situacaoAtivBtn = document.querySelector<HTMLButtonElement>('[data-open-atividades]');
+        if (situacaoAtivBtn) situacaoAtivBtn.hidden = !showAtividadesAction;
         const adminShortcuts = allAllowed.filter((r) => r.grupoMenu === 'gestao-geapa' && r.status === 'implementado');
         const unreadText = document.getElementById('notifications-badge')?.hidden ? '0' : document.getElementById('notifications-badge')?.textContent || '0';
         const accessLabel = status.textContent?.trim() || 'Ativo';
-        const dashSig = JSON.stringify([name.label, accessLabel, unreadText, routes.map((r) => r.id), adminShortcuts.map((r) => r.id)]);
+        const dashSig = JSON.stringify([name.label, accessLabel, unreadText, showAtividadesAction, routes.map((r) => r.id), adminShortcuts.map((r) => r.id)]);
         if (memberDash.dataset.signature !== dashSig) {
           memberDash.dataset.signature = dashSig;
           memberDash.innerHTML =
             `<header class="geapa-page-header"><div><p class="geapa-eyebrow">Área Pessoal · Portal GEAPA</p><h2>${esc(name.label)}</h2><p>Central pessoal de acompanhamento do seu vínculo, atividades e módulos autorizados.</p></div>` +
-            `<div class="geapa-page-actions"><button type="button" class="secondary-button" data-route-target="atividades">${icon('calendar', 16)} Próximas atividades</button><button type="button" class="primary-button" data-route-target="minha-situacao">${icon('shield', 16)} Meu vínculo</button></div></header>` +
+            `<div class="geapa-page-actions">${showAtividadesAction ? `<button type="button" class="secondary-button" data-route-target="atividades">${icon('calendar', 16)} Próximas atividades</button>` : ''}<button type="button" class="primary-button" data-route-target="minha-situacao">${icon('shield', 16)} Meu vínculo</button></div></header>` +
             `<div class="geapa-kpi-strip">` +
             `<div class="geapa-kpi-card"><span class="geapa-kpi-label">Situação do acesso</span><div>${statusBadge(accessLabel, statusToneFor(accessLabel, 'membership'))}</div></div>` +
             `<div class="geapa-kpi-card"><span class="geapa-kpi-label">Notificações não lidas</span><div class="geapa-kpi-value">${esc(unreadText)}</div><span class="geapa-kpi-meta">Consulte o sino no topo</span></div>` +

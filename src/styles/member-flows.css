@@ -689,4 +689,137 @@
   display: grid;
   gap: 8px;
 }
+
+.privacy-self-host {
+  display: grid;
+  gap: 1rem;
+  margin-top: 1.25rem;
+}
+
+.privacy-self-header,
+.privacy-self-card-head,
+.privacy-pres-main {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+
+.privacy-self-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+  gap: 1rem;
+}
+
+.privacy-self-card {
+  display: grid;
+  gap: 0.85rem;
+  align-content: start;
+}
+
+.privacy-self-card--wide {
+  grid-column: 1 / -1;
+}
+
+.privacy-self-card.is-focused {
+  border-color: var(--geapa-brand-primary);
+  box-shadow: var(--geapa-shadow-sm);
+}
+
+.privacy-self-card h4 {
+  margin: 0 0 0.25rem;
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  color: var(--geapa-text-primary);
+}
+
+.privacy-self-controls {
+  display: grid;
+  gap: 0.65rem;
+}
+
+.privacy-check-row {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  min-height: 44px;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--geapa-radius-sm);
+  background: var(--geapa-surface-subtle);
+  color: var(--geapa-text-primary);
+  cursor: pointer;
+}
+
+.privacy-check-row.is-locked {
+  opacity: 0.78;
+  cursor: not-allowed;
+}
+
+.privacy-check-master {
+  background: var(--geapa-brand-soft);
+  border: 1px solid var(--geapa-border-brand);
+  font-weight: 600;
+}
+
+.privacy-comm-columns,
+.privacy-coverage-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.85rem;
+}
+
+.privacy-fieldset,
+.privacy-coverage-box,
+.privacy-pres-item {
+  border: 1px solid var(--geapa-border-subtle);
+  border-radius: var(--geapa-radius-md);
+  padding: 0.85rem;
+  background: var(--geapa-surface-card);
+  display: grid;
+  gap: 0.55rem;
+}
+
+.privacy-fieldset legend,
+.privacy-subheading {
+  margin: 0;
+  font-weight: 600;
+  font-size: var(--geapa-text-sm);
+  color: var(--geapa-text-primary);
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.privacy-self-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.65rem;
+}
+
+.privacy-self-feedback {
+  min-height: 1.25rem;
+  font-size: var(--geapa-text-sm);
+  color: var(--geapa-brand-primary);
+}
+
+.privacy-self-feedback[data-state='error'] {
+  color: var(--geapa-p-red-700);
+}
+
+.privacy-history-list,
+.privacy-plain-list {
+  margin: 0;
+  padding-left: 1.15rem;
+  display: grid;
+  gap: 0.35rem;
+  color: var(--geapa-text-secondary);
+}
+
+@media (max-width: 720px) {
+  .privacy-self-grid {
+    grid-template-columns: 1fr;
+  }
+}
 }
