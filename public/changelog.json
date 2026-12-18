@@ -1,7 +1,28 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.15.1",
+  "currentEditorialId": "2026.12.18.1",
   "updates": [
+    {
+      "id": "2026.12.18.1",
+      "releaseRef": "2026.12.18.1",
+      "publishedDate": "2026-12-18",
+      "title": "Configurações e novo modo escuro no Portal GEAPA",
+      "summary": "Agora você pode personalizar a aparência do Portal GEAPA de acordo com sua preferência.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "A nova página Configurações, disponível na parte inferior do menu lateral, permite escolher entre os modos Claro, Escuro e Sistema."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "As alterações são aplicadas imediatamente, permanecem salvas no navegador e são sincronizadas entre abas abertas."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.15.1",
       "releaseRef": "2026.12.15.1",

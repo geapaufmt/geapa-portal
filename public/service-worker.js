@@ -4,6 +4,7 @@ const BUILD_RELEASE_ID = '@@BUILD_RELEASE_ID@@';
 const CACHE = CACHE_PREFIX + 'static-' + BUILD_RELEASE_ID;
 const STATIC = new Set([
   '/assets/act-ui/tokens.css',
+  '/assets/act-ui/theme-init.js',
   '/assets/act-ui/design-system.css',
   '/assets/act-ui/portal-design.css',
   '/assets/act-ui/member-flows.css',

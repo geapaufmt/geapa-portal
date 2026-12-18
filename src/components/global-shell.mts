@@ -2,6 +2,7 @@
 import { esc, greetingName, icon, statusBadge, statusToneFor } from './design-system.mjs';
 import { openChangelogDialog } from './changelog-viewer.mjs';
 import { mountPortalFooter } from './portal-footer.mjs';
+import { mountPortalSettings } from './portal-settings.mjs';
 import { setupNotificationsBell } from './notifications-bell.mjs';
 
 type Route = { id: string; label: string; grupoMenu: string; status: string };
@@ -198,15 +199,15 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
   });
 
   sidebar.addEventListener('pointerover', (e) => {
-    const target = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-nav-group-toggle], #sidebar-collapse-toggle') : null;
+    const target = e.target instanceof Element ? e.target.closest<HTMLElement>('[data-nav-group-toggle], #sidebar-collapse-toggle, #sidebar-settings-btn') : null;
     if (target) showTooltip(target);
   });
   sidebar.addEventListener('pointerout', (e) => {
-    const related = e.relatedTarget instanceof Element ? e.relatedTarget.closest('[data-nav-group-toggle], #sidebar-collapse-toggle') : null;
+    const related = e.relatedTarget instanceof Element ? e.relatedTarget.closest('[data-nav-group-toggle], #sidebar-collapse-toggle, #sidebar-settings-btn') : null;
     if (!related) hideTooltip();
   });
   sidebar.addEventListener('focusin', (e) => {
-    const target = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[data-nav-group-toggle], #sidebar-collapse-toggle') : null;
+    const target = e.target instanceof HTMLElement ? e.target.closest<HTMLElement>('[data-nav-group-toggle], #sidebar-collapse-toggle, #sidebar-settings-btn') : null;
     if (target) showTooltip(target);
   });
   sidebar.addEventListener('focusout', () => hideTooltip());
@@ -429,5 +430,6 @@ export function setupGlobalShell(nav: Navigation, context: () => Context) {
   new ResizeObserver(() => document.documentElement.style.setProperty('--portal-header-height', header.getBoundingClientRect().height + 'px')).observe(header);
   setupNotificationsBell({ nav, context });
   mountPortalFooter();
+  mountPortalSettings();
   update();
 }
