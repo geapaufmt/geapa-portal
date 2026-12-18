@@ -19,6 +19,7 @@ import {
   openDetailDialog,
   closeDetailDialog
 } from './design-system.mjs';
+import { executePrivacyWriteWithJournal } from './privacy-self-client.mjs';
 import type {
   PrivacyGovernanceAdminSummary,
   TitularRequestRecord,
@@ -42,7 +43,8 @@ type ApiResult<T = Record<string, unknown>> = {
 };
 
 type Host = Window & {
-  PortalDevContext?: { authenticated?: boolean; accessPending?: boolean };
+  PortalDevContext?: { authenticated?: boolean; accessPending?: boolean; identityScope?: string | null };
+  PortalGeapaConfig?: { firebase?: { projectId?: string } };
   PortalGeapaApi?: {
     apiGet: (route: string, params?: Record<string, unknown>) => Promise<ApiResult>;
     apiPost: (route: string, params?: Record<string, unknown>) => Promise<ApiResult>;
@@ -104,10 +106,27 @@ const COMM_DECISION_LABELS: Record<CommunicationDecision, string> = {
   COMUNICACAO_INTERNA_DIRETORIA: 'Registro interno apenas (ciência da Diretoria)'
 };
 
-function randomOperationId(): string {
-  const bytes = new Uint8Array(16);
-  crypto.getRandomValues(bytes);
-  return [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
+async function apiPostAdmin<T>(slot: string, route: string, payload: Record<string, unknown>): Promise<T> {
+  const host = window as Host;
+  const api = host.PortalGeapaApi;
+  if (!api?.apiPost) throw Object.assign(new Error('Sessão de API indisponível.'), { code: 'SERVICE_UNAVAILABLE' });
+  const projectScope =
+    host.PortalGeapaConfig?.firebase?.projectId ||
+    (typeof location !== 'undefined' && location.host ? location.host : 'portal');
+  const scopeKey = `${projectScope}:${host.PortalDevContext?.identityScope || 'admin'}`;
+  const answer = await executePrivacyWriteWithJournal({
+    scopeKey,
+    slot,
+    route,
+    intentBody: payload,
+    invoke: (targetRoute, body) => api.apiPost(targetRoute, { payload: JSON.stringify(body) })
+  });
+  if (!answer?.ok || !answer.data) {
+    throw Object.assign(new Error(answer?.message || 'Não foi possível concluir a operação.'), {
+      code: answer?.errorCode || 'SERVICE_UNAVAILABLE'
+    });
+  }
+  return answer.data as T;
 }
 
 async function apiGetAdmin<T>(route: string): Promise<T> {
@@ -121,19 +140,6 @@ async function apiGetAdmin<T>(route: string): Promise<T> {
   }
   return answer.data as T;
 }
-
-async function apiPostAdmin<T>(route: string, payload: Record<string, unknown>): Promise<T> {
-  const api = (window as Host).PortalGeapaApi;
-  if (!api?.apiPost) throw Object.assign(new Error('Sessão de API indisponível.'), { code: 'SERVICE_UNAVAILABLE' });
-  const answer = await api.apiPost(route, { payload: JSON.stringify(payload) });
-  if (!answer?.ok || !answer.data) {
-    throw Object.assign(new Error(answer?.message || 'Não foi possível concluir a operação.'), {
-      code: answer?.errorCode || answer?.code || 'SERVICE_UNAVAILABLE'
-    });
-  }
-  return answer.data as T;
-}
-
 function isoDateTimeLocalFromMs(ms: number): string {
   const d = new Date(ms - 4 * 3600000);
   return d.toISOString().slice(0, 16);
@@ -291,8 +297,7 @@ export function mountAdminPrivacyGovernance(): () => void {
       ev.preventDefault();
       const fd = new FormData(ev.currentTarget as HTMLFormElement);
       try {
-        const res = await apiPostAdmin<{ replayed: boolean; request: TitularRequestRecord }>('/admin/gestao-institucional/privacidade/solicitacoes/criar', {
-          operationId: randomOperationId(),
+        const res = await apiPostAdmin<{ replayed: boolean; request: TitularRequestRecord }>('privacy-gov-req-create', '/admin/gestao-institucional/privacidade/solicitacoes/criar', {
           requesterType: String(fd.get('requesterType') || 'EXTERNAL_NO_ACCOUNT') as TitularRequestRecord['requesterType'],
           intakeChannel: String(fd.get('intakeChannel') || 'EMAIL_SECRETARIA') as TitularRequestRecord['intakeChannel'],
           requesterName: String(fd.get('requesterName') || '').trim(),
@@ -421,8 +426,7 @@ export function mountAdminPrivacyGovernance(): () => void {
       ev.preventDefault();
       const fd = new FormData(ev.currentTarget as HTMLFormElement);
       try {
-        const res = await apiPostAdmin<{ replayed: boolean; request: TitularRequestRecord }>('/admin/gestao-institucional/privacidade/solicitacoes/atualizar', {
-          operationId: randomOperationId(),
+        const res = await apiPostAdmin<{ replayed: boolean; request: TitularRequestRecord }>(`privacy-gov-req-update:${req.id}`, '/admin/gestao-institucional/privacidade/solicitacoes/atualizar', {
           requestId: req.id,
           expectedRevision: req.revision,
           status: String(fd.get('status')) as TitularRequestStatus,
@@ -530,8 +534,7 @@ export function mountAdminPrivacyGovernance(): () => void {
       const parseList = (v: FormDataEntryValue | null, sep: RegExp) =>
         String(v || '').split(sep).map(s => s.trim()).filter(Boolean);
       try {
-        const res = await apiPostAdmin<{ replayed: boolean; incident: SecurityIncidentRecord }>('/admin/gestao-institucional/privacidade/incidentes/criar', {
-          operationId: randomOperationId(),
+        const res = await apiPostAdmin<{ replayed: boolean; incident: SecurityIncidentRecord }>('privacy-gov-inc-create', '/admin/gestao-institucional/privacidade/incidentes/criar', {
           title: String(fd.get('title') || '').trim(),
           summary: String(fd.get('summary') || '').trim(),
           detectedAt: msFromCuiabaInput(String(fd.get('detectedAt') || '')),
@@ -623,10 +626,18 @@ export function mountAdminPrivacyGovernance(): () => void {
                 <label>Registrar comunicação manual efetuada externamente (opcional — nenhum envio é disparado pelo Portal)
                   <select name="commRecipient">
                     <option value="">Não registrar comunicação agora</option>
-                    <option value="ANPD">ANPD — Comunicação Inicial/Complementar</option>
+                    <option value="ANPD">ANPD — Comunicação Externa</option>
                     <option value="TITULARES">Titulares — Aviso</option>
                     <option value="UFMT">UFMT — Cooperação (ouvidoria@ufmt.br)</option>
                     <option value="DIRETORIA">Diretoria GEAPA — Ata interna</option>
+                  </select>
+                </label>
+                <label>Espécie / natureza do comunicado manual
+                  <select name="commKind">
+                    <option value="INICIAL">Comunicação inicial (3 dias úteis)</option>
+                    <option value="COMPLEMENTAR">Comunicação complementar (20 dias úteis)</option>
+                    <option value="INTERNA">Registro interno / cooperação institucional</option>
+                    <option value="RETIFICACAO">Retificação de comunicado anterior</option>
                   </select>
                 </label>
                 <input type="text" name="commProtocolRef" maxlength="120" placeholder="Número de protocolo externo / ata (se aplicável)" />
@@ -658,8 +669,7 @@ export function mountAdminPrivacyGovernance(): () => void {
       const commRec = String(fd.get('commRecipient') || '').trim();
       const commSum = String(fd.get('commSummary') || '').trim();
       try {
-        const res = await apiPostAdmin<{ replayed: boolean; incident: SecurityIncidentRecord }>('/admin/gestao-institucional/privacidade/incidentes/atualizar', {
-          operationId: randomOperationId(),
+        const res = await apiPostAdmin<{ replayed: boolean; incident: SecurityIncidentRecord }>(`privacy-gov-inc-update:${inc.id}`, '/admin/gestao-institucional/privacidade/incidentes/atualizar', {
           incidentId: inc.id,
           expectedRevision: inc.revision,
           status: String(fd.get('status')) as IncidentStatus,
@@ -671,7 +681,7 @@ export function mountAdminPrivacyGovernance(): () => void {
           decisionRationale: String(fd.get('decisionRationale') || '').trim(),
           communicationEntry: commRec && commSum ? {
             recipient: commRec as 'ANPD' | 'TITULARES' | 'UFMT' | 'DIRETORIA',
-            kind: 'INICIAL',
+            kind: (String(fd.get('commKind') || 'INICIAL') as 'INICIAL' | 'COMPLEMENTAR' | 'INTERNA' | 'RETIFICACAO'),
             recordedAt: Date.now(),
             protocolRef: String(fd.get('commProtocolRef') || '').trim(),
             summary: commSum

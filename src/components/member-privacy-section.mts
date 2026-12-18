@@ -708,18 +708,12 @@ export function mountMemberPrivacySection(
       if (submitBtn) submitBtn.disabled = true;
       setFeedback('Registrando solicitação formal de direitos do titular (Art. 18)…');
       try {
-        const bytes = new Uint8Array(16);
-        crypto.getRandomValues(bytes);
-        const operationId = [...bytes].map(b => b.toString(16).padStart(2, '0')).join('');
-        const answer = await host.PortalGeapaApi.apiPost('/privacidade/solicitacoes', {
-          payload: JSON.stringify({
-            operationId,
-            requestType: String(fd.get('requestType') || 'ACCESS'),
-            subjectSummary: String(fd.get('subjectSummary') || '').trim(),
-            preferredChannel: String(fd.get('preferredChannel') || '').trim(),
-            reusedExistingFlow: String(fd.get('reusedExistingFlow') || 'NONE'),
-            linkedFlowRef: String(fd.get('linkedFlowRef') || '').trim()
-          })
+        const answer = await runWrite('titular-request', '/privacidade/solicitacoes', {
+          requestType: String(fd.get('requestType') || 'ACCESS'),
+          subjectSummary: String(fd.get('subjectSummary') || '').trim(),
+          preferredChannel: String(fd.get('preferredChannel') || '').trim(),
+          reusedExistingFlow: String(fd.get('reusedExistingFlow') || 'NONE'),
+          linkedFlowRef: String(fd.get('linkedFlowRef') || '').trim()
         });
         if (!valid()) return;
         if (!answer?.ok) {
@@ -728,7 +722,10 @@ export function mountMemberPrivacySection(
           return;
         }
         const proto = (answer.data as { request?: TitularRequestRecord } | undefined)?.request?.protocolCode || '';
-        await load(proto ? `Solicitação registrada com o protocolo ${proto}.` : 'Solicitação registrada com sucesso.');
+        const msg = answer.reconciledPrior
+          ? (proto ? `Solicitação anterior reconciliada (protocolo ${proto}).` : 'Solicitação pendente anterior reconciliada.')
+          : (proto ? `Solicitação registrada com o protocolo ${proto}.` : 'Solicitação registrada com sucesso.');
+        await load(msg);
       } catch {
         if (valid()) {
           setFeedback('Não foi possível registrar a solicitação. Tente novamente ou acione secretaria.geapaufmt@gmail.com.', true);

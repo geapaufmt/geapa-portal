@@ -356,7 +356,9 @@ const TERMINAL_NON_AMBIGUOUS_CODES = new Set([
   'APP_CHECK_REQUIRED',
   'APP_CHECK_INVALID',
   'DESTINATION_INVALID',
-  'RATE_LIMIT_EXCEEDED'
+  'RATE_LIMIT_EXCEEDED',
+  'FORBIDDEN',
+  'CONFLICT'
 ]);
 
 function isAmbiguousPrivacyCode(code: unknown): boolean {
