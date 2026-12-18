@@ -221,6 +221,7 @@ test('3D.4 modules respect DS V2 token and icon discipline (no hex literals or f
   a.ok(adminSrc.includes('statusToneFor('));
   a.ok(adminSrc.includes('executePrivacyWriteWithJournal('));
   a.ok(adminSrc.includes('name="commKind"'));
+  a.ok(adminSrc.includes('modalEl = null;\n    closeDetailDialog(el, true);'));
   a.ok(memberSrc.includes("runWrite('titular-request', '/privacidade/solicitacoes'"));
   a.equal(adminSrc.includes('EMAIL_EXTERNAL'), false);
 });

@@ -163,11 +163,11 @@ export function mountAdminPrivacyGovernance(): () => void {
   let modalEl: HTMLElement | null = null;
 
   function closeModal() {
-    if (modalEl) {
-      closeDetailDialog(modalEl, true);
-      modalEl.remove();
-      modalEl = null;
-    }
+    const el = modalEl;
+    if (!el) return;
+    modalEl = null;
+    closeDetailDialog(el, true);
+    el.remove();
   }
 
   function container(): HTMLElement | null {
