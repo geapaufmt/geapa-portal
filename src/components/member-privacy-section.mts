@@ -1,0 +1,594 @@
+import {
+  esc,
+  icon,
+  callout,
+  statusBadge,
+  confirmAdministrative,
+  emptyState,
+  detailFacts,
+  techDetails,
+  formatDateTimePtBr,
+  type StatusTone
+} from './design-system.mjs';
+import { downloadPrivacyExportJson, type PrivacySelfSummary } from './privacy-self-client.mjs';
+
+const CATEGORY_LABELS: Array<{ key: keyof PrivacySelfSummary['communicationPreferences']['categories']; label: string }> = [
+  { key: 'ACADEMIC_EVENTS', label: 'Eventos acadêmicos, simpósios e palestras' },
+  { key: 'OPPORTUNITIES_AND_PARTNERSHIPS', label: 'Oportunidades, estágios e parcerias' },
+  { key: 'INSTITUTIONAL_NEWS', label: 'Boletins e comunicados institucionais gerais' },
+  { key: 'ALUMNI_AND_RECOGNITION', label: 'Relacionamento e notícias para egressos' }
+];
+
+const CHANNEL_LABELS: Array<{ key: keyof PrivacySelfSummary['communicationPreferences']['channels']; label: string }> = [
+  { key: 'email', label: 'E-mail de contato' },
+  { key: 'portal', label: 'Avisos no Portal GEAPA' },
+  { key: 'phoneWhatsapp', label: 'Telefone / WhatsApp' }
+];
+
+function imageStatusMeta(state: PrivacySelfSummary['imageAuthorization']['effectiveState']): { label: string; tone: StatusTone } {
+  switch (state) {
+    case 'GRANTED':
+      return { label: 'Autorizado pelo titular', tone: 'completed' };
+    case 'DECLINED':
+      return { label: 'Não autorizado', tone: 'neutral' };
+    case 'REVOKED':
+      return { label: 'Revogado pelo titular', tone: 'unavailable' };
+    default:
+      return { label: 'Sem manifestação registrada', tone: 'pending' };
+  }
+}
+
+function presentationStatusMeta(status: PrivacySelfSummary['presentationAuthorizations'][number]['effectiveStatus']): { label: string; tone: StatusTone } {
+  switch (status) {
+    case 'AUTHORIZED':
+      return { label: 'Disponibilização autorizada', tone: 'completed' };
+    case 'REVOKED':
+      return { label: 'Revogada pelo titular', tone: 'unavailable' };
+    case 'DECLINED':
+      return { label: 'Não autorizada', tone: 'neutral' };
+    default:
+      return { label: 'Não aplicável', tone: 'info' };
+  }
+}
+
+export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection = ''): string {
+  const dir = data.directoryPreferences;
+  const img = data.imageAuthorization;
+  const comm = data.communicationPreferences;
+  const trans = data.transparency;
+  const isEgress = data.subject?.isEgress === true;
+
+  const dirBadge = dir.hidden
+    ? statusBadge('Oculto pelo titular', 'neutral')
+    : dir.isPubliclyProjected
+      ? statusBadge('Visível no diretório público', 'completed')
+      : dir.eligibleByState
+        ? statusBadge('Visível quando publicado', 'info')
+        : statusBadge('Não projetado neste vínculo', 'neutral');
+
+  const imgBadgeInfo = imageStatusMeta(img.effectiveState);
+  const phoneBlocked = comm.phonePresent && !comm.phoneAllowedForCommunications;
+
+  return `
+    <div class="privacy-self-header">
+      <div>
+        <h3 class="profile-section-title" id="privacy-my-data-heading">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3>
+        <p class="section-note">Autogestão de visibilidade, consentimentos específicos, comunicações facultativas e direitos do titular (LGPD, art. 18).</p>
+      </div>
+      ${isEgress ? statusBadge('Consulta de egresso (somente leitura cadastral)', 'info') : ''}
+    </div>
+
+    ${isEgress ? callout({ tone: 'info', title: 'Acesso de membro egresso', message: 'Seu vínculo atual é de Egresso. A edição cadastral ordinária de membro ativo não está habilitada, mas você mantém acesso integral aos seus dados pessoais, revogações, preferências de comunicação e exportação conforme a LGPD.' }) : ''}
+
+    <div class="privacy-self-feedback" role="status" aria-live="polite" data-privacy-feedback></div>
+
+    <div class="privacy-self-grid">
+      <article class="geapa-profile-card privacy-self-card" data-privacy-block="directory">
+        <div class="privacy-self-card-head">
+          <div>
+            <h4>${icon('users', 16)} Visibilidade no diretório público</h4>
+            <p class="section-note">Controle se seu perfil institucional e foto podem constar nas páginas públicas autorizadas.</p>
+          </div>
+          ${dirBadge}
+        </div>
+        <div class="privacy-self-controls">
+          <label class="privacy-check-row">
+            <input type="checkbox" data-privacy-dir-hidden ${dir.hidden ? 'checked' : ''} />
+            <span>Ocultar meu perfil da área pública (Membros / Diretoria)</span>
+          </label>
+          <label class="privacy-check-row">
+            <input type="checkbox" data-privacy-dir-photo-revoked ${dir.photoRevoked ? 'checked' : ''} />
+            <span>Não divulgar minha fotografia institucional no diretório público</span>
+          </label>
+        </div>
+        <div class="privacy-self-actions">
+          <button type="button" class="primary-button compact-button" data-privacy-dir-save>Salvar visibilidade no diretório</button>
+        </div>
+        ${techDetails('Detalhes técnicos do diretório', [
+          ['Esquema', dir.schemaVersion],
+          ['Revisão', dir.revision],
+          ...(dir.legacyMetadataPreserved ? [['Metadados editoriais', 'Preservados'] as const] : [])
+        ])}
+      </article>
+
+      <article class="geapa-profile-card privacy-self-card" data-privacy-block="image">
+        <div class="privacy-self-card-head">
+          <div>
+            <h4>${icon('camera', 16)} Autorização de uso de imagem</h4>
+            <p class="section-note">Manifestação facultativa distinta do ingresso. Alterações posteriores registram novo histórico sem apagar o termo de ingresso.</p>
+          </div>
+          ${statusBadge(imgBadgeInfo.label, imgBadgeInfo.tone)}
+        </div>
+        ${img.onboardingHistory.length ? `
+          <div class="privacy-history-block">
+            <p class="privacy-subheading">Registro histórico no ingresso (preservado)</p>
+            <ul class="privacy-history-list">
+              ${img.onboardingHistory.map(h => `
+                <li>
+                  <strong>${esc(h.state === 'GRANTED' ? 'Autorizado no ingresso' : 'Não autorizado no ingresso')}</strong>
+                  · ${esc(formatDateTimePtBr(h.at, 'Data não informada'))}
+                  ${h.termVersion ? ` · Versão ${esc(h.termVersion)}` : ''}
+                </li>
+              `).join('')}
+            </ul>
+          </div>
+        ` : '<p class="section-note">Nenhum registro de imagem coletado no ingresso para esta conta.</p>'}
+        ${img.postOnboardingHistory.length ? `
+          <div class="privacy-history-block">
+            <p class="privacy-subheading">Histórico posterior de manifestações</p>
+            <ul class="privacy-history-list">
+              ${img.postOnboardingHistory.slice(0, 5).map(h => `
+                <li>
+                  <strong>${esc(imageStatusMeta(h.decision).label)}</strong>
+                  · ${esc(formatDateTimePtBr(h.at, 'Data não informada'))}
+                </li>
+              `).join('')}
+            </ul>
+          </div>
+        ` : ''}
+        <div class="privacy-self-actions">
+          ${img.canRevoke ? `<button type="button" class="secondary-button compact-button" data-privacy-img-decision="REVOKED">${icon('xCircle', 15)} Revogar autorização de imagem</button>` : ''}
+          ${img.canGrant ? `<button type="button" class="secondary-button compact-button" data-privacy-img-decision="GRANTED">${icon('checkCircle', 15)} Autorizar uso de imagem</button>` : ''}
+          ${img.canDecline ? `<button type="button" class="secondary-button compact-button" data-privacy-img-decision="DECLINED">Registrar recusa</button>` : ''}
+        </div>
+      </article>
+
+      <article class="geapa-profile-card privacy-self-card privacy-self-card--wide" data-privacy-block="presentations">
+        <div class="privacy-self-card-head">
+          <div>
+            <h4>${icon('fileCheck', 16)} Disponibilização pública de apresentações</h4>
+            <p class="section-note">Revogar a disponibilização pública de uma apresentação remove sua projeção pública imediatamente, sem afetar outras apresentações suas.</p>
+          </div>
+        </div>
+        ${data.presentationAuthorizations.length ? `
+          <div class="privacy-pres-list">
+            ${data.presentationAuthorizations.map(p => {
+              const st = presentationStatusMeta(p.effectiveStatus);
+              return `
+                <div class="privacy-pres-item" data-submission-id="${esc(p.submissionId)}">
+                  <div class="privacy-pres-main">
+                    <div>
+                      <strong>${esc(p.title)}</strong>
+                      <p class="section-note">${esc(p.cycleLabel || p.cycleId)} · Enviado em ${esc(formatDateTimePtBr(p.submittedAt, 'Data não informada'))}${p.versionNumber ? ` · Versão ${esc(p.versionNumber)}` : ''}</p>
+                      ${p.revokedAt ? `<p class="section-note">Revogada em ${esc(formatDateTimePtBr(p.revokedAt))}${p.revocationReason ? ` · Motivo: ${esc(p.revocationReason)}` : ''}</p>` : ''}
+                    </div>
+                    ${statusBadge(st.label, st.tone)}
+                  </div>
+                  ${p.canRevoke ? `
+                    <div class="privacy-self-actions">
+                      <button type="button" class="secondary-button compact-button" data-privacy-pres-revoke="${esc(p.submissionId)}" data-presentation-id="${esc(p.presentationId)}" data-presentation-title="${esc(p.title)}">
+                        ${icon('xCircle', 15)} Revogar disponibilização pública
+                      </button>
+                    </div>
+                  ` : ''}
+                </div>
+              `;
+            }).join('')}
+          </div>
+        ` : emptyState({ title: 'Nenhuma submissão aplicável encontrada', description: 'Nenhuma submissão de apresentação com manifestação de disponibilização pública foi registrada.', iconName: 'fileText' })}
+      </article>
+
+      <article class="geapa-profile-card privacy-self-card privacy-self-card--wide ${focusSection === 'privacidade' ? 'is-focused' : ''}" data-privacy-block="communications">
+        <div class="privacy-self-card-head">
+          <div>
+            <h4>${icon('bell', 16)} Preferências de comunicações facultativas</h4>
+            <p class="section-note">${esc(comm.essentialNotice)}</p>
+          </div>
+          ${statusBadge(comm.optionalEnabled ? 'Facultativas ativas' : 'Somente essenciais', comm.optionalEnabled ? 'completed' : 'neutral')}
+        </div>
+
+        ${phoneBlocked ? callout({ tone: 'pending', title: 'Telefone aguardando confirmação do titular', message: 'Seu telefone recuperado de registro histórico está bloqueado para comunicações facultativas até confirmação explícita.' }) : ''}
+        ${phoneBlocked ? `
+          <div class="privacy-self-actions">
+            <button type="button" class="secondary-button compact-button" data-privacy-phone-confirm>${icon('checkCircle', 15)} Confirmar meu telefone para comunicações</button>
+          </div>
+        ` : ''}
+
+        <div class="privacy-self-controls">
+          <label class="privacy-check-row privacy-check-master">
+            <input type="checkbox" data-privacy-comm-master ${comm.optionalEnabled ? 'checked' : ''} />
+            <span>Desejo receber comunicações facultativas do GEAPA (posso alterar ou revogar a qualquer momento)</span>
+          </label>
+          <div class="privacy-comm-columns">
+            <fieldset class="privacy-fieldset">
+              <legend>Categorias facultativas</legend>
+              ${CATEGORY_LABELS.map(c => `
+                <label class="privacy-check-row">
+                  <input type="checkbox" data-privacy-comm-cat="${esc(c.key)}" ${comm.categories[c.key] ? 'checked' : ''} ${!comm.optionalEnabled ? 'disabled' : ''} />
+                  <span>${esc(c.label)}</span>
+                </label>
+              `).join('')}
+            </fieldset>
+            <fieldset class="privacy-fieldset">
+              <legend>Canais permitidos</legend>
+              ${CHANNEL_LABELS.map(ch => {
+                const blockedPhone = ch.key === 'phoneWhatsapp' && !comm.phoneAllowedForCommunications;
+                return `
+                  <label class="privacy-check-row ${blockedPhone ? 'is-locked' : ''}">
+                    <input type="checkbox" data-privacy-comm-chan="${esc(ch.key)}" ${comm.channels[ch.key] ? 'checked' : ''} ${(!comm.optionalEnabled || blockedPhone) ? 'disabled' : ''} />
+                    <span>${esc(ch.label)}${blockedPhone ? ' (bloqueado até confirmação do número)' : ''}</span>
+                  </label>
+                `;
+              }).join('')}
+            </fieldset>
+          </div>
+        </div>
+        <div class="privacy-self-actions">
+          <button type="button" class="primary-button compact-button" data-privacy-comm-save>Salvar preferências de comunicação</button>
+        </div>
+      </article>
+
+      <article class="geapa-profile-card privacy-self-card privacy-self-card--wide" data-privacy-block="transparency">
+        <div class="privacy-self-card-head">
+          <div>
+            <h4>${icon('lock', 16)} Transparência e Direitos do Titular (LGPD, art. 18)</h4>
+            <p class="section-note">Controlador: ${esc(trans.controller)} · Canal oficial de atendimento: ${esc(trans.officialChannel)}</p>
+          </div>
+        </div>
+        ${detailFacts([
+          ['Exportação estruturada imediata', `${trans.automatedExportCoverage.length} categorias de registros próprios (JSON)`],
+          ['Demandas administrativas (e-mail oficial)', trans.officialChannel],
+          ['Retenção e descarte', trans.retentionSummary]
+        ])}
+        <div class="privacy-coverage-grid">
+          <div class="privacy-coverage-box">
+            <p class="privacy-subheading">${icon('checkCircle', 15)} Cobertura na autogestão e exportação JSON</p>
+            <ul class="privacy-plain-list">
+              ${trans.automatedExportCoverage.map(item => `<li>${esc(item)}</li>`).join('')}
+            </ul>
+          </div>
+          <div class="privacy-coverage-box">
+            <p class="privacy-subheading">${icon('info', 15)} Atendimento administrativo pelo canal oficial</p>
+            <ul class="privacy-plain-list">
+              ${trans.administrativeRequestOnly.map(item => `<li>${esc(item)}</li>`).join('')}
+            </ul>
+            <p class="section-note">A exclusão física automática não ocorre pelo Portal para preservar a integridade histórica e regimental; pedidos de eliminação ou revisão são analisados via ${esc(trans.officialChannel)}.</p>
+          </div>
+        </div>
+        <div class="privacy-legal-bases">
+          <p class="privacy-subheading">Finalidades e hipóteses legais principais</p>
+          <ul class="privacy-plain-list">
+            ${trans.legalBasesSummary.map(b => `<li><strong>${esc(b.title)}:</strong> ${esc(b.detail)}</li>`).join('')}
+          </ul>
+        </div>
+        <div class="privacy-self-actions">
+          <button type="button" class="primary-button compact-button" data-privacy-export>${icon('fileText', 16)} Exportar meus dados (JSON)</button>
+        </div>
+      </article>
+    </div>
+  `;
+}
+
+export function mountMemberPrivacySection(
+  target: HTMLElement | null,
+  options: { isCurrent?: () => boolean; focusSection?: string; onProfileSync?: () => Promise<void> | void } = {}
+): () => void {
+  if (!target) return () => {};
+  const isCurrent = options.isCurrent || (() => true);
+  let active = true;
+  let loading = false;
+  let latestData: PrivacySelfSummary | null = null;
+  let focusPending = options.focusSection === 'privacidade';
+
+  const section = document.createElement('section');
+  section.className = 'geapa-profile-card privacy-self-host';
+  section.id = 'privacy-my-data-section';
+  section.setAttribute('aria-label', 'Privacidade e Meus Dados');
+  section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3><p class="section-note">Carregando controles de privacidade…</p>`;
+  target.append(section);
+
+  const valid = () => active && isCurrent() && target.contains(section);
+  const host = globalThis as unknown as {
+    PortalGeapaApi?: {
+      apiGet: (r: string, p?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown; message?: string; errorCode?: string }>;
+      apiPost: (r: string, p?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown; message?: string; errorCode?: string }>;
+    };
+  };
+
+  function setFeedback(text: string, isError = false): void {
+    const fb = section.querySelector<HTMLElement>('[data-privacy-feedback]');
+    if (!fb) return;
+    fb.textContent = text;
+    fb.dataset.state = isError ? 'error' : 'ready';
+  }
+
+  function bindHandlers(): void {
+    if (!latestData) return;
+    const data = latestData;
+
+    const dirSave = section.querySelector<HTMLButtonElement>('[data-privacy-dir-save]');
+    dirSave?.addEventListener('click', async () => {
+      const hiddenEl = section.querySelector<HTMLInputElement>('[data-privacy-dir-hidden]');
+      const photoRevEl = section.querySelector<HTMLInputElement>('[data-privacy-dir-photo-revoked]');
+      if (!hiddenEl || !photoRevEl || !host.PortalGeapaApi) return;
+      dirSave.disabled = true;
+      setFeedback('Salvando preferências de visibilidade no diretório…');
+      try {
+        const answer = await host.PortalGeapaApi.apiPost('/privacidade/preferencias', {
+          payload: JSON.stringify({
+            operationId: crypto.randomUUID().replaceAll('-', ''),
+            directoryPreferences: {
+              expectedRevision: data.directoryPreferences.revision,
+              hidden: hiddenEl.checked,
+              photoRevoked: photoRevEl.checked
+            }
+          })
+        });
+        if (!valid()) return;
+        if (!answer?.ok) {
+          setFeedback(answer?.message || 'Não foi possível salvar a visibilidade do diretório.', true);
+          dirSave.disabled = false;
+          return;
+        }
+        document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'directory', data: answer.data } }));
+        await load('Preferências do diretório atualizadas.');
+        await options.onProfileSync?.();
+      } catch {
+        if (valid()) {
+          setFeedback('Não foi possível salvar as preferências do diretório. Tente novamente.', true);
+          dirSave.disabled = false;
+        }
+      }
+    });
+
+    section.querySelectorAll<HTMLButtonElement>('[data-privacy-img-decision]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const decision = btn.dataset.privacyImgDecision as 'GRANTED' | 'DECLINED' | 'REVOKED' | undefined;
+        if (!decision || !host.PortalGeapaApi) return;
+        if (decision === 'REVOKED') {
+          const ok = await confirmAdministrative({
+            title: 'Revogar autorização de uso de imagem',
+            message: 'Você deseja revogar a autorização facultativa de uso de imagem? O registro de ingresso será preservado para fins históricos, passando a vigorar sua revogação a partir deste momento.',
+            confirmLabel: 'Confirmar revogação',
+            cancelLabel: 'Manter autorização'
+          });
+          if (!ok || !valid()) return;
+        }
+        btn.disabled = true;
+        setFeedback('Registrando manifestação sobre uso de imagem…');
+        try {
+          const answer = await host.PortalGeapaApi.apiPost('/privacidade/imagem', {
+            payload: JSON.stringify({
+              operationId: crypto.randomUUID().replaceAll('-', ''),
+              decision,
+              expectedRevision: data.imageAuthorization.revision
+            })
+          });
+          if (!valid()) return;
+          if (!answer?.ok) {
+            setFeedback(answer?.message || 'Não foi possível registrar a manifestação.', true);
+            btn.disabled = false;
+            return;
+          }
+          document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'image', data: answer.data } }));
+          await load('Manifestação de uso de imagem registrada.');
+        } catch {
+          if (valid()) {
+            setFeedback('Não foi possível registrar a manifestação de imagem. Tente novamente.', true);
+            btn.disabled = false;
+          }
+        }
+      });
+    });
+
+    section.querySelectorAll<HTMLButtonElement>('[data-privacy-pres-revoke]').forEach(btn => {
+      btn.addEventListener('click', async () => {
+        const submissionId = btn.dataset.privacyPresRevoke || '';
+        const presentationId = btn.dataset.presentationId || '';
+        const title = btn.dataset.presentationTitle || 'Apresentação';
+        if (!submissionId || !presentationId || !host.PortalGeapaApi) return;
+        const ok = await confirmAdministrative({
+          title: 'Revogar disponibilização pública de material',
+          message: `Deseja revogar a disponibilização pública do material de "${title}"? Os materiais publicados dessa apresentação serão retirados da projeção pública sem afetar suas demais apresentações.`,
+          confirmLabel: 'Confirmar revogação',
+          cancelLabel: 'Cancelar'
+        });
+        if (!ok || !valid()) return;
+        btn.disabled = true;
+        setFeedback('Revogando disponibilização pública da apresentação…');
+        try {
+          const answer = await host.PortalGeapaApi.apiPost('/privacidade/apresentacoes/revogar', {
+            payload: JSON.stringify({
+              operationId: crypto.randomUUID().replaceAll('-', ''),
+              presentationId,
+              submissionId
+            })
+          });
+          if (!valid()) return;
+          if (!answer?.ok) {
+            setFeedback(answer?.message || 'Não foi possível revogar a disponibilização pública.', true);
+            btn.disabled = false;
+            return;
+          }
+          document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'presentation', presentationId, submissionId } }));
+          await load('Disponibilização pública da apresentação revogada.');
+        } catch {
+          if (valid()) {
+            setFeedback('Não foi possível concluir a revogação. Tente novamente.', true);
+            btn.disabled = false;
+          }
+        }
+      });
+    });
+
+    const masterEl = section.querySelector<HTMLInputElement>('[data-privacy-comm-master]');
+    masterEl?.addEventListener('change', () => {
+      const enabled = masterEl.checked;
+      section.querySelectorAll<HTMLInputElement>('[data-privacy-comm-cat]').forEach(el => {
+        el.disabled = !enabled;
+      });
+      section.querySelectorAll<HTMLInputElement>('[data-privacy-comm-chan]').forEach(el => {
+        const key = el.dataset.privacyCommChan;
+        el.disabled = !enabled || (key === 'phoneWhatsapp' && !data.communicationPreferences.phoneAllowedForCommunications);
+      });
+    });
+
+    const confirmPhoneBtn = section.querySelector<HTMLButtonElement>('[data-privacy-phone-confirm]');
+    confirmPhoneBtn?.addEventListener('click', async () => {
+      if (!host.PortalGeapaApi) return;
+      confirmPhoneBtn.disabled = true;
+      setFeedback('Confirmando telefone cadastral…');
+      try {
+        const answer = await host.PortalGeapaApi.apiPost('/privacidade/preferencias', {
+          payload: JSON.stringify({
+            operationId: crypto.randomUUID().replaceAll('-', ''),
+            confirmPhone: true
+          })
+        });
+        if (!valid()) return;
+        if (!answer?.ok) {
+          setFeedback(answer?.message || 'Não foi possível confirmar o telefone.', true);
+          confirmPhoneBtn.disabled = false;
+          return;
+        }
+        document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'phone', data: answer.data } }));
+        await load('Telefone confirmado pelo titular.');
+        await options.onProfileSync?.();
+      } catch {
+        if (valid()) {
+          setFeedback('Não foi possível confirmar o telefone agora. Tente novamente.', true);
+          confirmPhoneBtn.disabled = false;
+        }
+      }
+    });
+
+    const commSaveBtn = section.querySelector<HTMLButtonElement>('[data-privacy-comm-save]');
+    commSaveBtn?.addEventListener('click', async () => {
+      if (!masterEl || !host.PortalGeapaApi) return;
+      const categories: Record<string, boolean> = {};
+      section.querySelectorAll<HTMLInputElement>('[data-privacy-comm-cat]').forEach(el => {
+        if (el.dataset.privacyCommCat) categories[el.dataset.privacyCommCat] = el.checked;
+      });
+      const channels: Record<string, boolean> = {};
+      section.querySelectorAll<HTMLInputElement>('[data-privacy-comm-chan]').forEach(el => {
+        if (el.dataset.privacyCommChan) channels[el.dataset.privacyCommChan] = el.checked;
+      });
+      commSaveBtn.disabled = true;
+      setFeedback('Salvando preferências de comunicação…');
+      try {
+        const answer = await host.PortalGeapaApi.apiPost('/privacidade/preferencias', {
+          payload: JSON.stringify({
+            operationId: crypto.randomUUID().replaceAll('-', ''),
+            communicationPreferences: {
+              expectedRevision: data.communicationPreferences.revision,
+              optionalEnabled: masterEl.checked,
+              categories,
+              channels
+            }
+          })
+        });
+        if (!valid()) return;
+        if (!answer?.ok) {
+          setFeedback(answer?.message || 'Não foi possível salvar as preferências de comunicação.', true);
+          commSaveBtn.disabled = false;
+          return;
+        }
+        document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'communications', data: answer.data } }));
+        await load('Preferências de comunicação atualizadas.');
+        await options.onProfileSync?.();
+      } catch {
+        if (valid()) {
+          setFeedback('Não foi possível salvar as preferências de comunicação. Tente novamente.', true);
+          commSaveBtn.disabled = false;
+        }
+      }
+    });
+
+    const exportBtn = section.querySelector<HTMLButtonElement>('[data-privacy-export]');
+    exportBtn?.addEventListener('click', async () => {
+      if (!host.PortalGeapaApi) return;
+      exportBtn.disabled = true;
+      setFeedback('Gerando exportação segura dos seus dados (JSON)…');
+      try {
+        const answer = await host.PortalGeapaApi.apiGet('/privacidade/exportar', {});
+        if (!valid()) return;
+        if (!answer?.ok || !answer.data) {
+          setFeedback(answer?.message || 'Não foi possível gerar a exportação dos dados.', true);
+          return;
+        }
+        const file = downloadPrivacyExportJson(answer.data as Record<string, unknown>);
+        setFeedback(`Exportação gerada (${file}) sem segredos técnicos ou dados de terceiros.`);
+      } catch {
+        if (valid()) {
+          setFeedback('Não foi possível concluir a exportação dos seus dados. Tente novamente.', true);
+        }
+      } finally {
+        if (valid()) exportBtn.disabled = false;
+      }
+    });
+  }
+
+  async function load(statusMessage = ''): Promise<void> {
+    if (loading || !valid()) return;
+    if (!host.PortalGeapaApi?.apiGet) {
+      section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3><p class="section-note">Controles de privacidade disponíveis após inicialização completa da sessão.</p>`;
+      return;
+    }
+    loading = true;
+    try {
+      const answer = await host.PortalGeapaApi.apiGet('/privacidade/resumo', {});
+      if (!valid()) return;
+      if (!answer?.ok || !answer.data) {
+        section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3><p class="section-note">${esc(answer?.message || 'Controles de privacidade temporariamente indisponíveis.')}</p>`;
+        return;
+      }
+      latestData = answer.data as PrivacySelfSummary;
+      section.innerHTML = renderMemberPrivacyHtml(latestData, focusPending ? 'privacidade' : '');
+      bindHandlers();
+      if (statusMessage) setFeedback(statusMessage);
+      if (focusPending) {
+        focusPending = false;
+        const targetEl = section.querySelector<HTMLElement>('[data-privacy-block="communications"]') || section;
+        targetEl.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+      }
+    } catch {
+      if (valid()) {
+        section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3><p class="section-note">Consulta aos controles de privacidade temporariamente indisponível.</p>`;
+      }
+    } finally {
+      loading = false;
+    }
+  }
+
+  const onRefreshEvent = () => {
+    if (valid()) void load();
+  };
+  document.addEventListener('portal:document-manifestations-updated', onRefreshEvent);
+  void load();
+
+  return () => {
+    active = false;
+    document.removeEventListener('portal:document-manifestations-updated', onRefreshEvent);
+    section.remove();
+  };
+}
+
+if (typeof globalThis !== 'undefined') {
+  const g = globalThis as unknown as {
+    PortalPrivacySelf?: Record<string, unknown>;
+  };
+  g.PortalPrivacySelf = {
+    ...(g.PortalPrivacySelf || {}),
+    mountMemberPrivacySection
+  };
+}

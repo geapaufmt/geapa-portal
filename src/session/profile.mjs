@@ -47,6 +47,7 @@ export function renderProfile(v){
  const incomplete=d.missing.length>0;
  const comp=d.completeness||null;
  const declined=new Set(Array.isArray(d.declinedComplementary)?d.declinedComplementary:(Array.isArray(f.declinedComplementary)?f.declinedComplementary:[]));
+ const isEgress=typeof document!=='undefined'&&document.getElementById('estado-acesso')?.dataset?.accessState==='egresso';
  const canEdit=Array.isArray(d.editableFields)&&d.editableFields.length>0;
  const banner=completenessBannerHtml(d,canEdit);
  const phoneStatus=f.phoneConfirmationStatus||'';
@@ -57,7 +58,8 @@ export function renderProfile(v){
  const sexDisplay=declined.has('sex')?'Optou por não informar':(f.sex||'');
  const birthDisplay=declined.has('birthDate')?'Optou por não informar':formatDate(f.birthDate);
  const entrySemester=f.entrySemester||d.derivedEntrySemester||'';
- return '<div class="member-header"><div><p class="geapa-eyebrow">Perfil pessoal</p><p class="simulation-title">'+escape(v.everydayName||v.socialName||f.nickname||f.preferredName||v.displayLabel)+'</p><p class="member-subtitle">'+escape([v.fullName||v.displayLabel,v.institutionalCode,'Dados cadastrais e solicitações de correção'].filter(Boolean).join(' · '))+'</p></div><div class="profile-header-actions">'+profileStatusBadge(comp,incomplete)+(canEdit?'<button class="primary-button compact-button" type="button" data-profile-edit>Editar perfil</button>':'')+'</div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div>'+banner+phoneConfirmCard+
+ const subtitleText=isEgress?'Consulta cadastral (Egresso) · Somente leitura cadastral; autogestão de privacidade abaixo':'Dados cadastrais e solicitações de correção';
+ return '<div class="member-header"><div><p class="geapa-eyebrow">Perfil pessoal</p><p class="simulation-title">'+escape(v.everydayName||v.socialName||f.nickname||f.preferredName||v.displayLabel)+'</p><p class="member-subtitle">'+escape([v.fullName||v.displayLabel,v.institutionalCode,subtitleText].filter(Boolean).join(' · '))+'</p></div><div class="profile-header-actions">'+profileStatusBadge(comp,incomplete)+(canEdit?'<button class="primary-button compact-button" type="button" data-profile-edit>Editar perfil</button>':'')+'</div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div>'+banner+phoneConfirmCard+
  '<div class="geapa-profile-sections">'+
  '<section class="geapa-profile-card"><h3 class="profile-section-title">1. Identificação</h3><dl class="summary-grid">'+(v.givenNames?item('Nome(s)',v.givenNames)+(Object.hasOwn(v,'familyNames')?item('Sobrenome(s)',v.familyNames||'Não possui (monônimo)'):''):'')+item('Nome completo',v.fullName||v.displayLabel)+(v.socialName||f.socialName?item('Nome social',v.socialName||f.socialName):'')+item('Apelido',f.nickname||'Não informado')+(f.preferredName?item('Nome de preferência (legado)',f.preferredName):'')+item('Código GEAPA',v.institutionalCode||'Aguardando atribuição institucional')+item('CPF',d.cpf)+'</dl></section>'+
  '<section class="geapa-profile-card"><h3 class="profile-section-title">2. Informações acadêmicas</h3><dl class="summary-grid">'+item('RGA',d.rga)+item('Instituição de ensino',d.courseInstitution||'Não informado')+item('Campus',d.courseCampus||'Não informado')+item('Curso',d.courseLabel)+item('Semestre de ingresso acadêmico',entrySemester)+(f.academicReference?item('Referência acadêmica',f.academicReference):'')+'</dl></section>'+
@@ -147,7 +149,11 @@ export function profilePatch(entries,details){
  return patch;
 }
 export function bindProfile(target,v,{save,reload,readCorrections,writeCorrections,isCurrent=()=>true}){
- let disposeCorrections=()=>{},disposeManifestations=()=>{},geoHandle=null;const corrections=()=>{disposeCorrections();disposeCorrections=bindCorrections(target,v,{read:readCorrections,write:writeCorrections,isCurrent});disposeManifestations();disposeManifestations=globalThis.PortalDocumentManifestations?.mountMemberManifestations?.(target,{isCurrent})||(()=>{});};
+ const isEgress=typeof document!=='undefined'&&document.getElementById('estado-acesso')?.dataset?.accessState==='egresso';
+ let pendingFocus=String(globalThis.__geapaFocusProfileSection||'');
+ if(pendingFocus)delete globalThis.__geapaFocusProfileSection;
+ let disposeCorrections=()=>{},disposeManifestations=()=>{},disposePrivacy=()=>{},geoHandle=null;
+ const corrections=()=>{disposeCorrections();disposeCorrections=isEgress?(()=>{}):bindCorrections(target,v,{read:readCorrections,write:writeCorrections,isCurrent});disposeManifestations();disposeManifestations=globalThis.PortalDocumentManifestations?.mountMemberManifestations?.(target,{isCurrent})||(()=>{});disposePrivacy();disposePrivacy=globalThis.PortalPrivacySelf?.mountMemberPrivacySection?.(target,{isCurrent,focusSection:pendingFocus,onProfileSync:reload})||(()=>{});pendingFocus='';};
  function message(text){const el=target.querySelector('#profile-persistent-feedback');if(el){el.hidden=false;el.textContent=text;}}
  function bindViewButtons(){
   target.querySelectorAll('[data-profile-edit]').forEach(btn=>btn.addEventListener('click',edit));
@@ -163,7 +169,7 @@ export function bindProfile(target,v,{save,reload,readCorrections,writeCorrectio
  }
  function show(){if(!isCurrent())return;geoHandle?.destroy?.();geoHandle=null;target.dataset.editing='false';target.innerHTML=renderProfile(v);bindViewButtons();corrections();}
  function edit(){
-  if(!isCurrent())return;disposeCorrections();disposeManifestations();target.dataset.editing='true';target.innerHTML=profileEditHtml(v);
+  if(!isCurrent())return;disposeCorrections();disposeManifestations();disposePrivacy();target.dataset.editing='true';target.innerHTML=profileEditHtml(v);
   const form=target.querySelector('form');
   target.querySelector('[data-profile-cancel]').addEventListener('click',show);
   target.querySelector('[data-use-auth-email]')?.addEventListener('click',ev=>{
