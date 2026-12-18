@@ -805,7 +805,7 @@
 }
 
 .privacy-self-feedback[data-state='error'] {
-  color: var(--geapa-p-red-700);
+  color: var(--geapa-status-error-fg);
 }
 
 .privacy-history-list,

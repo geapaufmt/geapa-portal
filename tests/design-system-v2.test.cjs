@@ -333,3 +333,11 @@ test('Etapa 3.1: centralização global compartilhada, margens responsivas 32/24
   const doc = read('docs/DESIGN-SYSTEM.md');
   assert(doc.includes('32px') && doc.includes('24px') && doc.includes('16px'));
 });
+
+test('SET-03 guardrails: @media print restores light print tokens and portal-design keeps :where specificity for secondary/danger/disabled buttons', () => {
+  const tokensCss = read('src/styles/tokens.css');
+  assert(/@media\s+print\s*\{[\s\S]*:root\[data-theme="dark"\]/m.test(tokensCss), 'tokens.css must force light print tokens under @media print');
+
+  const portalDesignCss = read('src/styles/portal-design.css');
+  assert(/\.geapa-page button:where\(:not\(/.test(portalDesignCss), 'portal-design.css must use :where() so .secondary-button, .danger-button, and :disabled keep higher specificity');
+});

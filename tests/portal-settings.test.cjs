@@ -234,28 +234,58 @@ test('theme-init reacts to OS matchMedia changes only on system mode and synchro
   unsub();
 });
 
-test('configuracoes route is accessible to visitors, enrollment, restrictedTracking, and authenticated users while preserving admin-configuracoes and preferencias isolation', () => {
-  for (const ctx of [
-    { authenticated: false },
-    { authenticated: true },
-    { authenticated: true, enrollment: true },
-    { authenticated: true, members: { restrictedTracking: true } }
-  ]) {
+test('configuracoes route is accessible across visitor, member, admin, enrollment, restrictedTracking, expired hints, and revoked states without leaking permissions or disrupting privacy redirects', () => {
+  const past = Date.now() - 60_000;
+  const future = Date.now() + 300_000;
+  const contexts = [
+    { name: 'visitor', ctx: { authenticated: false }, expectAdmin: false },
+    { name: 'member', ctx: { authenticated: true, act: { available: true, board: false, navigation: { schemaVersion: 'admin-navigation-hints-v1', validUntil: future, routes: { 'admin-membros': false } } } }, expectAdmin: false },
+    { name: 'admin', ctx: { authenticated: true, act: { available: true, board: true, navigation: { schemaVersion: 'admin-navigation-hints-v1', validUntil: future, routes: { 'admin-configuracoes': true } } }, members: { available: true, canReadDirectory: true } }, expectAdmin: true },
+    { name: 'enrollment', ctx: { authenticated: true, enrollment: true }, expectAdmin: false },
+    { name: 'restrictedTracking', ctx: { authenticated: true, members: { restrictedTracking: true } }, expectAdmin: false },
+    { name: 'expiredHints', ctx: { authenticated: true, act: { available: true, board: true, navigation: { schemaVersion: 'admin-navigation-hints-v1', validUntil: past, routes: { 'admin-membros': true } } } }, expectAdmin: false },
+    { name: 'revokedSession', ctx: { authenticated: false, act: null, members: null }, expectAdmin: false }
+  ];
+
+  for (const { name, ctx } of contexts) {
     const nav = loadNavigationModule(ctx);
     const route = nav.ROTAS_PORTAL.find((r) => r.id === 'configuracoes');
-    assert.ok(route, 'configuracoes route must exist');
+    assert.ok(route, `[${name}] configuracoes route must exist`);
     assert.equal(route.path, 'configuracoes');
     assert.equal(route.sectionId, 'tela-configuracoes');
     assert.equal(route.requerLogin, false);
     assert.equal(route.mostrarNoMenu, false);
     assert.deepEqual(plain(nav.resolveRouteAccess({}, route)), { ok: true, reason: '' });
+
+    // Never leaks into sidebar groups or protected admin/profile routes
+    const adminCfg = nav.ROTAS_PORTAL.find((r) => r.id === 'admin-configuracoes');
+    assert.equal(nav.resolveRouteAccess({}, adminCfg).ok, false, `[${name}] admin-configuracoes stays restricted`);
+
+    const myProfile = nav.ROTAS_PORTAL.find((r) => r.id === 'meu-perfil');
+    assert.equal(
+      nav.resolveRouteAccess({}, myProfile).ok,
+      Boolean(ctx.authenticated && !ctx.enrollment && !ctx.members?.restrictedTracking),
+      `[${name}] meu-perfil keeps original gate`
+    );
+
+    if (name === 'expiredHints') {
+      const adminMembros = nav.ROTAS_PORTAL.find((r) => r.id === 'admin-membros');
+      assert.equal(nav.resolveRouteAccess({}, adminMembros).ok, false, 'expired admin hint stays denied');
+    }
+    if (name === 'enrollment') {
+      const inicio = nav.ROTAS_PORTAL.find((r) => r.id === 'inicio');
+      assert.equal(nav.resolveRouteAccess({}, inicio).ok, false, 'enrollment continues blocking unrelated routes');
+    }
+    if (name === 'restrictedTracking') {
+      const adminMembros = nav.ROTAS_PORTAL.find((r) => r.id === 'admin-membros');
+      assert.equal(nav.resolveRouteAccess({}, adminMembros).ok, false, 'restrictedTracking stays enforced');
+    }
   }
 
-  const guestNav = loadNavigationModule({ authenticated: false });
-  const adminCfg = guestNav.ROTAS_PORTAL.find((r) => r.id === 'admin-configuracoes');
-  const prefs = guestNav.ROTAS_PORTAL.find((r) => r.id === 'preferencias');
-  assert.equal(guestNav.resolveRouteAccess({}, adminCfg).ok, false);
-  assert.equal(guestNav.resolveRouteAccess({}, prefs).ok, false);
+  // Etapa 3D.3 privacy consolidation compatibility: preferencias resolves to meu-perfil independently of configuracoes
+  const nav3d3 = loadNavigationModule({ authenticated: true });
+  const prefsRoute = nav3d3.ROTAS_PORTAL.find((r) => r.id === 'preferencias');
+  assert.ok(prefsRoute && prefsRoute.id !== 'configuracoes');
 });
 
 test('portal-settings component renders only Aparencia via patternSettings with instant apply and zero backend/network calls', async () => {

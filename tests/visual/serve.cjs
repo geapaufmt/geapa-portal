@@ -22,8 +22,7 @@ const LOCAL_FIXTURES = new Set([
   '/board.html', '/board-preview.mjs',
   '/members.html', '/members-preview.mjs',
   '/unified.html', '/unified-preview.mjs',
-  '/convergencia-preview.mjs', '/preview.mjs',
-  '/settings-preview.html', '/settings-preview.mjs', '/settings-preview.css', '/settings-theme-init.js'
+  '/convergencia-preview.mjs', '/preview.mjs'
 ]);
 
 const CONVERGENCIA_ALIASES = new Set([

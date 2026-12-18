@@ -385,4 +385,27 @@
     --geapa-shadow-md: 0 8px 22px rgba(0, 0, 0, 0.44);
     --geapa-shadow-lg: 0 20px 48px rgba(0, 0, 0, 0.58);
   }
+
+  /* Impressão e documentos gerados preservam papel claro e tinta escura independente do tema ativo */
+  @media print {
+    :root,
+    :root[data-theme="dark"] {
+      color-scheme: light;
+      --geapa-surface-canvas:   var(--geapa-p-white);
+      --geapa-surface-card:     var(--geapa-p-white);
+      --geapa-surface-subtle:   var(--geapa-p-neutral-50);
+      --geapa-surface-elevated: var(--geapa-p-white);
+      --geapa-text-primary:     var(--geapa-p-neutral-900);
+      --geapa-text-secondary:   var(--geapa-p-neutral-700);
+      --geapa-text-muted:       var(--geapa-p-neutral-700);
+      --geapa-text-heading:     var(--geapa-p-green-900);
+      --geapa-text-link:        var(--geapa-p-green-700);
+      --geapa-border-subtle:    var(--geapa-p-neutral-300);
+      --geapa-border-strong:    var(--geapa-p-neutral-500);
+      --geapa-shadow-xs:        none;
+      --geapa-shadow-sm:        none;
+      --geapa-shadow-md:        none;
+      --geapa-shadow-lg:        none;
+    }
+  }
 }
