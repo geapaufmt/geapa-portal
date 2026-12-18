@@ -1250,6 +1250,22 @@
       "generated": "build/typescript/member-manifestations-section.mjs"
     },
     {
+      "url": "/assets/act-ui/privacy-self-client.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/privacy-self-client.mjs"
+    },
+    {
+      "url": "/assets/act-ui/member-privacy-section.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/member-privacy-section.mjs"
+    },
+    {
       "url": "/assets/act-ui/admin-navigation.mjs",
       "environments": [
         "dev",

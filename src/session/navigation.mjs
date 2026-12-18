@@ -122,7 +122,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
     rota('certificados', 'Meus certificados', 'app/certificados', 'meu-vinculo', 70, 'tela-placeholder', 'view-placeholder', true, LOGADOS, ['certificados:ver_proprios'], 'Certificados próprios emitidos ou liberados.', 'placeholder'),
     rota('inscricoes', 'Minhas inscrições', 'app/inscricoes', 'meu-vinculo', 80, 'tela-placeholder', 'view-placeholder', true, LOGADOS, ['inscricoes:ver_proprias'], 'Inscrições próprias em atividades e processo seletivo.', 'placeholder'),
     rota('participacoes', 'Minhas participações', 'app/participacoes', 'meu-vinculo', 90, 'tela-placeholder', 'view-placeholder', true, LOGADOS, ['participacoes:ver_proprias'], 'Participações próprias em atividades permitidas.', 'placeholder'),
-    rota('preferencias', 'Preferências de comunicação', 'app/preferencias', 'meu-vinculo', 100, 'tela-placeholder', 'view-placeholder', true, LOGADOS, ['comunicacoes:preferencias_proprias'], 'Preferências de comunicação e consentimentos.', 'placeholder'),
+    rota('preferencias', 'Preferências de comunicação', 'app/preferencias', 'meu-vinculo', 100, 'tela-placeholder', 'view-placeholder', false, LOGADOS, ['comunicacoes:preferencias_proprias'], 'Preferências de comunicação e privacidade consolidadas em Meu perfil.', 'implementado', false),
 
     rota('atividades', 'Próximas atividades', 'atividades', 'agenda', 10, 'tela-atividades', 'view-atividades', false, PUBLICO, [], 'Atividades futuras ou em andamento, filtradas conforme vínculo e permissões.', 'implementado'),
     rota('historico-atividades', 'Histórico de atividades', 'agenda/historico-atividades', 'agenda', 20, 'tela-atividades', 'view-atividades', true, [PERFIS.MEMBRO, PERFIS.DIRETORIA, PERFIS.SECRETARIA, PERFIS.COMUNICACAO, PERFIS.CONSELHO, PERFIS.ADMIN], [], 'Histórico interno de atividades realizadas, com filtros por ciclo, semestre, tipo e eixo. Participações externas ficam em Meu Vínculo.', 'implementado'),
@@ -156,6 +156,8 @@ import {accessIsPending} from './bootstrap-state.mjs';
     'app/meu-cadastro': 'meu-perfil',
     cadastro: 'meu-perfil',
     perfil: 'meu-perfil',
+    preferencias: 'meu-perfil',
+    'app/preferencias': 'meu-perfil',
     justificativas: 'frequencia',
     'app/justificativas': 'frequencia',
     atividades: 'atividades',
@@ -278,6 +280,15 @@ import {accessIsPending} from './bootstrap-state.mjs';
     var idRota = obterRotaPorHash();
 
     if (['app/minhas-funcoes','minhas-funcoes','app/minha-diretoria','minha-diretoria'].includes(hashBruto)) { irPara('minha-atuacao',{atualizarHash:true,substituirHash:true}); return; }
+    if (hashBruto === 'app/preferencias' || hashBruto === 'preferencias') {
+      global.__geapaFocusProfileSection = 'privacidade';
+      irPara('meu-perfil', {
+        atualizarHash: true,
+        substituirHash: true,
+        motivo: 'preferencias-consolidadas'
+      });
+      return;
+    }
     if (hashBruto === 'app/justificativas' || hashBruto === 'justificativas') {
       irPara('frequencia', {
         atualizarHash: true,
@@ -299,6 +310,11 @@ import {accessIsPending} from './bootstrap-state.mjs';
   }
 
   function irPara(idRota, opcoes) {
+    var idBruto = String(idRota || '').trim();
+    if (idBruto === 'preferencias' || idBruto === 'app/preferencias') {
+      global.__geapaFocusProfileSection = 'privacidade';
+      opcoes = Object.assign({}, opcoes || {}, { atualizarHash: true, substituirHash: true });
+    }
     var rota = resolverRota(idRota);
     var anterior = rotaAtual;
     var detalhes = opcoes || {};
@@ -891,6 +907,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
 
   function normalizarIdRota(idRota) {
     var id = String(idRota || '').trim();
+    if (id === 'preferencias' || id === 'app/preferencias') return 'meu-perfil';
     if (/^(?:documentos|normas)\/(?:[a-z0-9][a-z0-9_-]{1,62}[a-z0-9])?$/i.test(id)) return 'normas';
     if(id==='admin/ciclos-semestres'||id==='admin/vigencias/ciclos')return 'admin-ciclos-semestres';
     if(id==='admin/diretoria-competencias')return 'diretoria-competencias';

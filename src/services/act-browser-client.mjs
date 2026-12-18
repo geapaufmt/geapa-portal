@@ -1,5 +1,6 @@
 import {createInstitutionalEditor} from '../act-ui/institutional-editor-client.mjs';
 import {createDocumentManifestationsClient} from '../act-ui/document-manifestations-client.mjs';
+import {createPrivacySelfClient} from '../act-ui/privacy-self-client.mjs';
 import {trackInFlight} from './errors.mjs';
 import {devAppCheck as institutionalAppCheck} from './dev-app-check.mjs';
 import {deploymentProfile as deployment} from '../deployment-profile.mjs';
@@ -66,6 +67,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
  const editorialEditor=createInstitutionalEditor({auth,storage,config:specializedReadersConfig,projectId:PROJECT,endpoint:deployment.endpoint,attest:()=>institutionalAppCheck(db.app,specializedReadersConfig.siteKey),fetchImpl,mode:'editorial'});
  const institutionalRegistry=createInstitutionalEditor({auth,storage,config:specializedReadersConfig,projectId:PROJECT,endpoint:deployment.endpoint,attest:()=>institutionalAppCheck(db.app,specializedReadersConfig.siteKey),fetchImpl,mode:'registry'});
  const documentManifestations=createDocumentManifestationsClient({auth,config:specializedReadersConfig,projectId:PROJECT,endpoint:deployment.endpoint,attest:()=>institutionalAppCheck(db.app,specializedReadersConfig.siteKey),fetchImpl});
+ const privacySelf=createPrivacySelfClient({auth,config:specializedReadersConfig,projectId:PROJECT,endpoint:deployment.endpoint,attest:()=>institutionalAppCheck(db.app,specializedReadersConfig.siteKey),fetchImpl});
  const memberNode=createMemberNode({auth,db,storage,config:memberNodeConfig,fetchImpl});
  const controlledSave=createControlledSave({auth,db,storage,fetchImpl});
  const flowCommands=createControlledSave({auth,db,storage,fetchImpl,flowOperations:actFlowContracts});
@@ -116,7 +118,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
  async function saveChamada(payload){const t=auth.capture(),v=generations.get(payload.idAtividade);if(!v||v.uid!==t.uid||v.generation!==t.generation)fail('STALE_AUTHORIZATION');const answer=await flowCommands.execute('/atividades/chamada/salvar',payload,{collectionRevision:v.revision})||await execute('chamada:'+payload.idAtividade,payload,operationId=>request('core.act.portal-prepare.v13',{operationId,payload,collectionRevision:v.revision}));auth.assert(t);if(answer.businessState==='COMMIT_APPLIED'&&Number.isInteger(answer.result?.collectionRevision))generations.set(payload.idAtividade,{...v,revision:answer.result.collectionRevision});return answer;}
  function legacyResult(answer){if(answer.receipt?.state==='FAILED')return actDomainFailure({code:answer.receipt.code==='REVISION_CONFLICT'?'STALE_REVISION':'FORBIDDEN'});if(answer.businessState==='REJECTED')return actDomainFailure(answer.error);if(answer.businessState!=='COMMIT_APPLIED')return {ok:false,errorCode:'COMMAND_PENDING',message:'Aguardando confirmação da operação. Tente novamente para consultar o mesmo envio.'};return {ok:true,data:answer.result,...(answer.projection?.state==='PENDING'?{projection:answer.projection}:{})};}
  const directReaders=createDirectReaders({auth,db,sdk,record:v=>{if(projectionRecoveryConfig.enabled)console.info(JSON.stringify({stage:'DIRECT_READER_DEV',...v}));if(typeof window!=='undefined'){const rows=window.__geapaReadTimings||(window.__geapaReadTimings=[]);rows.push({...v,at:Date.now()});if(rows.length>30)rows.shift();}}});
- if(typeof document!=='undefined'&&typeof document.addEventListener==='function')document.addEventListener('portal:institutional-parameter-updated',()=>{directReaders.clear();specializedReaders.clearCache?.();});
+ if(typeof document!=='undefined'&&typeof document.addEventListener==='function'){document.addEventListener('portal:institutional-parameter-updated',()=>{directReaders.clear();specializedReaders.clearCache?.();});document.addEventListener('portal:privacy-self-updated',()=>{directReaders.clear();specializedReaders.clearCache?.();});}
  const activityReader=createActivityReader({auth,db,sdk,root:ROOT,request});
  const ownRecovery=createOwnRecovery({auth,repair:view=>request('core.members.own-read.v13',{view}),read:()=>directReaders.read('self',true)});
  const memberOperations=createMemberOperations({request,execute,auth,read:async(route,params)=>{if(route==='/admin/ingressos-membros/aprovacao')return memberNode.approval(params);if(route==='/admin/ingressos-membros/rga')return memberNode.inspectRga(params);const skipDirect=globalThis.PortalDocumentManifestations?.isBlocked?.()===true&&route==='/admin/ingressos-membros/catalogos';const direct=skipDirect?null:await directReaders.route(route,params,async()=>{const result=await request('core.members.portal-read.v13',{route,params});need(result?.ok===true);});return direct||request('core.members.portal-read.v13',{route,params});}});
@@ -142,6 +144,8 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
   if(route==='/documentos/manifestacoes/historico'){exact(params,[]);return {ok:true,data:await documentManifestations.history()};}
   if(route==='/documentos/manifestacoes/arquivo'){exact(params,['instrumentId','versionId','fileId']);return {ok:true,data:await documentManifestations.attachment(params)};}
   if(route==='/admin/gestao-institucional/manifestacoes/resumo'){exact(params,[]);return {ok:true,data:await documentManifestations.summary()};}
+  if(route==='/privacidade/resumo'){exact(params,[]);return {ok:true,data:await privacySelf.summary()};}
+  if(route==='/privacidade/exportar'){exact(params,[]);return {ok:true,data:await privacySelf.exportData()};}
   if(route==='/meu-vinculo/notificacoes/leitura')fail('CONTRACT_NOT_AVAILABLE');
   const isDirectCycleCandidate=['/atividades/listar','/atividades/bundle','/atividades/detalhes-preload','/admin/atividades'].includes(route)&&(params?.catalogOnly===true||((params?.cycleId||params?.unclassified===true)&&!Object.hasOwn(params,'pageSize')&&!params.cursor&&!params.search&&!params.texto&&!params.semesterId&&!params.order&&!params.pageSize&&!params.statusOperacional&&!params.statusPublicacao&&!params.visibilidade&&!params.modelo&&!params.tipo&&!params.subtipo&&!params.pendencia&&!params.modo&&!params.filtros));
   const skipDirectForBlockedTerms=globalThis.PortalDocumentManifestations?.isBlocked?.()===true&&['/admin/atividades','/atividades/listar','/atividades/bundle','/admin/ingressos-membros/catalogos'].includes(route);
@@ -234,6 +238,9 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
  async function apiPost(route,params={}){
   if(route==='/meu-vinculo/notificacoes/leitura')return specializedReaders.read({route,params});
   if(route==='/documentos/manifestacoes/registrar'){const q=JSON.parse(params.payload);return {ok:true,data:await documentManifestations.record(q)};}
+  if(route==='/privacidade/preferencias'){const q=JSON.parse(params.payload);return {ok:true,data:await privacySelf.updatePreferences(q)};}
+  if(route==='/privacidade/imagem'){const q=JSON.parse(params.payload);return {ok:true,data:await privacySelf.recordImageManifestation(q)};}
+  if(route==='/privacidade/apresentacoes/revogar'){const q=JSON.parse(params.payload);return {ok:true,data:await privacySelf.revokePresentationAvailability(q)};}
   if(route==='/admin/pessoas/contas'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);return {ok:true,data:await memberNode.binding(q.phase,q.payload)};}
   if(route==='/admin/ingressos-membros/cursos/salvar'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);need(['preview','execute','status'].includes(q.phase));return {ok:true,data:await memberNode.courseCatalog(q.phase,q.payload)};}
   if(route==='/admin/gestao-institucional/governanca/editar'){const q=JSON.parse(params.payload);exact(q,['phase','payload']);need(['preview','execute','status','document','attachment'].includes(q.phase));return {ok:true,data:await institutionalGovernance.run(q.phase,q.payload)};}
