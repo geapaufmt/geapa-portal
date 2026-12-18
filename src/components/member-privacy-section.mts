@@ -306,6 +306,7 @@ export function mountMemberPrivacySection(
   const valid = () => active && isCurrent() && target.contains(section);
   const host = globalThis as unknown as {
     PortalDevContext?: { identityScope?: string | null };
+    PortalGeapaConfig?: { firebase?: { projectId?: string } };
     PortalGeapaApi?: {
       apiGet: (r: string, p?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown; message?: string; errorCode?: string }>;
       apiPost: (r: string, p?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown; message?: string; errorCode?: string }>;
@@ -313,7 +314,13 @@ export function mountMemberPrivacySection(
   };
 
   function runWrite(slot: string, route: string, intentBody: Record<string, unknown>) {
-    const scopeKey = host.PortalDevContext?.identityScope || latestData?.subject?.idPessoa || 'session';
+    const projectScope =
+      host.PortalGeapaConfig?.firebase?.projectId ||
+      (typeof location !== 'undefined' && location.host ? location.host : 'portal');
+    const personScope = latestData?.subject?.idPessoa;
+    const scopeKey = personScope
+      ? `${projectScope}:${personScope}`
+      : host.PortalDevContext?.identityScope || 'session';
     return executePrivacyWriteWithJournal({
       scopeKey,
       slot,
