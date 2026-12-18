@@ -45,6 +45,24 @@ test('3D.4 routes, subtab, assets and essential SELF allowlist are wired coheren
   const urls = new Set((assets.assets || assets).map(e => e.url));
   a.ok(urls.has('/assets/act-ui/privacy-governance-client.mjs'));
   a.ok(urls.has('/assets/act-ui/admin-privacy-governance.mjs'));
+
+  for (const variantRel of [
+    'src/services/act-browser-client.mjs',
+    'config/variants/dev/src/services/act-browser-client.mjs'
+  ]) {
+    const clientSrc = fs.readFileSync(path.join(ROOT, variantRel), 'utf8');
+    for (const needle of [
+      'createPrivacyGovernanceClient',
+      '/privacidade/solicitacoes',
+      '/admin/gestao-institucional/privacidade/resumo',
+      '/admin/gestao-institucional/privacidade/solicitacoes/criar',
+      '/admin/gestao-institucional/privacidade/solicitacoes/atualizar',
+      '/admin/gestao-institucional/privacidade/incidentes/criar',
+      '/admin/gestao-institucional/privacidade/incidentes/atualizar'
+    ]) {
+      a.ok(clientSrc.includes(needle), `${variantRel} missing ${needle}`);
+    }
+  }
 });
 
 test('createPrivacyGovernanceClient enforces project/endpoint pinning, App Check and error codes', async () => {
