@@ -88,6 +88,7 @@ export type PrivacySelfSummary = {
     cycleId: string;
     title: string;
     isCurrentSubmission: boolean;
+    isPublishedSubmission?: boolean;
     originalAuthorized: boolean;
     effectiveAuthorized: boolean;
     effectiveStatus: 'AUTHORIZED' | 'REVOKED' | 'DECLINED';
@@ -102,6 +103,7 @@ export type PrivacySelfSummary = {
     canRevoke: boolean;
     publicMaterialActive?: boolean;
   }>;
+  presentationAuthorizationsTruncated?: boolean;
   communicationPreferences: {
     revision: number;
     profileRevision: number;
@@ -221,7 +223,7 @@ export function createPrivacySelfClient({
         categories: Record<string, boolean>;
         channels: Record<string, boolean>;
       };
-      confirmPhone?: boolean;
+      confirmPhone?: { expectedPhone: string; expectedProfileRevision: number };
     }) => {
       if (writing) fail('COMMAND_PENDING');
       writing = true;
