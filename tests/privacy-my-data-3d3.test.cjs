@@ -17,6 +17,7 @@ function sampleSummary(overrides = {}) {
       institutionalCode: 'GEAPA-000901',
       state: 'MEMBRO_EFETIVO',
       displayName: 'Titular Sintético',
+      phone: '+5566999990001',
       ...(overrides.subject || {})
     },
     directoryPreferences: {
@@ -85,6 +86,7 @@ function sampleSummary(overrides = {}) {
         revocationId: 'rev00001'
       }
     ],
+    presentationAuthorizationsTruncated: Boolean(overrides.presentationAuthorizationsTruncated),
     communicationPreferences: {
       revision: 0,
       profileRevision: 1,
@@ -427,4 +429,89 @@ test('3D.3-06 & 3D.3-03 Profile EGRESSO read-only mode & DEV/PROD act-browser-cl
   a.equal(opens, closes, 'member-flows.css braces must stay balanced');
   a.ok(css.includes('min-inline-size: 0;'));
   a.ok(css.includes('minmax(min(100%, 300px), 1fr)'));
+});
+
+test('3D.3-R Portal UX: single communications editor, bound phone confirmation, published submission labels & PILOT_DISABLED callout', async () => {
+  const prodProfile = await import(pathToFileURL(path.join(ROOT, 'src/session/profile.mjs')));
+  a.equal(
+    fs.readFileSync(path.join(ROOT, 'config/variants/dev/src/session/profile.mjs'), 'utf8'),
+    fs.readFileSync(path.join(ROOT, 'src/session/profile.mjs'), 'utf8'),
+    'PROD and DEV profile.mjs must remain byte-for-byte identical'
+  );
+  const baseProfile = {
+    idPessoa: 'PES_EF',
+    displayLabel: 'Membro Ativo',
+    institutionalCode: 'GEAPA-000903',
+    authEmail: 'ativo@example.invalid',
+    profileDetails: {
+      cpf: '***.***.***-00',
+      rga: '20241100001',
+      courseLabel: 'Agronomia',
+      courseInstitution: 'UFMT',
+      courseCampus: 'Sinop',
+      missing: [],
+      completeness: { status: 'COMPLETE', essentialMissing: [], complementaryMissing: [] },
+      editableFields: ['contactEmail', 'phone', 'optionalCommunications'],
+      fields: { contactEmail: 'ativo@example.invalid', phone: '+5566999990003', optionalCommunications: true }
+    }
+  };
+  const viewHtml = prodProfile.renderProfile(baseProfile);
+  a.ok(viewHtml.includes('data-open-privacy-comms'));
+  a.ok(viewHtml.includes('Gerenciar em Privacidade e Meus Dados'));
+
+  const editHtml = prodProfile.profileEditHtml(baseProfile);
+  a.equal(editHtml.includes('name="optionalCommunications"'), false);
+
+  const patch = prodProfile.profilePatch([['optionalCommunications', 'true'], ['contactEmail', 'ativo@example.invalid']], baseProfile.profileDetails);
+  a.equal(Object.hasOwn(patch, 'optionalCommunications'), false);
+
+  const mod = await import(pathToFileURL(path.join(ROOT, 'dist/prod/assets/act-ui/member-privacy-section.mjs')));
+  const html = mod.renderMemberPrivacyHtml(sampleSummary({
+    subject: { phone: '+5566999990003' },
+    presentationAuthorizationsTruncated: true,
+    presentationAuthorizations: [
+      {
+        presentationId: 'APR_PUB',
+        unitId: 'APU_PUB',
+        submissionId: 'SUB_PUB_1',
+        cycleId: 'CYC_2026_1',
+        title: 'Apresentacao Publicada',
+        isCurrentSubmission: false,
+        isPublishedSubmission: true,
+        recordedAt: '2026-08-10T15:00:00.000Z',
+        originalAuthorized: true,
+        effectiveAuthorized: true,
+        effectiveStatus: 'AUTHORIZED',
+        meaning: 'PUBLIC_MATERIAL_AVAILABILITY_GRANTED',
+        canRevoke: true
+      }
+    ]
+  }));
+  a.ok(html.includes('+5566999990003'));
+  a.ok(html.includes('Confirmar +5566999990003 para comunicações'));
+  a.ok(html.includes('Submissão publicada'));
+  a.ok(html.includes('Listagem resumida de apresentações'));
+
+  const clientMod = await import(pathToFileURL(path.join(ROOT, 'dist/prod/assets/act-ui/privacy-self-client.mjs')));
+  const sent = [];
+  const client = clientMod.createPrivacySelfClient({
+    auth: { capture: () => ({ uid: 'UID_1', generation: 1 }), assert() {}, token: async () => 'tok' },
+    config: { projectId: 'demo-proj', endpoint: 'https://demo.invalid/cmd', siteKey: 'site' },
+    projectId: 'demo-proj',
+    endpoint: 'https://demo.invalid/cmd',
+    attest: async () => 'appcheck',
+    fetchImpl: async (_url, opts) => {
+      sent.push(JSON.parse(opts.body));
+      return { ok: true, status: 200, json: async () => ({ result: { ok: true, phoneConfirmed: true } }) };
+    }
+  });
+  await client.updatePreferences({
+    operationId: 'a'.repeat(32),
+    confirmPhone: { expectedPhone: '+5566999990003', expectedProfileRevision: 4 }
+  });
+  a.deepEqual(sent[0].request.confirmPhone, { expectedPhone: '+5566999990003', expectedProfileRevision: 4 });
+
+  const tsPrivacy = fs.readFileSync(path.join(ROOT, 'src/components/member-privacy-section.mts'), 'utf8');
+  a.ok(tsPrivacy.includes("answer?.errorCode === 'PILOT_DISABLED'"));
+  a.ok(tsPrivacy.includes('Autogestão de privacidade desativada neste ambiente'));
 });

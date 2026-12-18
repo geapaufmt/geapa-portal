@@ -167,15 +167,21 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
             <p class="section-note">Revogar a disponibilização pública de uma apresentação remove sua projeção pública imediatamente, sem afetar outras apresentações suas.</p>
           </div>
         </div>
+        ${data.presentationAuthorizationsTruncated ? callout({ tone: statusToneFor('OPEN', 'common'), title: 'Listagem resumida de apresentações', message: 'Foram carregadas apenas as submissões dentro do limite de leitura da sessão. Para histórico completo de apresentações, contate secretaria.geapaufmt@gmail.com.' }) : ''}
         ${data.presentationAuthorizations.length ? `
           <div class="privacy-pres-list">
             ${data.presentationAuthorizations.map(p => {
+              const subStateLabel = p.isPublishedSubmission
+                ? 'Submissão publicada'
+                : p.isCurrentSubmission === false
+                  ? 'Submissão anterior'
+                  : 'Submissão atual';
               return `
                 <div class="privacy-pres-item" data-submission-id="${esc(p.submissionId)}">
                   <div class="privacy-pres-main">
                     <div>
                       <strong>${esc(p.title)}</strong>
-                      <p class="section-note">Ciclo ${esc(p.cycleId)} · Manifestação em ${esc(formatDateTimePtBr(p.recordedAt, 'Data não informada'))}${p.versionNumber ? ` · Versão ${esc(p.versionNumber)}` : ''}${p.isCurrentSubmission === false ? ' · Submissão anterior' : ''}</p>
+                      <p class="section-note">Ciclo ${esc(p.cycleId)} · Manifestação em ${esc(formatDateTimePtBr(p.recordedAt, 'Data não informada'))}${p.versionNumber ? ` · Versão ${esc(p.versionNumber)}` : ''} · ${esc(subStateLabel)}</p>
                       ${p.revokedAt ? `<p class="section-note">Revogada em ${esc(formatDateTimePtBr(p.revokedAt))}${p.revocationId ? ` · Registro ${esc(p.revocationId.slice(0, 8))}` : ''}</p>` : ''}
                     </div>
                     ${statusBadge(presentationStatusLabel(p.effectiveStatus), statusToneFor(p.effectiveStatus, 'privacy'))}
@@ -203,10 +209,10 @@ export function renderMemberPrivacyHtml(data: PrivacySelfSummary, focusSection =
           ${statusBadge(comm.optionalEnabled ? 'Facultativas ativas' : 'Somente essenciais', statusToneFor(comm.optionalEnabled ? 'OPT_IN' : 'ESSENTIAL_ONLY', 'privacy'))}
         </div>
 
-        ${phoneBlocked ? callout({ tone: statusToneFor('HISTORICAL_UNCONFIRMED', 'privacy'), title: 'Telefone aguardando confirmação do titular', message: 'Seu telefone recuperado de registro histórico está bloqueado para comunicações facultativas até confirmação explícita.' }) : ''}
-        ${phoneBlocked ? `
+        ${phoneBlocked ? callout({ tone: statusToneFor('HISTORICAL_UNCONFIRMED', 'privacy'), title: 'Telefone aguardando confirmação do titular', message: `O telefone cadastrado (${esc(data.subject.phone || 'não informado')}) está bloqueado para comunicações facultativas até confirmação explícita.` }) : ''}
+        ${phoneBlocked && data.subject.phone ? `
           <div class="privacy-self-actions">
-            <button type="button" class="secondary-button compact-button" data-privacy-phone-confirm>${icon('checkCircle', 15)} Confirmar meu telefone para comunicações</button>
+            <button type="button" class="secondary-button compact-button" data-privacy-phone-confirm>${icon('checkCircle', 15)} Confirmar ${esc(data.subject.phone)} para comunicações</button>
           </div>
         ` : ''}
 
@@ -462,12 +468,17 @@ export function mountMemberPrivacySection(
 
     const confirmPhoneBtn = section.querySelector<HTMLButtonElement>('[data-privacy-phone-confirm]');
     confirmPhoneBtn?.addEventListener('click', async () => {
-      if (!host.PortalGeapaApi) return;
+      const expectedPhone = String(data.subject.phone || '').trim();
+      const expectedProfileRevision = Number(data.communicationPreferences.profileRevision || 0);
+      if (!host.PortalGeapaApi || !expectedPhone) return;
       confirmPhoneBtn.disabled = true;
       setFeedback('Confirmando telefone cadastral…');
       try {
         const answer = await runWrite('phone-confirm', '/privacidade/preferencias', {
-          confirmPhone: true
+          confirmPhone: {
+            expectedPhone,
+            expectedProfileRevision
+          }
         });
         if (!valid()) return;
         if (!answer?.ok) {
@@ -560,6 +571,10 @@ export function mountMemberPrivacySection(
       const answer = await host.PortalGeapaApi.apiGet('/privacidade/resumo', {});
       if (!valid()) return;
       if (!answer?.ok || !answer.data) {
+        if (answer?.errorCode === 'PILOT_DISABLED') {
+          section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3>${callout({ tone: statusToneFor('OPEN', 'common'), title: 'Autogestão de privacidade desativada neste ambiente', message: 'Os controles autônomos de privacidade ainda não estão habilitados neste ambiente. Para solicitações de direitos do titular (LGPD, art. 18), entre em contato pelo canal oficial secretaria.geapaufmt@gmail.com.' })}`;
+          return;
+        }
         section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3><p class="section-note">${esc(answer?.message || 'Controles de privacidade temporariamente indisponíveis.')}</p>`;
         return;
       }
