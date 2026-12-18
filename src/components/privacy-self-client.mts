@@ -416,8 +416,13 @@ export function clearPrivacyOperationJournals(): void {
   } catch {}
 }
 
-if (typeof document !== 'undefined' && typeof document.addEventListener === 'function') {
-  document.addEventListener('portal:act-session-cleared', clearPrivacyOperationJournals);
+// Pending privacy journals remain persisted and isolated by project/UID scope across session clears or re-authentication.
+
+function normalizePrivacyJournalScope(scopeKey: string): string {
+  const raw = String(scopeKey || 'session').trim() || 'session';
+  const parts = raw.split(':');
+  const stable = parts.length >= 3 && /^\d+$/.test(parts[parts.length - 1] || '') ? parts.slice(0, -1).join(':') : raw;
+  return stable.replace(/[^A-Za-z0-9_.:-]/g, '_');
 }
 
 export type PrivacyApiAnswer = {
@@ -443,7 +448,7 @@ export async function executePrivacyWriteWithJournal({
   invoke: (targetRoute: string, body: Record<string, unknown>) => Promise<PrivacyApiAnswer>;
   generateOperationId?: () => string;
 }): Promise<PrivacyApiAnswer> {
-  const safeScope = String(scopeKey || 'session').replace(/[^A-Za-z0-9_.:-]/g, '_');
+  const safeScope = normalizePrivacyJournalScope(scopeKey);
   const key = `${PRIVACY_JOURNAL_PREFIX}${safeScope}.${slot}`;
   const intentDigest = stableJson({ route, intentBody });
   const existing = readJournal(key);

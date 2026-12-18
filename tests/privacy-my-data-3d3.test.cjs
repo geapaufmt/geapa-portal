@@ -337,4 +337,86 @@ test('3D.3-06 & 3D.3-03 Profile EGRESSO read-only mode & DEV/PROD act-browser-cl
     if (prevLS) Object.defineProperty(globalThis, 'localStorage', prevLS);
     else delete globalThis.localStorage;
   }
+
+  // Pending journal survives portal:act-session-cleared & generation change for same UID, isolated from other UIDs
+  const storeMap = new Map();
+  const prevDoc = Object.getOwnPropertyDescriptor(globalThis, 'document');
+  const listeners = new Map();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      get length() { return storeMap.size; },
+      key: i => Array.from(storeMap.keys())[i] ?? null,
+      getItem: k => (storeMap.has(k) ? storeMap.get(k) : null),
+      setItem: (k, v) => { storeMap.set(k, String(v)); },
+      removeItem: k => { storeMap.delete(k); }
+    }
+  });
+  Object.defineProperty(globalThis, 'document', {
+    configurable: true,
+    value: {
+      addEventListener: (ev, fn) => {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      dispatchEvent: ev => {
+        for (const fn of listeners.get(ev?.type) || []) fn(ev);
+      }
+    }
+  });
+  try {
+    const cacheMod = await import(pathToFileURL(path.join(ROOT, 'src/session/cache-policy.mjs')));
+    const crossOps = [];
+    const tOut = await clientMod.executePrivacyWriteWithJournal({
+      scopeKey: 'proj:uidA:1',
+      slot: 'comms',
+      route: '/privacidade/preferencias',
+      intentBody: { communicationPreferences: { expectedRevision: 0, optionalEnabled: true } },
+      generateOperationId: () => 'd'.repeat(32),
+      invoke: async (_r, b) => {
+        crossOps.push({ who: 'A1', id: b.operationId });
+        return { ok: false, errorCode: 'REQUEST_TIMEOUT', message: 'Timeout' };
+      }
+    });
+    a.equal(tOut.ok, false);
+    globalThis.document.dispatchEvent({ type: 'portal:act-session-cleared' });
+    cacheMod.clearPrivateStorage();
+    a.equal(storeMap.has('geapa.privacy.pending.v1.proj:uidA.comms'), true);
+
+    // Other user B stays isolated with own operationId
+    await clientMod.executePrivacyWriteWithJournal({
+      scopeKey: 'proj:uidB:2',
+      slot: 'comms',
+      route: '/privacidade/preferencias',
+      intentBody: { communicationPreferences: { expectedRevision: 0, optionalEnabled: false } },
+      generateOperationId: () => 'e'.repeat(32),
+      invoke: async (_r, b) => {
+        crossOps.push({ who: 'B2', id: b.operationId });
+        return { ok: true, data: {} };
+      }
+    });
+
+    // Returning user A (generation 2) replays exact 'd'*32 operationId
+    await clientMod.executePrivacyWriteWithJournal({
+      scopeKey: 'proj:uidA:2',
+      slot: 'comms',
+      route: '/privacidade/preferencias',
+      intentBody: { communicationPreferences: { expectedRevision: 0, optionalEnabled: true } },
+      generateOperationId: () => 'f'.repeat(32),
+      invoke: async (_r, b) => {
+        crossOps.push({ who: 'A2', id: b.operationId });
+        return { ok: true, data: { idempotentReplay: true } };
+      }
+    });
+    a.deepEqual(crossOps, [
+      { who: 'A1', id: 'd'.repeat(32) },
+      { who: 'B2', id: 'e'.repeat(32) },
+      { who: 'A2', id: 'd'.repeat(32) }
+    ]);
+  } finally {
+    if (prevLS) Object.defineProperty(globalThis, 'localStorage', prevLS);
+    else delete globalThis.localStorage;
+    if (prevDoc) Object.defineProperty(globalThis, 'document', prevDoc);
+    else delete globalThis.document;
+  }
 });
