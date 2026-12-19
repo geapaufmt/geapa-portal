@@ -8,3 +8,17 @@ test('UI sends existing canonical flow, never mutates through browser storage or
 test('narrative suggestion uses only entered facts and does not assert approval or votes',async()=>{const m=await load(),s=m.suggestMinuteNarrative({date:'2026-11-04',start:'19:00',end:'20:00',location:'Sala sintética',agenda:'Pauta sintética',body:'Não houve deliberação.',decisions:'Sem decisões.',outcomes:'Sem encaminhamentos.',present:['Pessoa teste'],absent:[]});a(s.includes('04/11/2026'));a(s.includes('Pessoa teste'));a(!/aprovad|arquivad|quórum|unânime|ausências/.test(s));});
 
 test('both Hosting variants preserve the authenticated document read phase',()=>{for(const env of ['dev','prod']){const s=fs.readFileSync(p.resolve(__dirname,'../dist/'+env+'/assets/act-command/act-browser-client.mjs'),'utf8');a(s.includes("['preview','execute','status','document','attachment'].includes(q.phase)"),env);}});
+
+test('minute form and document view support Drive folder references without sha256',async()=>{
+ const m=await load();
+ const folderUrl='https://drive.google.com/drive/folders/SYN_FOLDER_01';
+ const withFolder={...record,references:[{label:'Pasta de apoio',url:folderUrl,sha256:'',targetId:null,evidence:'Evidência sintética da pasta'}]};
+ const doc=m.minuteDocument(withFolder);
+ a(doc.includes('Pasta do Google Drive (referência externa)'));
+ a(doc.includes(folderUrl));
+ a(!doc.includes('<dt>SHA-256</dt>'));
+ const form=m.minuteForm({boards:[{id:'B1',name:'Gestão'}]},withFolder);
+ a(form.includes('data-document-link-folder'));
+ a(form.includes('Dispensado para pasta do Drive'));
+ a(form.includes('Adicionar arquivo ou pasta do Drive'));
+});
