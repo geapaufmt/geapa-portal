@@ -214,3 +214,37 @@ test('3D.5-UX: in-flight privacy response is discarded after clearPrivacySelfCac
     restore();
   }
 });
+
+test('3D.5-UX: consecutive keyboard ArrowDown/ArrowUp/Home/End keeps focus on newly active tab and CSS excludes nav tabs from primary button paint', async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="estado-acesso" data-state="BLOCKED"></div><div id="portal-settings-content"></div></body></html>', { url: 'https://example.invalid/#/configuracoes' });
+  const restore = installGlobals(dom);
+  try {
+    dom.window.GeapaTheme = makeThemeApi();
+    globalThis.PortalDevContext = { authenticated: false, enrollment: false, identityScope: null };
+    const { mountPortalSettings } = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-ui/portal-settings.mjs')).href);
+    const root = dom.window.document.getElementById('portal-settings-content');
+    const dispose = mountPortalSettings(root);
+
+    const press = (key) => {
+      const active = dom.window.document.activeElement;
+      active.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
+    };
+
+    root.querySelector('[data-settings-category="aparencia"]').focus();
+    press('ArrowDown');
+    assert.equal(dom.window.document.activeElement?.dataset?.settingsCategory, 'sobre');
+    press('ArrowDown');
+    assert.equal(dom.window.document.activeElement?.dataset?.settingsCategory, 'documentos-publicos');
+    press('End');
+    assert.equal(dom.window.document.activeElement?.dataset?.settingsCategory, 'atendimento-privacidade');
+    press('Home');
+    assert.equal(dom.window.document.activeElement?.dataset?.settingsCategory, 'aparencia');
+
+    const pdCss = fs.readFileSync(path.join(ROOT, 'src/styles/portal-design.css'), 'utf8');
+    assert.equal((pdCss.match(/:not\(\.geapa-settings-nav-btn\)/g) || []).length >= 2, true);
+    dispose();
+  } finally {
+    delete globalThis.PortalDevContext;
+    restore();
+  }
+});

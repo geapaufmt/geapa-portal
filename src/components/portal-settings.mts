@@ -576,9 +576,11 @@ export function mountPortalSettings(target?: HTMLElement | null): () => void {
             : (idx - 1 + buttons.length) % buttons.length;
     const nextBtn = buttons[nextIdx];
     if (nextBtn) {
-      nextBtn.focus();
       const cat = resolveSettingsCategoryFromInput(nextBtn.dataset.settingsCategory || '');
-      if (cat) selectCategory(cat);
+      if (cat) {
+        selectCategory(cat);
+        root.querySelector<HTMLButtonElement>(`[data-settings-category="${cat}"]`)?.focus();
+      }
     }
   };
 
