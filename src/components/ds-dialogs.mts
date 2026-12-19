@@ -146,6 +146,14 @@ export function openDetailDialog(modal: HTMLElement, onClose: () => void = () =>
   const key = (e: KeyboardEvent) => {
     if (modal.hidden || [...dialogs.keys()].filter((el) => !el.hidden).at(-1) !== modal) return;
     if (e.key === 'Escape') {
+      const openOpt = modal.querySelector<HTMLDetailsElement>('[data-geapa-options][open]');
+      if (openOpt) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        openOpt.open = false;
+        openOpt.querySelector<HTMLElement>('summary')?.focus();
+        return;
+      }
       e.preventDefault();
       e.stopImmediatePropagation();
       closeDetailDialog(modal);
