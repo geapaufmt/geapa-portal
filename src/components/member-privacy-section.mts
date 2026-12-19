@@ -168,6 +168,13 @@ function renderRequestsBlock(
               ${(Object.keys(TITULAR_REQUEST_LABELS) as TitularRequestType[]).map(k => `<option value="${k}">${esc(TITULAR_REQUEST_LABELS[k])}</option>`).join('')}
             </select>
           </label>
+          <label>Formato / prazo (Art. 19)
+            <select name="deadlineMode">
+              <option value="COMPLETE_15_DAYS">Declaração completa (até 15 dias)</option>
+              <option value="SIMPLIFIED_IMMEDIATE">Formato simplificado imediato (acesso/informação)</option>
+              <option value="OTHER_RIGHT_15_DAYS">Demais direitos (referência 15 dias)</option>
+            </select>
+          </label>
           <label>Fluxo relacionado
             <select name="reusedExistingFlow">
               <option value="NONE">Atendimento administrativo específico</option>
@@ -785,8 +792,14 @@ export function mountMemberPrivacySection(
       if (submitBtn) submitBtn.disabled = true;
       setFeedback('Registrando solicitação formal de direitos do titular (Art. 18)…');
       try {
+        const reqType = String(fd.get('requestType') || 'ACCESS');
+        const rawMode = String(fd.get('deadlineMode') || '');
+        const deadlineMode = rawMode === 'SIMPLIFIED_IMMEDIATE' && ['ACCESS', 'TREATMENT_INFO'].includes(reqType)
+          ? 'SIMPLIFIED_IMMEDIATE'
+          : (rawMode === 'COMPLETE_15_DAYS' || rawMode === 'OTHER_RIGHT_15_DAYS' ? rawMode : (reqType === 'ACCESS' ? 'COMPLETE_15_DAYS' : 'OTHER_RIGHT_15_DAYS'));
         const answer = await runWrite('titular-request', '/privacidade/solicitacoes', {
-          requestType: String(fd.get('requestType') || 'ACCESS'),
+          requestType: reqType,
+          deadlineMode,
           subjectSummary: String(fd.get('subjectSummary') || '').trim(),
           preferredChannel: String(fd.get('preferredChannel') || '').trim(),
           reusedExistingFlow: String(fd.get('reusedExistingFlow') || 'NONE'),

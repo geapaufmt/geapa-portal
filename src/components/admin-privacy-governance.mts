@@ -263,7 +263,8 @@ export function mountAdminPrivacyGovernance(): () => void {
               <label>Prazo aplicável (Art. 19 LGPD)
                 <select name="deadlineMode" required>
                   <option value="COMPLETE_15_DAYS">Declaração completa — 15 dias</option>
-                  <option value="SIMPLIFIED_IMMEDIATE">Formato simplificado imediato</option>
+                  <option value="SIMPLIFIED_IMMEDIATE">Formato simplificado imediato (1 dia útil)</option>
+                  <option value="OTHER_RIGHT_15_DAYS">Demais direitos (referência 15 dias)</option>
                 </select>
               </label>
               <label>Reaproveitamento de fluxo existente
@@ -502,7 +503,7 @@ export function mountAdminPrivacyGovernance(): () => void {
                 <select name="responsibleRole" required>
                   <option value="DIRETOR_ADMINISTRATIVO">Diretoria Administrativa</option>
                   <option value="PRESIDENCIA">Presidência</option>
-                  <option value="DIRETOR_RECURSOS_HUMANOS">Diretoria de RH</option>
+                  <option value="DIRETORIA_COLEGIADA">Diretoria Colegiada</option>
                 </select>
               </label>
             </div>
@@ -743,9 +744,16 @@ export function mountAdminPrivacyGovernance(): () => void {
     }
     if (!summary) return;
 
+    const canManageIncidents = summary.permissions ? summary.permissions.canManageIncidents === true : true;
+    const canCreateRequests = summary.permissions ? summary.permissions.canCreateRequests === true : true;
+    if (!canManageIncidents && tab === 'incidents') tab = 'requests';
+    const scopeNotice = !canManageIncidents
+      ? callout({ tone: 'info', title: 'Escopo restrito à sua atribuição (Art. 14.3)', message: 'Exibindo exclusivamente solicitações encaminhadas à Diretoria de Recursos Humanos. Registros de incidentes e demais protocolos ficam restritos à Diretoria Administrativa e à Presidência.' })
+      : '';
     const reqRows = summary.requests.filter(r => !requestStatusFilter || r.status === requestStatusFilter);
     const bodyHtml = tab === 'requests'
       ? `
+        ${scopeNotice}
         <div class="privacy-gov-toolbar">
           <label>Filtrar por situação
             <select data-pg-filter="request-status">
@@ -753,7 +761,7 @@ export function mountAdminPrivacyGovernance(): () => void {
               ${(Object.keys(REQUEST_STATUS_LABELS) as TitularRequestStatus[]).map(s => `<option value="${s}"${requestStatusFilter === s ? ' selected' : ''}>${esc(REQUEST_STATUS_LABELS[s])}</option>`).join('')}
             </select>
           </label>
-          <button type="button" class="primary-button compact-button" data-pg-action="new-request">${icon('plus', 16)} Nova solicitação externa</button>
+          ${canCreateRequests ? `<button type="button" class="primary-button compact-button" data-pg-action="new-request">${icon('plus', 16)} Nova solicitação externa</button>` : ''}
         </div>
         ${reqRows.length ? dataTable({
           caption: 'Protocolo administrativo de solicitações LGPD',
@@ -796,9 +804,16 @@ export function mountAdminPrivacyGovernance(): () => void {
     const subtabsHtml = `
       <nav class="geapa-module-tabs institutional-tabs privacy-gov-subtabs" role="tablist" aria-label="Áreas de Privacidade e LGPD">
         <button type="button" role="tab" aria-selected="${tab === 'requests' ? 'true' : 'false'}" class="privacy-gov-tab"${tab === 'requests' ? ' aria-current="page"' : ''} data-pg-tab="requests">Solicitações de Titulares (${summary.stats.totalRequests})</button>
-        <button type="button" role="tab" aria-selected="${tab === 'incidents' ? 'true' : 'false'}" class="privacy-gov-tab"${tab === 'incidents' ? ' aria-current="page"' : ''} data-pg-tab="incidents">Incidentes de Segurança (${summary.stats.totalIncidents})</button>
+        ${canManageIncidents ? `<button type="button" role="tab" aria-selected="${tab === 'incidents' ? 'true' : 'false'}" class="privacy-gov-tab"${tab === 'incidents' ? ' aria-current="page"' : ''} data-pg-tab="incidents">Incidentes de Segurança (${summary.stats.totalIncidents})</button>` : ''}
       </nav>
     `;
+
+    const metricItems: [string, string | number][] = [
+      ['Perfil atuante', AUTHORITY_LABELS[summary.actorRole as RoutedAuthority] || summary.actorRole],
+      ['Solicitações abertas', summary.stats.openRequests],
+      ['Solicitações vencidas', summary.stats.overdueRequests],
+      ...(canManageIncidents ? [['Incidentes abertos', summary.stats.openIncidents] as [string, number]] : [])
+    ];
 
     root.innerHTML = patternList({
       headerHtml: header(
@@ -810,12 +825,7 @@ export function mountAdminPrivacyGovernance(): () => void {
         `<button type="button" class="secondary-button compact-button" data-pg-action="refresh">${icon('refresh', 16)} Atualizar</button>`
       ),
       noticeHtml: feedback.text ? callout({ tone: feedback.error ? 'unavailable' : 'completed', message: feedback.text, role: feedback.error ? 'alert' : 'status' }) : '',
-      statusHtml: metrics([
-        ['Perfil atuante', AUTHORITY_LABELS[summary.actorRole as RoutedAuthority] || summary.actorRole],
-        ['Solicitações abertas', summary.stats.openRequests],
-        ['Solicitações vencidas', summary.stats.overdueRequests],
-        ['Incidentes abertos', summary.stats.openIncidents]
-      ]) + subtabsHtml,
+      statusHtml: metrics(metricItems) + subtabsHtml,
       bodyHtml
     });
 
