@@ -92,6 +92,26 @@ const TITULAR_OUTCOME_LABELS: Record<string, string> = {
   ARQUIVADA_SEM_IDENTIFICACAO: 'Arquivada por identificação insuficiente'
 };
 
+export type PrivacySettingsScope = 'all' | 'communications' | 'privacy' | 'my-data';
+
+interface PrivacySelfCacheEntry {
+  sessionKey: string;
+  summary: PrivacySelfSummary;
+  requestsState: { data?: PrivacyGovernanceSelfResponse | null; errorCode?: string | undefined; message?: string | undefined };
+  fetchedAt: number;
+}
+
+let privacyCacheGeneration = 0;
+let privacySelfCache: PrivacySelfCacheEntry | null = null;
+let privacyInFlight: { generation: number; sessionKey: string; promise: Promise<{ summaryAnswer: { ok: boolean; data?: unknown; message?: string; errorCode?: string }; requestsState: PrivacySelfCacheEntry['requestsState'] }> } | null = null;
+
+/** Limpa imediatamente o cache de privacidade e descarta respostas em voo de sessões anteriores. */
+export function clearPrivacySelfCache(): void {
+  privacyCacheGeneration += 1;
+  privacySelfCache = null;
+  privacyInFlight = null;
+}
+
 function renderRequestsBlock(
   reqState: { data?: PrivacyGovernanceSelfResponse | null; errorCode?: string | undefined; message?: string | undefined } = {}
 ): string {
@@ -151,7 +171,7 @@ function renderRequestsBlock(
           <label>Fluxo relacionado
             <select name="reusedExistingFlow">
               <option value="NONE">Atendimento administrativo específico</option>
-              <option value="PRIVACY_SELF_HUB">Complemento de autogestão em Meu Perfil</option>
+              <option value="PRIVACY_SELF_HUB">Complemento de autogestão em Configurações</option>
               <option value="PROFILE_CORRECTION">Relacionada à Correção Cadastral</option>
               <option value="DOCUMENT_MANIFESTATION">Relacionada a Manifestação Documental</option>
             </select>
@@ -192,8 +212,12 @@ function renderRequestsBlock(
 export function renderMemberPrivacyHtml(
   data: PrivacySelfSummary,
   focusSection = '',
-  requestsState: { data?: PrivacyGovernanceSelfResponse | null; errorCode?: string | undefined; message?: string | undefined } = {}
+  requestsState: { data?: PrivacyGovernanceSelfResponse | null; errorCode?: string | undefined; message?: string | undefined } = {},
+  options: { scope?: PrivacySettingsScope; showHeader?: boolean; heading?: string } = {}
 ): string {
+  const scope: PrivacySettingsScope = options.scope || 'all';
+  const showHeader = options.showHeader !== false;
+  const headingText = options.heading || 'Privacidade e Meus Dados';
   const dir = data.directoryPreferences;
   const img = data.imageAuthorization;
   const comm = data.communicationPreferences;
@@ -214,20 +238,25 @@ export function renderMemberPrivacyHtml(
   const adminList = Array.isArray(trans?.exportCoverage?.administrativeHandlingRequired) ? trans.exportCoverage.administrativeHandlingRequired : [];
   const retentionList = Array.isArray(trans?.retentionSummary) ? trans.retentionSummary : [];
 
-  return `
-    <div class="privacy-self-header">
-      <div>
-        <h3 class="profile-section-title" id="privacy-my-data-heading">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3>
-        <p class="section-note">Autogestão de visibilidade, consentimentos específicos, comunicações facultativas e direitos do titular (LGPD, art. 18).</p>
-      </div>
-      ${isEgress ? statusBadge('Consulta de egresso (somente leitura cadastral)', statusToneFor('EGRESSO', 'membership')) : ''}
-    </div>
+  const includePrivacy = scope === 'all' || scope === 'privacy';
+  const includeComms = scope === 'all' || scope === 'communications';
+  const includeMyData = scope === 'all' || scope === 'my-data';
 
-    ${isEgress ? callout({ tone: statusToneFor('OPEN', 'common'), title: 'Acesso de membro egresso', message: 'Seu vínculo atual é de Egresso. A edição cadastral ordinária de membro ativo não está habilitada, mas você mantém acesso integral aos seus dados pessoais, revogações, preferências de comunicação e exportação conforme a LGPD.' }) : ''}
+  const headerHtml = showHeader
+    ? `<div class="privacy-self-header">
+        <div>
+          <h3 class="profile-section-title" id="privacy-my-data-heading">${icon('shield', 18)} ${esc(headingText)}</h3>
+          <p class="section-note">Autogestão de visibilidade, consentimentos específicos, comunicações facultativas e direitos do titular (LGPD, art. 18).</p>
+        </div>
+        ${isEgress ? statusBadge('Consulta de egresso (somente leitura cadastral)', statusToneFor('EGRESSO', 'membership')) : ''}
+      </div>`
+    : (isEgress ? `<div class="privacy-self-header">${statusBadge('Consulta de egresso (somente leitura cadastral)', statusToneFor('EGRESSO', 'membership'))}</div>` : '');
 
-    <div class="privacy-self-feedback" role="status" aria-live="polite" data-privacy-feedback></div>
+  const egressCallout = isEgress
+    ? callout({ tone: statusToneFor('OPEN', 'common'), title: 'Acesso de membro egresso', message: 'Seu vínculo atual é de Egresso. A edição cadastral ordinária de membro ativo não está habilitada, mas você mantém acesso integral aos seus dados pessoais, revogações, preferências de comunicação e exportação conforme a LGPD.' })
+    : '';
 
-    <div class="privacy-self-grid">
+  const directoryBlockHtml = includePrivacy ? `
       <article class="geapa-profile-card privacy-self-card" data-privacy-block="directory">
         <div class="privacy-self-card-head">
           <div>
@@ -337,7 +366,9 @@ export function renderMemberPrivacyHtml(
           </div>
         ` : emptyState({ title: 'Nenhuma submissão aplicável encontrada', description: 'Nenhuma submissão de apresentação com manifestação de disponibilização pública foi registrada.', iconName: 'fileText' })}
       </article>
+  ` : '';
 
+  const commsBlockHtml = includeComms ? `
       <article class="geapa-profile-card privacy-self-card privacy-self-card--wide ${focusSection === 'privacidade' ? 'is-focused' : ''}" data-privacy-block="communications">
         <div class="privacy-self-card-head">
           <div>
@@ -387,7 +418,9 @@ export function renderMemberPrivacyHtml(
           <button type="button" class="primary-button compact-button" data-privacy-comm-save>Salvar preferências de comunicação</button>
         </div>
       </article>
+  ` : '';
 
+  const myDataBlockHtml = includeMyData ? `
       <article class="geapa-profile-card privacy-self-card privacy-self-card--wide" data-privacy-block="transparency">
         <div class="privacy-self-card-head">
           <div>
@@ -426,16 +459,53 @@ export function renderMemberPrivacyHtml(
         </div>
       </article>
       ${renderRequestsBlock(requestsState)}
+  ` : '';
+
+  return `
+    ${headerHtml}
+    ${egressCallout}
+    <div class="privacy-self-feedback" role="status" aria-live="polite" data-privacy-feedback></div>
+    <div class="privacy-self-grid">
+      ${directoryBlockHtml}
+      ${commsBlockHtml}
+      ${myDataBlockHtml}
     </div>
   `;
 }
 
+export function mountMemberPrivacyCategory(
+  target: HTMLElement | null,
+  options: {
+    scope: PrivacySettingsScope;
+    isCurrent?: () => boolean;
+    focusSection?: string;
+    onProfileSync?: () => Promise<void> | void;
+    getSessionKey?: () => string;
+    showHeader?: boolean;
+    heading?: string;
+  }
+): () => void {
+  return mountMemberPrivacySection(target, options);
+}
+
 export function mountMemberPrivacySection(
   target: HTMLElement | null,
-  options: { isCurrent?: () => boolean; focusSection?: string; onProfileSync?: () => Promise<void> | void } = {}
+  options: {
+    scope?: PrivacySettingsScope;
+    isCurrent?: () => boolean;
+    focusSection?: string;
+    onProfileSync?: () => Promise<void> | void;
+    getSessionKey?: () => string;
+    showHeader?: boolean;
+    heading?: string;
+  } = {}
 ): () => void {
   if (!target) return () => {};
+  const scope: PrivacySettingsScope = options.scope || 'all';
+  const showHeader = options.showHeader !== false;
+  const headingText = options.heading || 'Privacidade e Meus Dados';
   const isCurrent = options.isCurrent || (() => true);
+  const startGen = privacyCacheGeneration;
   let active = true;
   let loading = false;
   let latestData: PrivacySelfSummary | null = null;
@@ -443,13 +513,14 @@ export function mountMemberPrivacySection(
   let focusPending = options.focusSection === 'privacidade';
 
   const section = document.createElement('section');
-  section.className = 'geapa-profile-card privacy-self-host';
-  section.id = 'privacy-my-data-section';
-  section.setAttribute('aria-label', 'Privacidade e Meus Dados');
-  section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3><p class="section-note">Carregando controles de privacidade…</p>`;
+  section.className = showHeader ? 'geapa-profile-card privacy-self-host' : 'privacy-self-host privacy-self-host--bare';
+  section.id = scope === 'all' ? 'privacy-my-data-section' : `privacy-settings-${scope}`;
+  section.setAttribute('aria-label', headingText);
+  const titleHtml = showHeader ? `<h3 class="profile-section-title">${icon('shield', 18)} ${esc(headingText)}</h3>` : '';
+  section.innerHTML = `${titleHtml}<p class="section-note">Carregando controles…</p>`;
   target.append(section);
 
-  const valid = () => active && isCurrent() && target.contains(section);
+  const valid = () => active && startGen === privacyCacheGeneration && isCurrent() && target.contains(section);
   const host = globalThis as unknown as {
     PortalDevContext?: { identityScope?: string | null };
     PortalGeapaConfig?: { firebase?: { projectId?: string } };
@@ -458,6 +529,11 @@ export function mountMemberPrivacySection(
       apiPost: (r: string, p?: Record<string, unknown>) => Promise<{ ok: boolean; data?: unknown; message?: string; errorCode?: string }>;
     };
   };
+  const currentSessionKey = () =>
+    options.getSessionKey?.() ||
+    latestData?.subject?.idPessoa ||
+    host.PortalDevContext?.identityScope ||
+    'session';
 
   function runWrite(slot: string, route: string, intentBody: Record<string, unknown>) {
     const projectScope =
@@ -510,7 +586,7 @@ export function mountMemberPrivacySection(
           return;
         }
         document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'directory', data: answer.data } }));
-        await load(answer.reconciledPrior ? 'Operação pendente anterior confirmada e diretório atualizado.' : 'Preferências do diretório atualizadas.');
+        await load(answer.reconciledPrior ? 'Operação pendente anterior confirmada e diretório atualizado.' : 'Preferências do diretório atualizadas.', true);
         await options.onProfileSync?.();
       } catch {
         if (valid()) {
@@ -547,7 +623,7 @@ export function mountMemberPrivacySection(
             return;
           }
           document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'image', data: answer.data } }));
-          await load(answer.reconciledPrior ? 'Operação pendente anterior confirmada e histórico atualizado.' : 'Manifestação de uso de imagem registrada.');
+          await load(answer.reconciledPrior ? 'Operação pendente anterior confirmada e histórico atualizado.' : 'Manifestação de uso de imagem registrada.', true);
         } catch {
           if (valid()) {
             setFeedback('Não foi possível registrar a manifestação de imagem. Tente novamente.', true);
@@ -584,7 +660,7 @@ export function mountMemberPrivacySection(
             return;
           }
           document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'presentation', presentationId, submissionId } }));
-          await load(answer.reconciledPrior ? 'Revogação pendente confirmada.' : 'Disponibilização pública da apresentação revogada.');
+          await load(answer.reconciledPrior ? 'Revogação pendente confirmada.' : 'Disponibilização pública da apresentação revogada.', true);
         } catch {
           if (valid()) {
             setFeedback('Não foi possível concluir a revogação. Tente novamente.', true);
@@ -627,7 +703,7 @@ export function mountMemberPrivacySection(
           return;
         }
         document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'phone', data: answer.data } }));
-        await load(answer.reconciledPrior ? 'Confirmação pendente reconciliada.' : 'Telefone confirmado pelo titular.');
+        await load(answer.reconciledPrior ? 'Confirmação pendente reconciliada.' : 'Telefone confirmado pelo titular.', true);
         await options.onProfileSync?.();
       } catch {
         if (valid()) {
@@ -666,7 +742,7 @@ export function mountMemberPrivacySection(
           return;
         }
         document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'communications', data: answer.data } }));
-        await load(answer.reconciledPrior ? 'Preferências pendentes reconciliadas e atualizadas.' : 'Preferências de comunicação atualizadas.');
+        await load(answer.reconciledPrior ? 'Preferências pendentes reconciliadas e atualizadas.' : 'Preferências de comunicação atualizadas.', true);
         await options.onProfileSync?.();
       } catch {
         if (valid()) {
@@ -725,7 +801,7 @@ export function mountMemberPrivacySection(
         const msg = answer.reconciledPrior
           ? (proto ? `Solicitação anterior reconciliada (protocolo ${proto}).` : 'Solicitação pendente anterior reconciliada.')
           : (proto ? `Solicitação registrada com o protocolo ${proto}.` : 'Solicitação registrada com sucesso.');
-        await load(msg);
+        await load(msg, true);
       } catch {
         if (valid()) {
           setFeedback('Não foi possível registrar a solicitação. Tente novamente ou acione secretaria.geapaufmt@gmail.com.', true);
@@ -735,35 +811,67 @@ export function mountMemberPrivacySection(
     });
   }
 
-  async function load(statusMessage = ''): Promise<void> {
+  async function fetchPayload(sessionKey: string, forceRefresh: boolean) {
+    const reqGen = privacyCacheGeneration;
+    if (!forceRefresh && privacySelfCache && privacySelfCache.sessionKey === sessionKey) {
+      return { summaryAnswer: { ok: true, data: privacySelfCache.summary }, requestsState: privacySelfCache.requestsState };
+    }
+    if (!forceRefresh && privacyInFlight && privacyInFlight.generation === reqGen && privacyInFlight.sessionKey === sessionKey) {
+      return privacyInFlight.promise;
+    }
+    const promise = (async () => {
+      const summaryAnswer = await host.PortalGeapaApi!.apiGet('/privacidade/resumo', {});
+      let requestsState: PrivacySelfCacheEntry['requestsState'] = {};
+      if (summaryAnswer?.ok && summaryAnswer.data && reqGen === privacyCacheGeneration) {
+        try {
+          const reqAnswer = await host.PortalGeapaApi!.apiGet('/privacidade/solicitacoes', {});
+          requestsState = reqAnswer?.ok && reqAnswer.data
+            ? { data: reqAnswer.data as PrivacyGovernanceSelfResponse }
+            : { errorCode: reqAnswer?.errorCode, message: reqAnswer?.message };
+        } catch {
+          requestsState = { message: 'Consulta aos protocolos temporariamente indisponível.' };
+        }
+        if (reqGen === privacyCacheGeneration) {
+          privacySelfCache = {
+            sessionKey,
+            summary: summaryAnswer.data as PrivacySelfSummary,
+            requestsState,
+            fetchedAt: Date.now()
+          };
+        }
+      }
+      return { summaryAnswer, requestsState };
+    })();
+    privacyInFlight = { generation: reqGen, sessionKey, promise };
+    try {
+      return await promise;
+    } finally {
+      if (privacyInFlight?.promise === promise) privacyInFlight = null;
+    }
+  }
+
+  async function load(statusMessage = '', forceRefresh = false): Promise<void> {
     if (loading || !valid()) return;
     if (!host.PortalGeapaApi?.apiGet) {
-      section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3><p class="section-note">Controles de privacidade disponíveis após inicialização completa da sessão.</p>`;
+      section.innerHTML = `${titleHtml}<p class="section-note">Controles de privacidade disponíveis após inicialização completa da sessão.</p>`;
       return;
     }
     loading = true;
+    const sessionKey = currentSessionKey();
     try {
-      const answer = await host.PortalGeapaApi.apiGet('/privacidade/resumo', {});
+      const { summaryAnswer: answer, requestsState } = await fetchPayload(sessionKey, forceRefresh);
       if (!valid()) return;
       if (!answer?.ok || !answer.data) {
         if (answer?.errorCode === 'PILOT_DISABLED') {
-          section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3>${callout({ tone: statusToneFor('OPEN', 'common'), title: 'Autogestão de privacidade desativada neste ambiente', message: 'Os controles autônomos de privacidade ainda não estão habilitados neste ambiente. Para solicitações de direitos do titular (LGPD, art. 18), entre em contato pelo canal oficial secretaria.geapaufmt@gmail.com.' })}`;
+          section.innerHTML = `${titleHtml}${callout({ tone: statusToneFor('OPEN', 'common'), title: 'Autogestão de privacidade desativada neste ambiente', message: 'Os controles autônomos de privacidade ainda não estão habilitados neste ambiente. Para solicitações de direitos do titular (LGPD, art. 18), entre em contato pelo canal oficial secretaria.geapaufmt@gmail.com.' })}`;
           return;
         }
-        section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3><p class="section-note">${esc(answer?.message || 'Controles de privacidade temporariamente indisponíveis.')}</p>`;
+        section.innerHTML = `${titleHtml}<p class="section-note">${esc(answer?.message || 'Controles de privacidade temporariamente indisponíveis.')}</p>`;
         return;
       }
       latestData = answer.data as PrivacySelfSummary;
-      try {
-        const reqAnswer = await host.PortalGeapaApi.apiGet('/privacidade/solicitacoes', {});
-        if (!valid()) return;
-        latestRequestsState = reqAnswer?.ok && reqAnswer.data
-          ? { data: reqAnswer.data as PrivacyGovernanceSelfResponse }
-          : { errorCode: reqAnswer?.errorCode, message: reqAnswer?.message };
-      } catch {
-        if (valid()) latestRequestsState = { message: 'Consulta aos protocolos temporariamente indisponível.' };
-      }
-      section.innerHTML = renderMemberPrivacyHtml(latestData, focusPending ? 'privacidade' : '', latestRequestsState);
+      latestRequestsState = requestsState;
+      section.innerHTML = renderMemberPrivacyHtml(latestData, focusPending ? 'privacidade' : '', latestRequestsState, { scope, showHeader, heading: headingText });
       bindHandlers();
       if (statusMessage) setFeedback(statusMessage);
       if (focusPending) {
@@ -773,7 +881,7 @@ export function mountMemberPrivacySection(
       }
     } catch {
       if (valid()) {
-        section.innerHTML = `<h3 class="profile-section-title">${icon('shield', 18)} 8. Privacidade e Meus Dados</h3><p class="section-note">Consulta aos controles de privacidade temporariamente indisponível.</p>`;
+        section.innerHTML = `${titleHtml}<p class="section-note">Consulta aos controles de privacidade temporariamente indisponível.</p>`;
       }
     } finally {
       loading = false;
@@ -781,10 +889,10 @@ export function mountMemberPrivacySection(
   }
 
   const onRefreshEvent = () => {
-    if (valid()) void load();
+    if (valid()) void load('', true);
   };
   document.addEventListener('portal:document-manifestations-updated', onRefreshEvent);
-  void load();
+  void load('', false);
 
   return () => {
     active = false;
@@ -799,6 +907,8 @@ if (typeof globalThis !== 'undefined') {
   };
   g.PortalPrivacySelf = {
     ...(g.PortalPrivacySelf || {}),
-    mountMemberPrivacySection
+    mountMemberPrivacySection,
+    mountMemberPrivacyCategory,
+    clearPrivacySelfCache
   };
 }

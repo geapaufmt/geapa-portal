@@ -85,10 +85,15 @@ export function lifecycleMeta(status: MemberManifestationHistoryEntry['lifecycle
   }
 }
 
-export function renderMemberManifestationsHtml(data: MemberManifestationHistoryPayload): string {
+export function renderMemberManifestationsHtml(
+  data: MemberManifestationHistoryPayload,
+  options: { heading?: string | null; bare?: boolean } = {}
+): string {
+  const headingText = options.heading === undefined ? 'Manifestações documentais e consentimentos' : options.heading;
+  const headingHtml = headingText ? `<h3 class="profile-section-title">${esc(headingText)}</h3>` : '';
   const pending = data.enabled ? (data.activeDocuments || []).filter(d => d.status === 'PENDING') : [];
   if (!data.enabled && !data.history?.length) {
-    return `<h3 class="profile-section-title">7. Manifestações documentais e consentimentos</h3>
+    return `${headingHtml}
       <p class="section-note">Nenhuma manifestação documental publicada ou registrada para esta conta até o momento.</p>`;
   }
 
@@ -141,7 +146,7 @@ export function renderMemberManifestationsHtml(data: MemberManifestationHistoryP
         .join('')}</div>`
     : emptyState({ title: 'Nenhuma manifestação registrada até o momento.', iconName: 'fileCheck' });
 
-  return `<h3 class="profile-section-title">7. Manifestações documentais e consentimentos</h3>
+  return `${headingHtml}
     <p class="section-note">Registro individual de aceites, ciências informativas e consentimentos específicos vinculados às respectivas versões documentais.</p>
     ${pendingBanner}
     <div data-member-manifest-feedback role="status" aria-live="polite"></div>
@@ -184,7 +189,11 @@ function renderVersionStructuredHtml(entry: MemberManifestationHistoryEntry): st
 
 export function mountMemberManifestations(
   target: HTMLElement,
-  { isCurrent = () => true }: { isCurrent?: () => boolean } = {}
+  {
+    isCurrent = () => true,
+    heading = 'Manifestações documentais e consentimentos',
+    bare = false
+  }: { isCurrent?: () => boolean; heading?: string | null; bare?: boolean } = {}
 ): () => void {
   const host = globalThis as unknown as {
     PortalGeapaApi?: {
@@ -195,9 +204,10 @@ export function mountMemberManifestations(
   };
 
   if (!host.PortalGeapaApi?.apiGet) return () => {};
+  const headingHtml = heading ? `<h3 class="profile-section-title">${esc(heading)}</h3>` : '';
   const section = document.createElement('section');
-  section.className = 'geapa-profile-card geapa-manifestations-profile-card';
-  section.innerHTML = `<h3 class="profile-section-title">7. Manifestações documentais e consentimentos</h3><p class="section-note">Consultando registros documentais…</p>`;
+  section.className = bare ? 'geapa-manifestations-profile-host' : 'geapa-profile-card geapa-manifestations-profile-card';
+  section.innerHTML = `${headingHtml}<p class="section-note">Consultando registros documentais…</p>`;
   target.append(section);
 
   let active = true;
@@ -215,11 +225,11 @@ export function mountMemberManifestations(
       const res = await host.PortalGeapaApi!.apiGet('/documentos/manifestacoes/historico', {});
       if (!valid()) return;
       if (!res?.ok || !res.data) {
-        section.innerHTML = `<h3 class="profile-section-title">7. Manifestações documentais e consentimentos</h3><p class="section-note">Não foi possível consultar seu histórico documental neste momento.</p>`;
+        section.innerHTML = `${headingHtml}<p class="section-note">Não foi possível consultar seu histórico documental neste momento.</p>`;
         return;
       }
       latestData = res.data;
-      section.innerHTML = renderMemberManifestationsHtml(res.data);
+      section.innerHTML = renderMemberManifestationsHtml(res.data, { heading, bare });
 
       section.querySelector('[data-member-manifest-open-pending]')?.addEventListener('click', () => {
         void host.PortalDocumentManifestations?.openPending(true);
@@ -338,7 +348,7 @@ export function mountMemberManifestations(
       });
     } catch {
       if (valid()) {
-        section.innerHTML = `<h3 class="profile-section-title">7. Manifestações documentais e consentimentos</h3><p class="section-note">Consulta documental temporariamente indisponível.</p>`;
+        section.innerHTML = `${headingHtml}<p class="section-note">Consulta documental temporariamente indisponível.</p>`;
       }
     }
   }

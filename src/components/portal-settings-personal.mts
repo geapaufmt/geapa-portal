@@ -1,0 +1,167 @@
+import { callout, esc, icon } from './design-system.mjs';
+import type { PrivacySettingsScope } from './member-privacy-section.mjs';
+
+export type PersonalSettingsCategory =
+  | 'notificacoes'
+  | 'privacidade'
+  | 'meus-dados'
+  | 'documentos-autorizacoes';
+
+interface HostWithModules {
+  PortalDevContext?: {
+    authenticated?: boolean;
+    enrollment?: boolean;
+    identityScope?: string | null;
+  };
+  PortalPrivacySelf?: {
+    mountMemberPrivacyCategory?: (
+      target: HTMLElement,
+      opts: {
+        scope: PrivacySettingsScope;
+        isCurrent?: () => boolean;
+        showHeader?: boolean;
+        heading?: string;
+        getSessionKey?: () => string;
+      }
+    ) => () => void;
+    clearPrivacySelfCache?: () => void;
+  };
+  PortalDocumentManifestations?: {
+    mountMemberManifestations?: (
+      target: HTMLElement,
+      opts: { isCurrent?: () => boolean; heading?: string | null; bare?: boolean }
+    ) => () => void;
+  };
+}
+
+export function isPersonalSettingsEligible(): boolean {
+  if (typeof document === 'undefined') return false;
+  const host = globalThis as unknown as HostWithModules;
+  if (host.PortalDevContext?.authenticated !== true) return false;
+  if (host.PortalDevContext?.enrollment === true) return false;
+  const estado = document.getElementById('estado-acesso');
+  return estado?.dataset?.state === 'READY';
+}
+
+export function clearPersonalSettingsState(): void {
+  const host = globalThis as unknown as HostWithModules;
+  host.PortalPrivacySelf?.clearPrivacySelfCache?.();
+}
+
+function resolveScopeMeta(category: PersonalSettingsCategory): { title: string; subtitle: string; iconName: 'bell' | 'shield' | 'lock' | 'fileCheck'; privacyScope?: PrivacySettingsScope } {
+  switch (category) {
+    case 'notificacoes':
+      return {
+        title: 'Notificações e comunicações',
+        subtitle: 'Gerencie suas preferências de comunicações facultativas e canais permitidos. Avisos institucionais essenciais permanecem ativos.',
+        iconName: 'bell',
+        privacyScope: 'communications'
+      };
+    case 'privacidade':
+      return {
+        title: 'Privacidade e visibilidade',
+        subtitle: 'Controle a exibição pública do seu perfil, autorizações de uso de imagem e disponibilização de materiais de apresentação.',
+        iconName: 'shield',
+        privacyScope: 'privacy'
+      };
+    case 'meus-dados':
+      return {
+        title: 'Meus dados',
+        subtitle: 'Consulte informações de tratamento, exporte seus dados próprios em JSON e acompanhe solicitações formais (LGPD, art. 18).',
+        iconName: 'lock',
+        privacyScope: 'my-data'
+      };
+    case 'documentos-autorizacoes':
+      return {
+        title: 'Documentos e autorizações',
+        subtitle: 'Consulte seu histórico de manifestações documentais, versões vinculadas e consentimentos específicos revogáveis.',
+        iconName: 'fileCheck'
+      };
+  }
+}
+
+export function mountPersonalSettingsCategory(
+  panelEl: HTMLElement,
+  category: PersonalSettingsCategory,
+  { isCurrent }: { isCurrent: () => boolean }
+): () => void {
+  const meta = resolveScopeMeta(category);
+  const host = globalThis as unknown as HostWithModules;
+
+  panelEl.innerHTML = `
+    <section class="geapa-settings-section" aria-labelledby="settings-personal-heading">
+      <div class="geapa-settings-section-head">
+        <h3 class="geapa-settings-section-title" id="settings-personal-heading">${icon(meta.iconName, 18)} ${esc(meta.title)}</h3>
+        <p class="geapa-theme-help">${esc(meta.subtitle)}</p>
+      </div>
+      <div data-settings-personal-mount></div>
+    </section>
+  `;
+
+  const mountSlot = panelEl.querySelector<HTMLElement>('[data-settings-personal-mount]');
+  if (!mountSlot || !isPersonalSettingsEligible()) {
+    panelEl.innerHTML = callout({
+      tone: 'info',
+      title: 'Autenticação necessária',
+      message: 'Entre com uma conta institucional elegível para consultar e gerenciar esta categoria.'
+    });
+    return () => {};
+  }
+
+  let active = true;
+  let innerDispose: (() => void) | null = null;
+  const checkCurrent = () => active && isCurrent() && isPersonalSettingsEligible() && panelEl.contains(mountSlot);
+
+  const attach = async () => {
+    try {
+      if (meta.privacyScope) {
+        if (!host.PortalPrivacySelf?.mountMemberPrivacyCategory) {
+          await import('./member-privacy-section.mjs');
+        }
+        if (!checkCurrent()) return;
+        const mounter = host.PortalPrivacySelf?.mountMemberPrivacyCategory;
+        if (!mounter) {
+          mountSlot.innerHTML = '<p class="section-note">Controles de privacidade indisponíveis após inicialização da sessão.</p>';
+          return;
+        }
+        innerDispose = mounter(mountSlot, {
+          scope: meta.privacyScope,
+          isCurrent: checkCurrent,
+          showHeader: false,
+          heading: meta.title,
+          getSessionKey: () => host.PortalDevContext?.identityScope || 'session'
+        });
+      } else {
+        if (!host.PortalDocumentManifestations?.mountMemberManifestations) {
+          await import('./member-manifestations-section.mjs');
+        }
+        if (!checkCurrent()) return;
+        const mounter = host.PortalDocumentManifestations?.mountMemberManifestations;
+        if (!mounter) {
+          mountSlot.innerHTML = '<p class="section-note">Histórico documental indisponível após inicialização da sessão.</p>';
+          return;
+        }
+        innerDispose = mounter(mountSlot, {
+          isCurrent: checkCurrent,
+          heading: null,
+          bare: true
+        });
+      }
+    } catch {
+      if (checkCurrent()) {
+        mountSlot.innerHTML = '<p class="section-note">Não foi possível carregar esta categoria neste momento.</p>';
+      }
+    }
+  };
+
+  void attach();
+
+  return () => {
+    active = false;
+    innerDispose?.();
+    innerDispose = null;
+    if (panelEl.contains(mountSlot)) {
+      mountSlot.innerHTML = '';
+    }
+  };
+}

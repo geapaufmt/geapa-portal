@@ -431,13 +431,15 @@ test('configuracoes route is accessible across visitor, member, admin, enrollmen
     }
   }
 
-  // Etapa 3D.3 privacy consolidation compatibility: preferencias resolves to meu-perfil independently of configuracoes
-  const nav3d3 = loadNavigationModule({ authenticated: true });
-  const prefsRoute = nav3d3.ROTAS_PORTAL.find((r) => r.id === 'preferencias');
-  assert.ok(prefsRoute && prefsRoute.id !== 'configuracoes');
+  // Etapa 3D.5-UX: preferencias redirects to configuracoes/notificacoes (legacy route stays hidden from menu)
+  const nav3d5 = loadNavigationModule({ authenticated: true });
+  const prefsRoute = nav3d5.ROTAS_PORTAL.find((r) => r.id === 'preferencias');
+  assert.ok(prefsRoute && prefsRoute.id !== 'configuracoes' && prefsRoute.mostrarNoMenu === false);
+  const prefsRes = nav3d5.getRequestedRoute ? nav3d5 : null;
+  assert.ok(prefsRes);
 });
 
-test('portal-settings component renders only Aparencia via patternSettings with instant apply and zero backend/network calls', async () => {
+test('portal-settings component renders public categories via patternSettings with instant apply and zero private/network calls for visitors', async () => {
   const { renderPortalSettingsHtml, mountPortalSettings } = await import(
     pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-ui/portal-settings.mjs')).href
   );
@@ -445,12 +447,19 @@ test('portal-settings component renders only Aparencia via patternSettings with 
   const html = renderPortalSettingsHtml({ preference: 'system', effective: 'dark', systemTheme: 'dark' });
   assert(html.includes('geapa-pattern-settings'));
   assert(html.includes('Aparência'));
+  assert(html.includes('Sobre o Portal'));
+  assert(html.includes('Documentos públicos'));
+  assert(html.includes('Atendimento de privacidade'));
   assert(html.includes('Claro') && html.includes('Escuro') && html.includes('Sistema'));
   assert(html.includes('No dispositivo agora: Escuro'));
   assert(html.includes('geapa-theme-preview--light'));
   assert(html.includes('geapa-theme-preview--dark'));
   assert(html.includes('geapa-theme-preview--system'));
-  assert(!/Em breve|Categoria vazia|Notificaç|Idioma|Fuso/i.test(html), 'Must not expose empty or unapproved settings categories');
+  assert(!/Em breve|Categoria vazia|Idioma|Fuso/i.test(html), 'Must not expose empty or unapproved settings categories');
+  assert(!html.includes('data-settings-category="notificacoes"'), 'Visitor must NOT see personal notifications tab');
+  assert(!html.includes('data-settings-category="privacidade"'), 'Visitor must NOT see personal privacy tab');
+  assert(!html.includes('data-settings-category="meus-dados"'), 'Visitor must NOT see personal data tab');
+  assert(!html.includes('data-settings-category="documentos-autorizacoes"'), 'Visitor must NOT see personal documents tab');
 
   assert(!/\bfetch\s*\(|firestore|geapaCommand|httpsCallable/i.test(themeInitSrc));
   assert(!/\bfetch\s*\(|firestore|geapaCommand|httpsCallable/i.test(portalSettingsSrc));

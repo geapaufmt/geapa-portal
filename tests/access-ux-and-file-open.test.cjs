@@ -109,6 +109,7 @@ test('Session app.mjs provides Atualizar acesso loading state and non-generic un
     safeCode: (e) => e.code || 'SERVICE_UNAVAILABLE',
     phase: (el, status, msg) => { el.dataset.state = status; el.textContent = msg; },
     clearViews: () => {},
+    emitSessionState: () => {},
     deadline: (p) => p,
     portal: {
       auth: { uid: 'UID_UNBOUND' },
