@@ -1,4 +1,4 @@
-import { callout, esc, icon } from './design-system.mjs';
+import { callout, closeDetailDialog, esc, icon } from './design-system.mjs';
 import type { PrivacySettingsScope } from './member-privacy-section.mjs';
 
 export type PersonalSettingsCategory =
@@ -11,7 +11,10 @@ interface HostWithModules {
   PortalDevContext?: {
     authenticated?: boolean;
     enrollment?: boolean;
+    technicalAccount?: boolean;
     identityScope?: string | null;
+    members?: { restrictedTracking?: boolean } | null;
+    act?: { institutionalOnly?: boolean } | null;
   };
   PortalPrivacySelf?: {
     mountMemberPrivacyCategory?: (
@@ -37,10 +40,24 @@ interface HostWithModules {
 export function isPersonalSettingsEligible(): boolean {
   if (typeof document === 'undefined') return false;
   const host = globalThis as unknown as HostWithModules;
-  if (host.PortalDevContext?.authenticated !== true) return false;
-  if (host.PortalDevContext?.enrollment === true) return false;
+  const ctx = host.PortalDevContext;
+  if (ctx?.authenticated !== true) return false;
+  if (ctx.enrollment === true) return false;
+  if (ctx.technicalAccount === true) return false;
+  if (ctx.members?.restrictedTracking === true) return false;
+  if (ctx.act?.institutionalOnly === true) return false;
   const estado = document.getElementById('estado-acesso');
-  return estado?.dataset?.state === 'READY';
+  if (estado?.dataset?.state !== 'READY') return false;
+  if (String(estado.dataset.accessState || '').toLowerCase() === 'conta técnica') return false;
+  return true;
+}
+
+export function closePrivateSettingsModals(): void {
+  if (typeof document === 'undefined') return;
+  document.querySelectorAll<HTMLElement>('[data-manifest-version-reader]').forEach((modal) => {
+    try { closeDetailDialog(modal, true); } catch {}
+    modal.remove();
+  });
 }
 
 export function clearPersonalSettingsState(): void {

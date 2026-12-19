@@ -211,8 +211,16 @@ export function mountMemberManifestations(
   target.append(section);
 
   let active = true;
+  let activeModal: HTMLElement | null = null;
   let latestData: MemberManifestationHistoryPayload | null = null;
   const valid = () => active && isCurrent() && target.contains(section);
+  const closeActiveModal = () => {
+    if (!activeModal) return;
+    const m = activeModal;
+    activeModal = null;
+    try { closeDetailDialog(m, true); } catch {}
+    m.remove();
+  };
 
   const onUpdated = () => {
     if (valid()) void load();
@@ -256,10 +264,12 @@ export function mountMemberManifestations(
             <div class="geapa-manifestation-reader-body">${renderVersionStructuredHtml(entry)}</div>
           </section>`;
           document.body.append(modal);
+          closeActiveModal();
+          activeModal = modal;
           const pdfBtnEl = modal.querySelector<HTMLButtonElement>('[data-manifest-history-pdf]');
           pdfBtnEl?.addEventListener('click', async () => {
             const slot = modal.querySelector<HTMLElement>('[data-manifest-history-pdf-slot]');
-            if (!entry.officialFileId) return;
+            if (!entry.officialFileId || !valid() || activeModal !== modal) return;
             pdfBtnEl.disabled = true;
             if (slot) slot.textContent = 'Baixando PDF oficial…';
             try {
@@ -268,12 +278,14 @@ export function mountMemberManifestations(
                 versionId: entry.versionId,
                 fileId: entry.officialFileId
               });
+              if (!valid() || activeModal !== modal) return;
               if (!res?.ok || !res.data) {
                 if (slot) slot.textContent = res?.message || 'Não foi possível obter o PDF oficial.';
                 return;
               }
               const payload = res.data as unknown as { name: string; mime: string; size: number; sha256: string; contentBase64: string };
               const blob = await checkedBlob(payload);
+              if (!valid() || activeModal !== modal) return;
               const url = URL.createObjectURL(blob);
               const a = document.createElement('a');
               a.href = url;
@@ -285,15 +297,17 @@ export function mountMemberManifestations(
               setTimeout(() => URL.revokeObjectURL(url), 60000);
               if (slot) slot.textContent = 'PDF verificado e baixado.';
             } catch {
-              if (slot) slot.textContent = 'Não foi possível baixar ou validar o PDF oficial.';
+              if (valid() && activeModal === modal && slot) slot.textContent = 'Não foi possível baixar ou validar o PDF oficial.';
             } finally {
-              pdfBtnEl.disabled = false;
+              if (valid() && activeModal === modal) pdfBtnEl.disabled = false;
             }
           });
           openDetailDialog(modal, () => {
+            if (activeModal === modal) activeModal = null;
             modal.remove();
           });
           modal.querySelector<HTMLButtonElement>('[data-admin-modal-close]')?.addEventListener('click', () => {
+            if (activeModal === modal) activeModal = null;
             closeDetailDialog(modal, true);
             modal.remove();
           });
@@ -356,6 +370,7 @@ export function mountMemberManifestations(
   void load();
   return () => {
     active = false;
+    closeActiveModal();
     document.removeEventListener('portal:document-manifestations-updated', onUpdated);
     section.remove();
   };

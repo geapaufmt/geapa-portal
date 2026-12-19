@@ -754,12 +754,13 @@ export function mountMemberPrivacySection(
 
     const exportBtn = section.querySelector<HTMLButtonElement>('[data-privacy-export]');
     exportBtn?.addEventListener('click', async () => {
-      if (!host.PortalGeapaApi) return;
+      if (!host.PortalGeapaApi || !valid()) return;
+      const exportGen = privacyCacheGeneration;
       exportBtn.disabled = true;
       setFeedback('Gerando exportação segura dos seus dados (JSON)…');
       try {
         const answer = await host.PortalGeapaApi.apiGet('/privacidade/exportar', {});
-        if (!valid()) return;
+        if (!valid() || exportGen !== privacyCacheGeneration) return;
         if (!answer?.ok || !answer.data) {
           setFeedback(answer?.message || 'Não foi possível gerar a exportação dos dados.', true);
           return;
@@ -767,11 +768,11 @@ export function mountMemberPrivacySection(
         const file = downloadPrivacyExportJson(answer.data as Record<string, unknown>);
         setFeedback(`Exportação gerada (${file}) sem segredos técnicos ou dados de terceiros.`);
       } catch {
-        if (valid()) {
+        if (valid() && exportGen === privacyCacheGeneration) {
           setFeedback('Não foi possível concluir a exportação dos seus dados. Tente novamente.', true);
         }
       } finally {
-        if (valid()) exportBtn.disabled = false;
+        if (valid() && exportGen === privacyCacheGeneration) exportBtn.disabled = false;
       }
     });
 
@@ -889,14 +890,41 @@ export function mountMemberPrivacySection(
   }
 
   const onRefreshEvent = () => {
-    if (valid()) void load('', true);
+    clearPrivacySelfCache();
+    if (active && isCurrent() && target.contains(section)) {
+      // Refresh on the new generation so cache stays clean after profile/document updates.
+      const prevGen = privacyCacheGeneration;
+      if (startGen === prevGen) void load('', true);
+      else void mountRefresh();
+    }
   };
+  let liveGen = startGen;
+  const isLiveValid = () => active && liveGen === privacyCacheGeneration && isCurrent() && target.contains(section);
+  async function mountRefresh() {
+    liveGen = privacyCacheGeneration;
+    if (!isLiveValid() || loading || !host.PortalGeapaApi?.apiGet) return;
+    loading = true;
+    try {
+      const { summaryAnswer: answer, requestsState } = await fetchPayload(currentSessionKey(), true);
+      if (!isLiveValid()) return;
+      if (answer?.ok && answer.data) {
+        latestData = answer.data as PrivacySelfSummary;
+        latestRequestsState = requestsState;
+        section.innerHTML = renderMemberPrivacyHtml(latestData, focusPending ? 'privacidade' : '', latestRequestsState, { scope, showHeader, heading: headingText });
+        bindHandlers();
+      }
+    } finally {
+      loading = false;
+    }
+  }
   document.addEventListener('portal:document-manifestations-updated', onRefreshEvent);
+  document.addEventListener('portal:profile-updated', onRefreshEvent);
   void load('', false);
 
   return () => {
     active = false;
     document.removeEventListener('portal:document-manifestations-updated', onRefreshEvent);
+    document.removeEventListener('portal:profile-updated', onRefreshEvent);
     section.remove();
   };
 }
