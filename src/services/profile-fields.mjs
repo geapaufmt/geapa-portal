@@ -41,8 +41,9 @@ export function decodeProfileDetails(v){
  for(const sk of ['preferredName','fullName','givenNames','nickname','socialName','everydayName','greetingName'])if(Object.hasOwn(v,sk))check(typeof v[sk]==='string'&&v[sk].trim().length>0&&v[sk].length<=180);
  if(Object.hasOwn(v,'familyNames'))check(v.familyNames===null||(typeof v.familyNames==='string'&&v.familyNames.length<=120));
  const d=v.profileDetails;
- const dOpt=d&&typeof d==='object'?['completeness','declinedComplementary','naturalness','derivedEntrySemester','courseInstitution','courseCampus'].filter(k=>Object.hasOwn(d,k)):[];
+ const dOpt=d&&typeof d==='object'?['completeness','declinedComplementary','naturalness','derivedEntrySemester','courseInstitution','courseCampus','purgedIdentifiers'].filter(k=>Object.hasOwn(d,k)):[];
  check(d&&Object.keys(d).sort().join()===['schemaVersion','profileRevision','personRevision','cpf','rga','fields','missing','editableFields','courseLabel',...dOpt].sort().join()&&d.schemaVersion==='member-own-profile-details-v1'&&Number.isSafeInteger(d.profileRevision)&&d.profileRevision>=0&&d.personRevision===v.sourceRevision);
+ if(Object.hasOwn(d,'purgedIdentifiers'))check(Array.isArray(d.purgedIdentifiers)&&new Set(d.purgedIdentifiers).size===d.purgedIdentifiers.length&&d.purgedIdentifiers.every(k=>k==='CPF'||k==='RGA'));
  check(d.courseLabel===null||typeof d.courseLabel==='string'&&d.courseLabel.length<=240);
  check(d.cpf===null||typeof d.cpf==='string'&&/^\d{1,30}$/.test(d.cpf));
  check(d.rga===null||typeof d.rga==='string'&&/^[A-Z0-9]{5,30}$/.test(d.rga));
