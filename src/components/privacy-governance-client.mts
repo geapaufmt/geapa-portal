@@ -66,7 +66,7 @@ export interface TitularRequestRecord {
   subjectSummary: string;
   status: TitularRequestStatus;
   routedAuthority: RoutedAuthority;
-  deadlineMode: 'SIMPLIFIED_IMMEDIATE' | 'COMPLETE_15_DAYS';
+  deadlineMode: 'SIMPLIFIED_IMMEDIATE' | 'COMPLETE_15_DAYS' | 'OTHER_RIGHT_15_DAYS';
   deadlineAt: number;
   decisionOutcome: DecisionOutcome;
   legalBasisSummary: string;
@@ -143,6 +143,12 @@ export interface PrivacyGovernanceAdminSummary {
   schemaVersion: string;
   actorRole: string;
   actorScope: string;
+  permissions?: {
+    canCreateRequests?: boolean;
+    canManageIncidents?: boolean;
+    canTriageAll?: boolean;
+    visibleAuthorities?: RoutedAuthority[];
+  };
   control: {
     revision: number;
     smallAgentFormalized: boolean;
@@ -294,7 +300,7 @@ export function createPrivacyGovernanceClient({
       linkedFlowRef: string;
       subjectSummary: string;
       routedAuthority: RoutedAuthority;
-      deadlineMode: 'SIMPLIFIED_IMMEDIATE' | 'COMPLETE_15_DAYS';
+      deadlineMode: 'SIMPLIFIED_IMMEDIATE' | 'COMPLETE_15_DAYS' | 'OTHER_RIGHT_15_DAYS';
     }) => {
       if (writing) fail('COMMAND_PENDING');
       writing = true;

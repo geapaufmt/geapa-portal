@@ -4,12 +4,16 @@ import {type TenurePresentation,tenureCard,institutionalLinks} from './instituti
 export type PersonRelation={id:string;type:string;label:string;startDate:string|null;endDate:string|null};
 export type PersonFunction={id?:string;roleKey:string;group?:string;boardId?:string;boardName?:string;startDate:string;endDate:string|null;responsibleDirectorName?:string|null};
 export type PersonEvent={id:string;type:string;effectiveDate:string;endDate?:string|null;linkId?:string};
-export type DirectoryPerson={idPessoa:string;displayLabel:string;givenNames?:string;familyNames?:string|null;everydayName?:string;nickname?:string;institutionalCode?:string;preferredName?:string;entryDate?:string|null;state?:string;categories?:string[];functions?:PersonFunction[];relations?:PersonRelation[];history?:{links:{id:string;type:string;startDate:string;endDate:string|null}[];functions:PersonFunction[];events?:PersonEvent[]};presentation?:TenurePresentation;privateFieldsAvailable?:boolean};
+export type AcademicSummary={course?:{id?:string;name?:string|null;shortName?:string|null;institution?:string|null;campus?:string|null;academicUnit?:string|null}|null;institutionEntrySemester?:string|null;currentAcademicPeriod?:{periodNumber:number;label:string;referenceSemester:string}|null};
+export type RgaDetail={schemaVersion:'people-rga-detail-v1';idPessoa:string;institutionalCode?:string|null;rga:string|null;rgaPurged?:boolean;purpose:string;allowedPurposes?:string[];legalBasis?:string;notice?:string};
+export type RgaPanelState={status:'idle'|'loading'|'ready'|'error';message?:string;data?:RgaDetail;purpose?:string;justification?:string};
+export type DirectoryPerson={idPessoa:string;displayLabel:string;givenNames?:string;familyNames?:string|null;everydayName?:string;nickname?:string;institutionalCode?:string;preferredName?:string;entryDate?:string|null;state?:string;categories?:string[];functions?:PersonFunction[];relations?:PersonRelation[];history?:{links:{id:string;type:string;startDate:string;endDate:string|null}[];functions:PersonFunction[];events?:PersonEvent[]};presentation?:TenurePresentation;academicSummary?:AcademicSummary|null;rgaConsultationAvailable?:boolean;privateFieldsAvailable?:boolean};
 export type DemographicsAccessView={disclosed?:boolean;requiresAdministrativePurpose?:boolean;hasBirthDate?:boolean;hasNaturalness?:boolean;hasSex?:boolean;declinedComplementary?:string[];notice?:string};
 export type CadastralDetail={schemaVersion:'people-cadastral-detail-v1';idPessoa:string;institutionalCode?:string|null;purpose?:string;legalBasis?:string;authorizedFields:string[];allowedRevealPurposes?:string[];canRevealCpf:boolean;cpfRevealed:boolean;demographicsDisclosed?:boolean;demographicsAccess?:DemographicsAccessView;fields:Record<string,unknown>};
 export type CadastralPanelState={status:'idle'|'loading'|'ready'|'error';message?:string;data?:CadastralDetail;revealedVisible?:boolean;demographicsIncluded?:boolean;demographicsPending?:boolean;purpose?:string;demographicsPurpose?:string;cpfPending?:boolean};
 const labels:Record<string,string>={MEMBER:'Membros',EGRESS:'Egressos',ACADEMIC:'Colaboradores acadêmicos',EXTERNAL:'Participantes externos',UNCLASSIFIED:'Relação a conferir',MEMBRO_EFETIVO:'Membro efetivo',MEMBRO_INGRESSANTE:'Membro ingressante',MEMBRO_EM_ESPERA:'Membro em espera',SUSPENSO:'Suspenso',DESLIGADO:'Desligado',EGRESSO:'Egresso',SEM_VINCULO:'Sem vínculo de membro vigente',PRESIDENTE:'Presidente',VICE_PRESIDENTE:'Vice-Presidente',DIRETOR_ADMINISTRATIVO:'Diretoria Administrativa',DIRETOR_RECURSOS_HUMANOS:'Diretoria de Recursos Humanos',TESOUREIRO:'Diretoria Financeira',DIRETOR_COMUNICACAO:'Diretoria de Comunicação',DIRETOR_EXTENSAO:'Diretoria de Extensão',DIRETOR_EVENTOS:'Diretoria de Eventos',DIRETOR_TEMPORARIO:'Diretor Temporário',SECRETARIO_EXECUTIVO:'Secretaria Executiva',SECRETARIO_GERAL:'Secretaria Geral',CONSELHEIRO_CONSULTIVO:'Conselho Consultivo',ASSESSOR_ADMINISTRATIVO_1:'Assessoria Administrativa',ASSESSOR_ADMINISTRATIVO_2:'Assessoria Administrativa II',ASSESSOR_COMUNICACAO_1:'Assessoria de Comunicação I',ASSESSOR_COMUNICACAO_2:'Assessoria de Comunicação II',ASSESSOR_EVENTOS_1:'Assessoria de Eventos',ASSESSOR_EXTENSAO_1:'Assessoria de Extensão',ASSESSOR_FINANCEIRO_1:'Assessoria Financeira',COORDINATOR:'Coordenação',ACADEMIC_COLLABORATOR:'Colaboração acadêmica',EXTERNAL_PARTICIPANT:'Participação externa',PROFESSOR:'Professor',ADVISOR:'Orientador',SPEAKER:'Palestrante',INGRESSO:'Ingresso',EFETIVACAO:'Efetivação',ESPERA:'Colocação em espera',SUSPENSAO:'Suspensão',DESLIGAMENTO:'Desligamento',RETORNO:'Retorno ao grupo',RETIFICACAO:'Retificação cadastral'};
 const CADASTRAL_PURPOSES:readonly [string,string][]=[['CIVIL_IDENTITY_VERIFICATION','Conferência de identidade civil'],['CADASTRAL_REGULARIZATION','Regularização cadastral'],['DUPLICATE_VERIFICATION','Verificação de duplicidade'],['INGRESS_PROCEDURES','Procedimentos de ingresso'],['TENURE_MANAGEMENT','Gestão de vínculos'],['DOCUMENT_AND_CERTIFICATE_ISSUANCE','Emissão de documentos e certificados']];
+const RGA_PURPOSES:readonly [string,string][]=[['ACADEMIC_ACTIVITY_REGISTRATION','Inscrição ou registro em atividade acadêmica'],['EXTENSION_OR_EVENT_CERTIFICATION','Certificação de extensão ou evento'],['INSTITUTIONAL_ACADEMIC_VERIFICATION','Verificação acadêmica institucional'],['ADMINISTRATIVE_OR_HR_DUTY','Atribuição administrativa ou de RH']];
 const MISSING_FIELD_LABELS:Record<string,string>={givenNames:'Nome(s)',cpf:'CPF',rga:'RGA',courseId:'Curso',entrySemester:'Semestre de ingresso',phone:'Telefone/WhatsApp',contactEmail:'E-mail de contato',sex:'Sexo',birthDate:'Data de nascimento',birthplace:'Naturalidade',countryCode:'País de origem',city:'Cidade',stateCode:'UF'};
 const BINDING_STATUS_LABELS:Record<string,string>={VINCULADA:'Conta Google vinculada',NAO_VINCULADA:'Sem conta vinculada',REVOGADA:'Vínculo de conta revogado'};
 const PHONE_STATUS_LABELS:Record<string,string>={CONFIRMED:'Confirmado',HISTORICAL_UNCONFIRMED:'Histórico (aguardando confirmação)',MISSING:'Não cadastrado'};
@@ -17,6 +21,17 @@ export const personLabel=(value:string)=>labels[value]||value.replaceAll('_',' '
 const date=(v:string|null|undefined)=>formatDatePtBr(v??null,'Não informado');
 export function peopleCards(items:DirectoryPerson[]):string {
  return '<div class="geapa-record-grid">'+items.map(p=>card({id:p.idPessoa,displayId:p.institutionalCode||'Código em regularização',title:p.displayLabel,titleAttribute:'data-admin-member-detail',headHtml:p.state?statusBadge(personLabel(p.state),statusToneFor(p.state,'tenure')):'',factsHtml:fact('Relações',(p.categories||[]).map(personLabel).join(' · ')||'Não classificadas')+(p.functions?.length?fact('Funções',p.functions.map(f=>personLabel(f.roleKey)).join(' · ')):''),footerHtml:'<button type="button" class="secondary-button compact-button" data-admin-member-detail="'+esc(p.idPessoa)+'">Ver pessoa</button>'})).join('')+'</div>';
+}
+export function renderRgaPanel(state:RgaPanelState):string {
+ const purpose=state?.purpose||'ACADEMIC_ACTIVITY_REGISTRATION';
+ const justification=state?.justification||'';
+ const form=`<div class="geapa-cadastral-cpf-row"><label>Finalidade institucional<select name="rgaPurpose" data-rga-purpose>${RGA_PURPOSES.map(([k,l])=>`<option value="${esc(k)}"${k===purpose?' selected':''}>${esc(l)}</option>`).join('')}</select></label><label>Justificativa objetiva (mín. 10 caracteres, sem CPF)<input type="text" name="rgaJustification" data-rga-justification minlength="10" maxlength="240" value="${esc(justification)}" placeholder="Ex.: Emissão de certificado de extensão"></label><button type="button" class="secondary-button compact-button" data-rga-consult${state?.status==='loading'?' disabled':''}>${icon('key',16)} ${state?.status==='loading'?'Consultando…':'Consultar RGA'}</button></div>`;
+ if(state?.status==='ready'&&state.data){
+  const display=state.data.rgaPurged?'Descartado (RET-03)':(state.data.rga||'Não cadastrado');
+  return detailFacts([['RGA (consulta auditada)',display]])+`<div class="geapa-cadastral-cpf-row"><button type="button" class="secondary-button compact-button" data-rga-hide>${icon('lock',16)} Ocultar RGA</button></div><p class="geapa-detail-note">${icon('shield',15)} ${esc(state.data.notice||'Consulta pontual registrada em auditoria sem retenção local no navegador.')}</p>`;
+ }
+ const err=state?.status==='error'?callout({tone:'unavailable',title:'Consulta de RGA recusada ou indisponível',message:state.message||'Não foi possível consultar o RGA.',role:'alert'}):'';
+ return `<p class="geapa-detail-note">${icon('shield',15)} O RGA permanece oculto por padrão no Diretório Interno (Política Interna v2.2, Art. 10, § 3º). Informe finalidade e justificativa para consulta pontual auditada.</p>${err}${form}`;
 }
 export function renderCadastralPanel(state:CadastralPanelState):string {
  if(!state||state.status==='idle')return '<p class="geapa-detail-note">Selecione esta aba para consultar os dados cadastrais autorizados.</p>';
@@ -157,7 +172,7 @@ export function peopleDetail(p:DirectoryPerson):string {
   ...(showPrefName?[['Nome de preferência',p.preferredName!.trim()] as [string,string]]:[]),
   ...(categorySummary?[['Categoria',categorySummary] as [string,string]]:[]),
   ['Situação atual',p.state?personLabel(p.state):null],
-  ...(hasHistoryAccess||Boolean(derivedEntry)?[['Data de ingresso',derivedEntry?formatDatePtBr(derivedEntry,'Não informada'):'Não informada'] as [string,string]]:[]),
+  ...(hasHistoryAccess||Boolean(derivedEntry)?[['Data de ingresso no GEAPA',derivedEntry?formatDatePtBr(derivedEntry,'Não informada'):'Não informada'] as [string,string]]:[]),
   ...(!currentLinkRows.length&&p.state?[['Vínculo atual',personLabel(p.state)] as [string,string]]:[])
  ]);
 
@@ -182,8 +197,21 @@ export function peopleDetail(p:DirectoryPerson):string {
   ?detailSection('Vínculo atual',institutionalLinks(currentLinkRows,personLabel,{hideTechnicalIds:true}))
   :'';
 
+ const academic=p.academicSummary;
+ const academicHtml=academic
+  ?detailSection('Informações acadêmicas (Diretório Interno)',detailFacts([
+    ['Instituição de ensino',academic.course?.institution||'Não informado'],
+    ['Câmpus',academic.course?.campus||'Não informado'],
+    ['Curso',academic.course?.name||academic.course?.shortName||'Não informado'],
+    ...(academic.course?.academicUnit?[['Unidade acadêmica',academic.course.academicUnit] as [string,string]]:[]),
+    ['Semestre de ingresso na instituição',academic.institutionEntrySemester||'Não informado'],
+    ['Período acadêmico atual',academic.currentAcademicPeriod?.label||'Não disponível']
+   ])+(p.rgaConsultationAvailable===true?`<div data-person-rga-root>${renderRgaPanel({status:'idle'})}</div>`:''))
+  :(p.rgaConsultationAvailable===true?detailSection('Consulta controlada de RGA',`<div data-person-rga-root>${renderRgaPanel({status:'idle'})}</div>`):'');
+
  const overviewHtml=
   detailSection('Situação institucional',summaryFacts)
+  +academicHtml
   +currentLinksHtml
   +currentFunctionsHtml
   +(relations?detailSection('Relações institucionais',relations):(!hasPres?'<p class="geapa-detail-note">Nenhuma relação complementar disponível nesta consulta.</p>':''))
@@ -240,5 +268,5 @@ export function peopleFilters(values:Record<string,string>,options:{states?:stri
  const select=(name:string,label:string,rows:string[])=>'<label><span>'+esc(label)+'</span><select name="'+name+'"><option value="">'+(name==='category'?'Todas as pessoas':'Todos')+'</option>'+rows.map(v=>'<option value="'+esc(v)+'"'+(values[name]===v?' selected':'')+'>'+esc(personLabel(v))+'</option>').join('')+'</select></label>';
  return select('category','Categoria',['MEMBER','EGRESS','ACADEMIC','EXTERNAL','UNCLASSIFIED'])+select('state','Situação',options.states||[])+select('role','Função',options.roles||[]);
 }
-declare global {interface Window {PortalPeople: {cards:typeof peopleCards;detail:typeof peopleDetail;filters:typeof peopleFilters;accounts:typeof mountAccountBinding;cadastral:typeof renderCadastralPanel};}}
-if(typeof window!=='undefined')window.PortalPeople={cards:peopleCards,detail:peopleDetail,filters:peopleFilters,accounts:mountAccountBinding,cadastral:renderCadastralPanel};
+declare global {interface Window {PortalPeople: {cards:typeof peopleCards;detail:typeof peopleDetail;filters:typeof peopleFilters;accounts:typeof mountAccountBinding;cadastral:typeof renderCadastralPanel;rga:typeof renderRgaPanel};}}
+if(typeof window!=='undefined')window.PortalPeople={cards:peopleCards,detail:peopleDetail,filters:peopleFilters,accounts:mountAccountBinding,cadastral:renderCadastralPanel,rga:renderRgaPanel};
