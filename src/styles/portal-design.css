@@ -138,7 +138,7 @@
   gap: 16px;
 }
 
-.geapa-page button:where(:not(.geapa-record-title):not(.geapa-icon-btn):not(.notifications-action-btn)),
+.geapa-page button:where(:not(.geapa-record-title):not(.geapa-icon-btn):not(.notifications-action-btn):not(.geapa-settings-nav-btn)),
 .geapa-directory button:where(:not(.geapa-record-title):not(.geapa-icon-btn)) {
   border: 1px solid var(--geapa-action-primary-bg);
   background: var(--geapa-action-primary-bg);
@@ -186,7 +186,7 @@
 }
 
 @media(hover:hover) {
-  .geapa-page button:where(:not(.geapa-record-title):not(.geapa-icon-btn):not(.notifications-action-btn)):hover:not(:disabled),
+  .geapa-page button:where(:not(.geapa-record-title):not(.geapa-icon-btn):not(.notifications-action-btn):not(.geapa-settings-nav-btn)):hover:not(:disabled),
   .geapa-directory button:where(:not(.geapa-record-title):not(.geapa-icon-btn)):hover:not(:disabled) {
     box-shadow: var(--geapa-shadow-sm);
     background: var(--geapa-action-primary-hover);
