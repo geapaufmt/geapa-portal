@@ -12,6 +12,11 @@ export interface PublicSettingsData {
 let cachedData: PublicSettingsData | null = null;
 let loadedOnce = false;
 
+export function clearPublicSettingsCache(): void {
+  cachedData = null;
+  loadedOnce = false;
+}
+
 export async function loadPublicSettingsData(force = false): Promise<PublicSettingsData> {
   const editorialVersion = typeof document !== 'undefined' ? readEditorialVersionFromMetaSafe(document) : '';
   if (loadedOnce && !force && cachedData) {

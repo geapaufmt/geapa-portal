@@ -156,6 +156,8 @@ export function bindProfile(target,v,{save,reload,readCorrections,writeCorrectio
     const result=await save({patch:{phoneConfirmationStatus:'CONFIRMED'},profileRevision:v.profileDetails.profileRevision,personRevision:v.sourceRevision});
     if(!isCurrent())return;
     if(!result?.ok){message(result?.message||'Não foi possível confirmar o telefone.');btn.disabled=false;return;}
+    globalThis.PortalPrivacySelf?.clearPrivacySelfCache?.();
+    if(typeof globalThis.document?.dispatchEvent==='function'&&typeof globalThis.CustomEvent==='function')globalThis.document.dispatchEvent(new globalThis.CustomEvent('portal:profile-updated',{detail:{scope:'phone'}}));
     await reload();
    }catch{if(isCurrent()){message('Não foi possível confirmar o envio. Tente novamente.');btn.disabled=false;}}
   });
@@ -187,7 +189,7 @@ export function bindProfile(target,v,{save,reload,readCorrections,writeCorrectio
   form.addEventListener('submit',async event=>{
    event.preventDefault();const patch=profilePatch(new FormData(form),v.profileDetails);if(!Object.keys(patch).length){message('Nenhuma alteração para salvar.');return;}
    const buttons=[...form.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);message('Salvando alterações…');
-   try{const result=await save({patch,profileRevision:v.profileDetails.profileRevision,personRevision:v.sourceRevision});if(!isCurrent())return;if(!result?.ok){message(result?.message||'Não foi possível salvar. Os dados preenchidos foram preservados.');return;}target.dataset.editing='false';geoHandle?.destroy?.();geoHandle=null;await reload();}
+   try{const result=await save({patch,profileRevision:v.profileDetails.profileRevision,personRevision:v.sourceRevision});if(!isCurrent())return;if(!result?.ok){message(result?.message||'Não foi possível salvar. Os dados preenchidos foram preservados.');return;}globalThis.PortalPrivacySelf?.clearPrivacySelfCache?.();if(typeof globalThis.document?.dispatchEvent==='function'&&typeof globalThis.CustomEvent==='function')globalThis.document.dispatchEvent(new globalThis.CustomEvent('portal:profile-updated',{detail:{scope:'profile'}}));target.dataset.editing='false';geoHandle?.destroy?.();geoHandle=null;await reload();}
    catch{if(isCurrent())message('Não foi possível confirmar o envio. Tente novamente para recuperar a mesma operação.');}
    finally{if(isCurrent())buttons.forEach(b=>b.disabled=false);}
   });

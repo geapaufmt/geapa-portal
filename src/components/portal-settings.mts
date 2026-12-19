@@ -1,6 +1,7 @@
 import { callout, esc, header, icon, patternSettings } from './design-system.mjs';
 import {
   bindPublicSettingsActions,
+  clearPublicSettingsCache,
   loadPublicSettingsData,
   renderAboutSettingsHtml,
   renderPrivacyContactSettingsHtml,
@@ -9,6 +10,7 @@ import {
 } from './portal-settings-public.mjs';
 import {
   clearPersonalSettingsState,
+  closePrivateSettingsModals,
   isPersonalSettingsEligible,
   mountPersonalSettingsCategory,
   type PersonalSettingsCategory
@@ -390,6 +392,7 @@ export function mountPortalSettings(target?: HTMLElement | null): () => void {
   const unmountPanel = () => {
     disposeActivePanel?.();
     disposeActivePanel = null;
+    closePrivateSettingsModals();
   };
 
   const updateHashForCategory = (cat: SettingsCategoryId) => {
@@ -586,7 +589,11 @@ export function mountPortalSettings(target?: HTMLElement | null): () => void {
 
   const onNavChange = (event: Event) => {
     const detail = (event as CustomEvent<{ rota?: { id?: string }; subpath?: string }>).detail;
-    if (detail?.rota?.id !== 'configuracoes') return;
+    if (detail?.rota?.id !== 'configuracoes') {
+      sessionEpoch += 1;
+      unmountPanel();
+      return;
+    }
     currentEligible = isPersonalSettingsEligible();
     const requested = resolveSettingsCategoryFromInput(detail.subpath || '') || resolveSettingsCategoryFromHash();
     if (requested) {
@@ -604,6 +611,7 @@ export function mountPortalSettings(target?: HTMLElement | null): () => void {
   };
 
   const onPublicContentUpdated = () => {
+    clearPublicSettingsCache();
     publicDataCache = null;
     if (!disposed && (activeCategory === 'sobre' || activeCategory === 'documentos-publicos')) {
       paintShellAndPanel();

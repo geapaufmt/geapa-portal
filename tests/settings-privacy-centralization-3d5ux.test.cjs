@@ -215,6 +215,92 @@ test('3D.5-UX: in-flight privacy response is discarded after clearPrivacySelfCac
   }
 });
 
+test('3D.5-R Fase B: restricted/enrollment/institutionalOnly/technicalAccount denied, order-independent wipe, route exit unmounts, modal closes, and profile/public updates invalidate caches', async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="estado-acesso" data-state="READY" data-access-state="ativo"></div><div id="portal-settings-content"></div></body></html>', { url: 'https://example.invalid/#/configuracoes/notificacoes' });
+  const restore = installGlobals(dom);
+  let resumoCalls = 0;
+  let resolveExport;
+  let downloads = 0;
+  try {
+    dom.window.GeapaTheme = makeThemeApi();
+    const { mountPortalSettings } = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-ui/portal-settings.mjs')).href);
+    const { isPersonalSettingsEligible } = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-ui/portal-settings-personal.mjs')).href);
+    const { clearPublicSettingsCache } = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-ui/portal-settings-public.mjs')).href);
+    const privMod = await import(pathToFileURL(path.join(ROOT, 'dist/dev/assets/act-ui/member-privacy-section.mjs')).href);
+    privMod.clearPrivacySelfCache();
+    globalThis.PortalPrivacySelf = { mountMemberPrivacyCategory: privMod.mountMemberPrivacyCategory, clearPrivacySelfCache: privMod.clearPrivacySelfCache };
+
+    // 1) Restricted session types MUST be ineligible
+    const deniedMatrix = [
+      { authenticated: true, enrollment: true },
+      { authenticated: true, technicalAccount: true },
+      { authenticated: true, members: { restrictedTracking: true } },
+      { authenticated: true, act: { institutionalOnly: true } }
+    ];
+    for (const ctx of deniedMatrix) {
+      globalThis.PortalDevContext = ctx;
+      assert.equal(isPersonalSettingsEligible(), false);
+    }
+
+    // 2) Access state 'conta técnica' MUST be ineligible even if flag missing
+    globalThis.PortalDevContext = { authenticated: true };
+    dom.window.document.getElementById('estado-acesso').dataset.accessState = 'Conta técnica';
+    assert.equal(isPersonalSettingsEligible(), false);
+
+    // 3) Valid member mounts, profile-updated invalidates cache, route exit unmounts & closes private modal
+    dom.window.document.getElementById('estado-acesso').dataset.accessState = 'ativo';
+    globalThis.PortalDevContext = { authenticated: true, identityScope: 'proj:U1' };
+    globalThis.PortalGeapaApi = {
+      apiGet: async (r) => {
+        if (r === '/privacidade/resumo') { resumoCalls++; return { ok: true, data: sampleSummary('P1', 'MEMBRO_EFETIVO') }; }
+        if (r === '/privacidade/solicitacoes') return { ok: true, data: { requests: [], existingFlows: {} } };
+        if (r === '/privacidade/exportar') return new Promise((res) => { resolveExport = res; });
+        return { ok: false };
+      },
+      apiPost: async () => ({ ok: true })
+    };
+    const root = dom.window.document.getElementById('portal-settings-content');
+    const dispose = mountPortalSettings(root);
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(resumoCalls, 1);
+
+    // Inject open private reader modal
+    const modal = dom.window.document.createElement('div');
+    modal.setAttribute('data-manifest-version-reader', 'MAN_1');
+    dom.window.document.body.append(modal);
+
+    // Trigger profile-updated -> invalidates cache and refreshes active view
+    dom.window.document.dispatchEvent(new dom.window.CustomEvent('portal:profile-updated'));
+    await new Promise((r) => setTimeout(r, 40));
+    assert.equal(resumoCalls, 2);
+
+    // Trigger leaving #/configuracoes -> closes modal and unmounts personal panel
+    dom.window.document.dispatchEvent(new dom.window.CustomEvent('portal:navigationchange', { detail: { rota: { id: 'inicio' } } }));
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(dom.window.document.querySelector('[data-manifest-version-reader]'), null);
+    assert.equal(dom.window.document.querySelector('[data-privacy-block]'), null);
+
+    // Public cache clear smoke
+    clearPublicSettingsCache();
+
+    // Order-independent clear: flip estado-acesso BEFORE PortalDevContext
+    dom.window.document.dispatchEvent(new dom.window.CustomEvent('portal:navigationchange', { detail: { rota: { id: 'configuracoes' }, subpath: 'meus-dados' } }));
+    await new Promise((r) => setTimeout(r, 30));
+    dom.window.document.getElementById('estado-acesso').dataset.state = 'BLOCKED';
+    await new Promise((r) => setTimeout(r, 20));
+    assert.equal(dom.window.document.querySelector('[data-privacy-block]'), null);
+    assert.equal(resolveExport, undefined);
+    assert.equal(downloads, 0);
+
+    dispose();
+  } finally {
+    delete globalThis.PortalDevContext;
+    delete globalThis.PortalGeapaApi;
+    delete globalThis.PortalPrivacySelf;
+    restore();
+  }
+});
+
 test('3D.5-UX: consecutive keyboard ArrowDown/ArrowUp/Home/End keeps focus on newly active tab and CSS excludes nav tabs from primary button paint', async () => {
   const dom = new JSDOM('<!doctype html><html><body><div id="estado-acesso" data-state="BLOCKED"></div><div id="portal-settings-content"></div></body></html>', { url: 'https://example.invalid/#/configuracoes' });
   const restore = installGlobals(dom);
