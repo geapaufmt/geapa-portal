@@ -61,49 +61,71 @@ export async function computeFileSha256(file:File):Promise<string>{
 function rowHash(r:DocumentFileRow):string{return r.sha256||r.upload?.sha256||'';}
 function rowSize(r:DocumentFileRow):number{return r.upload?base64ByteLength(r.upload.base64):(Number.isFinite(r.size)?r.size:0);}
 function isDriveOrigin(origin?:string):boolean{return Boolean(origin&&origin!=='LOCAL_UPLOAD');}
-function renderItemCard(f:DocumentFileRow,i:number,showHashInline:boolean,previewOpen:boolean):string{
+function rowKey(r:DocumentFileRow,i:number):string{return r.fileId||rowHash(r)||('row_'+i);}
+function renderItemCard(
+ f:DocumentFileRow,
+ i:number,
+ opts:{showHashInline:boolean;previewOpen:boolean;captionOpen:boolean;techOpen:boolean}
+):string{
  const isImage=f.mime.startsWith('image/');
  const hash=rowHash(f);
  const origin=f.upload?.origin||f.origin||'LOCAL_UPLOAD';
  const sizeLabel=formatFileSize(rowSize(f));
  const statusHtml=f.fileId
-  ?statusBadge('Salvo na versão '+(f.documentVersion||1),'completed')
+  ?`<span>Versão ${esc(String(f.documentVersion||1))}</span>`
   :statusBadge('Novo envio','info');
  const driveBadge=isDriveOrigin(origin)?statusBadge('Cópia do Drive','neutral'):'';
  const captionLabel=isImage?'Descrição da imagem (obrigatória)':'Descrição ou legenda (opcional)';
- const hashBlock=showHashInline
-  ?`<small class="institutional-hash">SHA-256 ${esc(hash)}</small>`
-  :techDetails('Detalhes técnicos',[['Código de integridade (SHA-256)',hash||'Não informado'],['Origem',friendlyOriginLabel(origin)]]);
+ const hasCaption=Boolean(f.caption&&f.caption.trim());
+ const captionVisible=isImage||opts.captionOpen||hasCaption;
  const previewBtn=f.upload
-  ?`<button type="button" class="secondary-button compact-button" data-document-preview="${i}">${previewOpen?'Ocultar prévia':'Visualizar'}</button>`:'';
- return `<article class="minute-attach-card" data-document-item="${i}">
-  <div class="minute-attach-card-head">
-   <span class="minute-attach-icon">${icon(isImage?'camera':'fileText',18)}</span>
+  ?`<button type="button" class="secondary-button compact-button" data-document-preview="${i}">${opts.previewOpen?'Ocultar':'Visualizar'}</button>`:'';
+ const editCaptionItem=!isImage
+  ?`<button type="button" role="menuitem" data-document-edit-caption="${i}">${hasCaption?'Editar descrição':'Adicionar descrição'}</button>`:'';
+ const techMenuItem=!opts.showHashInline
+  ?`<button type="button" role="menuitem" data-document-toggle-tech="${i}">${opts.techOpen?'Ocultar detalhes técnicos':'Detalhes técnicos'}</button>`:'';
+ const menuHtml=`<details class="geapa-record-options minute-row-menu" data-geapa-options>
+  <summary aria-label="Mais ações para ${esc(f.name)}" title="Mais ações">${icon('moreVertical',18)}</summary>
+  <div class="geapa-record-options-panel" role="menu" aria-label="Ações de ${esc(f.name)}">
+   ${editCaptionItem}
+   <button type="button" role="menuitem" data-document-up="${i}" ${i===0?'disabled':''}>Mover para cima</button>
+   ${techMenuItem}
+   <button type="button" role="menuitem" class="minute-menu-danger" data-document-remove="${i}">Remover desta versão</button>
+  </div>
+ </details>`;
+ const techBlock=opts.showHashInline
+  ?`<small class="institutional-hash">SHA-256 ${esc(hash)}</small>`
+  :`<div class="minute-attach-tech" data-document-tech-panel="${i}" ${opts.techOpen?'':'hidden'}>
+   <div><strong>Origem:</strong> ${esc(friendlyOriginLabel(origin))}</div>
+   <div class="institutional-hash"><strong>SHA-256:</strong> ${esc(hash||'Não informado')}</div>
+  </div>`;
+ return `<article class="minute-attach-row" data-document-item="${i}">
+  <div class="minute-attach-row-main">
+   <span class="minute-attach-icon">${icon(isImage?'camera':'fileText',16)}</span>
    <div class="minute-attach-info">
-    <strong class="minute-attach-name">${esc(f.name)}</strong>
+    <strong class="minute-attach-name" title="${esc(f.name)}">${esc(f.name)}</strong>
     <div class="minute-attach-meta">
-     ${statusBadge(friendlyMimeLabel(f.mime),'neutral')}
-     <span>${esc(sizeLabel)}</span>
+     <span>${esc(friendlyMimeLabel(f.mime))}</span>
+     <span>· ${esc(sizeLabel)}</span>
      ${statusHtml}
      ${driveBadge}
     </div>
    </div>
+   <div class="minute-attach-row-actions">
+    ${previewBtn}
+    ${menuHtml}
+   </div>
   </div>
-  <label class="minute-attach-caption">${captionLabel}<input type="text" data-geapa-draft-key="${esc(f.fileId||f.upload?.sha256||'')}" data-document-caption="${i}" maxlength="500" ${isImage?'required minlength="3"':''} placeholder="${isImage?'Ex.: Registro fotográfico da reunião':'Ex.: Lista de presença assinada'}" value="${esc(f.caption)}"></label>
-  <div class="minute-attach-actions">
-   ${previewBtn}
-   <button type="button" class="secondary-button compact-button" data-document-up="${i}" ${i===0?'disabled':''}>Mover para cima</button>
-   <button type="button" class="secondary-button compact-button" data-document-remove="${i}">Remover desta versão</button>
-  </div>
-  <div class="minute-attach-preview" data-document-local-preview="${i}"></div>
-  ${hashBlock}
+  <label class="minute-attach-caption" data-document-caption-wrap="${i}" ${captionVisible?'':'hidden'}>${captionLabel}<input type="text" data-geapa-draft-key="${esc(f.fileId||f.upload?.sha256||'')}" data-document-caption="${i}" maxlength="500" ${isImage?'required minlength="3"':''} placeholder="${isImage?'Ex.: Registro fotográfico da reunião':'Ex.: Lista de presença assinada'}" value="${esc(f.caption)}"></label>
+  <div class="minute-attach-preview" data-document-local-preview="${i}" ${opts.previewOpen?'':'hidden'}></div>
+  ${techBlock}
  </article>`;
 }
 export function fileFields(options?:{allowDriveFolderLink?:boolean;showHashInline?:boolean;compactHeader?:boolean;extraToolbarHtml?:string}):string{
  const allowFolder=options?.allowDriveFolderLink===true;
  const compact=options?.compactHeader===true;
  const extraToolbar=options?.extraToolbarHtml||'';
- const driveSummary=allowFolder?'Importar cópia ou vincular pasta do Google Drive (opcional)':'Importar cópia de arquivo do Google Drive (opcional)';
+ const driveSummary=allowFolder?'Importar cópia ou vincular pasta do Google Drive (ação complementar)':'Importar cópia de arquivo do Google Drive (ação complementar)';
  const driveHelp=allowFolder
   ?'Use esta opção somente se quiser guardar no Portal uma cópia baixada de um arquivo do Google Drive, mantendo a referência original. Para apenas vincular o link de uma pasta sem enviar arquivos, informe o link da pasta abaixo e acione o botão.'
   :'Use esta opção somente se quiser guardar no Portal uma cópia baixada de um arquivo do Google Drive, preservando o link original. Baixe o arquivo na sua conta Google, cole o link abaixo, confirme que é o mesmo documento e selecione o arquivo baixado.';
@@ -116,10 +138,10 @@ export function fileFields(options?:{allowDriveFolderLink?:boolean;showHashInlin
    <label class="secondary-button minute-upload-trigger" data-document-upload-label>${icon('upload',16)}<span>Enviar arquivo</span><input type="file" multiple class="minute-upload-input" data-document-upload accept="application/pdf,image/png,image/jpeg,image/webp"></label>
    ${extraToolbar}
   </div>
-  <p class="minute-inline-hint">PDF, PNG, JPEG ou WebP. Até ${MAX_DOCUMENT_FILES} arquivos por versão (novos envios somam até 3,00 MiB por salvamento). Você pode selecionar mais de um arquivo.</p>
+  <p class="minute-inline-hint">Formatos aceitos: PDF, PNG, JPEG ou WebP (seleção múltipla).</p>
   <p class="minute-inline-feedback" data-document-file-feedback role="status" aria-live="polite"></p>
-  <details class="minute-subpanel" data-document-drive-copy-box>
-   <summary>${driveSummary}</summary>
+  <details class="minute-assisted-disclosure" data-document-drive-copy-box>
+   <summary>${icon('upload',14)}<span>${driveSummary}</span></summary>
    <div class="minute-subpanel-body">
     <p class="minute-inline-hint">${driveHelp}</p>
     <label>Link do arquivo original no Google Drive<input type="url" data-document-drive-url placeholder="https://drive.google.com/file/d/…/view"></label>
@@ -154,6 +176,8 @@ export function mountFileFields(
  let alive=true;
  let sessionToken=0;
  let openPreviewIdx:number|null=null;
+ const openCaptionKeys=new Set<string>();
+ const openTechKeys=new Set<string>();
  const previewUrls:string[]=[];
  const revokePreviews=()=>{while(previewUrls.length){const u=previewUrls.pop();if(u)URL.revokeObjectURL(u);}};
  const dispatchFormInput=()=>{(form.querySelector('form')||form).dispatchEvent(new Event('input',{bubbles:true}));};
@@ -204,7 +228,15 @@ export function mountFileFields(
  };
  const render=()=>{
   const root=form.querySelector('[data-document-files]');
-  if(root)root.innerHTML=rows.map((f,i)=>renderItemCard(f,i,options?.showHashInline===true,openPreviewIdx===i)).join('');
+  if(root)root.innerHTML=rows.map((f,i)=>{
+   const k=rowKey(f,i);
+   return renderItemCard(f,i,{
+    showHashInline:options?.showHashInline===true,
+    previewOpen:openPreviewIdx===i,
+    captionOpen:openCaptionKeys.has(k),
+    techOpen:openTechKeys.has(k)
+   });
+  }).join('');
   const summary=form.querySelector('[data-document-file-summary]');
   if(summary)summary.textContent=`${rows.length} de ${MAX_DOCUMENT_FILES} arquivo(s) na versão · ${formatFileSize(pendingBytes())} de 3,00 MiB em novos envios neste salvamento`;
   syncDisabledState();
@@ -361,6 +393,29 @@ export function mountFileFields(
    render();
    return;
   }
+  const editCapBtn=e.target.closest<HTMLElement>('[data-document-edit-caption]');
+  if(editCapBtn){
+   const idx=Number(editCapBtn.dataset.documentEditCaption);
+   if(!Number.isInteger(idx)||idx<0||idx>=rows.length)return;
+   captions();
+   const k=rowKey(rows[idx]!,idx);
+   openCaptionKeys.add(k);
+   render();
+   const input=form.querySelector<HTMLInputElement>('[data-document-caption="'+idx+'"]');
+   input?.focus();
+   return;
+  }
+  const toggleTechBtn=e.target.closest<HTMLElement>('[data-document-toggle-tech]');
+  if(toggleTechBtn){
+   const idx=Number(toggleTechBtn.dataset.documentToggleTech);
+   if(!Number.isInteger(idx)||idx<0||idx>=rows.length)return;
+   captions();
+   const k=rowKey(rows[idx]!,idx);
+   if(openTechKeys.has(k))openTechKeys.delete(k);
+   else openTechKeys.add(k);
+   render();
+   return;
+  }
   const remove=e.target.closest<HTMLElement>('[data-document-remove]');
   const up=e.target.closest<HTMLElement>('[data-document-up]');
   if(!remove&&!up)return;
@@ -368,6 +423,9 @@ export function mountFileFields(
   if(remove){
    const idx=Number(remove.dataset.documentRemove);
    if(!Number.isInteger(idx)||idx<0||idx>=rows.length)return;
+   const removedKey=rowKey(rows[idx]!,idx);
+   openCaptionKeys.delete(removedKey);
+   openTechKeys.delete(removedKey);
    rows.splice(idx,1);
    openPreviewIdx=null;
    revokePreviews();
@@ -417,6 +475,8 @@ export function mountFileFields(
    sessionToken++;
    reading=false;
    openPreviewIdx=null;
+   openCaptionKeys.clear();
+   openTechKeys.clear();
    revokePreviews();
    clearFileInputs();
    rows.splice(0,rows.length,...structuredClone(saved));
@@ -441,23 +501,23 @@ export function mountFileFields(
 export function filesDetail(files:DocumentFile[]=[]):string{
  return detailSection('Arquivos anexados',files.length?`<div class="minute-attach-list">${files.map(f=>{
   const isImage=f.mime.startsWith('image/');
-  return `<article class="minute-attach-card">
-   <div class="minute-attach-card-head">
-    <span class="minute-attach-icon">${icon(isImage?'camera':'fileText',18)}</span>
+  return `<article class="minute-attach-row">
+   <div class="minute-attach-row-main">
+    <span class="minute-attach-icon">${icon(isImage?'camera':'fileText',16)}</span>
     <div class="minute-attach-info">
-     <strong class="minute-attach-name">${esc(f.name)}</strong>
+     <strong class="minute-attach-name" title="${esc(f.name)}">${esc(f.name)}</strong>
      <div class="minute-attach-meta">
-      ${statusBadge(friendlyMimeLabel(f.mime),'neutral')}
-      <span>${esc(formatFileSize(f.size))}</span>
-      <span>Versão ${esc(String(f.documentVersion||1))}</span>
-      <span>${esc(friendlyOriginLabel(f.origin))}</span>
+      <span>${esc(friendlyMimeLabel(f.mime))}</span>
+      <span>· ${esc(formatFileSize(f.size))}</span>
+      <span>· Versão ${esc(String(f.documentVersion||1))}</span>
+      <span>· ${esc(friendlyOriginLabel(f.origin))}</span>
      </div>
+    </div>
+    <div class="minute-attach-row-actions">
+     <button type="button" class="secondary-button compact-button" data-document-download="${esc(f.fileId)}">${isImage?'Visualizar':'Baixar'}</button>
     </div>
    </div>
    ${f.caption?`<p class="minute-attach-detail-caption">${esc(f.caption)}</p>`:''}
-   <div class="minute-attach-actions">
-    <button type="button" class="secondary-button compact-button" data-document-download="${esc(f.fileId)}">${isImage?'Visualizar imagem':'Baixar arquivo'}</button>
-   </div>
    <div data-document-delivery="${esc(f.fileId)}"></div>
    ${f.sha256?techDetails('Detalhes técnicos',[['Código de integridade (SHA-256)',f.sha256]]):''}
   </article>`;

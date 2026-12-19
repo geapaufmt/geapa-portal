@@ -156,6 +156,7 @@ export function shouldOmitDocumentaryEvidence(form:HTMLFormElement,old?:Document
  if(!old)return false;
  const section=form.querySelector<HTMLElement>('[data-norm-section]');
  if(!section)return true;
+ if(section.dataset.normHashing==='true')return false;
  return section.dataset.normDirty!=='true';
 }
 export function mountDocumentaryFields(
@@ -176,7 +177,15 @@ export function mountDocumentaryFields(
  }
  let alive=true;
  let docHashToken=0;
- let hashOrigin:DocumentaryHashOrigin=old?.sourceSha256?'HISTORICAL':'NONE';
+ let docHashing=false;
+ let pendingReplaceHistorical=false;
+ let preserveHashFeedback=false;
+ const historicalHash=old?.sourceSha256?.trim()||'';
+ let hashOrigin:DocumentaryHashOrigin=historicalHash?'HISTORICAL':'NONE';
+ const setHashing=(active:boolean)=>{
+  docHashing=active;
+  section.dataset.normHashing=active?'true':'false';
+ };
  let relations:DocumentaryRelation[]=old?structuredClone(old.relations):[];
  let attachedFiles:AttachedFileRef[]=[];
  const baseJson=canonicalEvidenceJson(old);
@@ -194,6 +203,7 @@ export function mountDocumentaryFields(
  const partialInput=()=>section.querySelector<HTMLInputElement>('[data-norm-date-partial]');
  const listEl=()=>section.querySelector<HTMLElement>('[data-norm-relations-list]');
  const markDirty=()=>{
+  if(docHashing){section.dataset.normDirty='true';return;}
   if(!old){section.dataset.normDirty=enabledInput()?.checked?'true':'false';return;}
   const current:DocumentaryEvidence={
    modality:(section.querySelector<HTMLInputElement|HTMLSelectElement>('[name=documentaryModality]')?.value||'MEETING_MINUTES'),
@@ -241,6 +251,7 @@ export function mountDocumentaryFields(
   if(sel){
    if(sig!==lastAttachedSig){
     lastAttachedSig=sig;
+    preserveHashFeedback=false;
     sel.innerHTML='<option value="">Selecionar entre os anexos enviados…</option>'+opts.map(f=>`<option value="${esc(f.sha256)}">${esc(f.name)}</option>`).join('');
    }
    const wrap=sel.closest('label');
@@ -263,17 +274,20 @@ export function mountDocumentaryFields(
   }
   if(hashOrigin==='HISTORICAL'&&currentHash){
    if(matchesAttached){
+    preserveHashFeedback=false;
     setHashStatus('Correspondência confirmada com um anexo presente nesta versão.');
-   }else if(enabledInput()?.checked){
+   }else if(enabledInput()?.checked&&!preserveHashFeedback){
     setHashStatus('O arquivo comprobatório deste vínculo histórico não está entre os anexos atuais desta versão. Para conferência documental futura, mantenha o arquivo anexado ou selecione o novo comprovante.',true);
    }
   }else if((hashOrigin==='LOCAL_COPY'||hashOrigin==='MANUAL')&&currentHash){
    if(matchesAttached){
+    preserveHashFeedback=false;
     setHashStatus('Código de integridade corresponde a um anexo presente nesta versão.');
-   }else if(enabledInput()?.checked){
+   }else if(enabledInput()?.checked&&!preserveHashFeedback){
     setHashStatus('O código informado não corresponde a um anexo desta versão. Anexe o mesmo arquivo em “Anexos” para permitir conferência documental posterior.',true);
    }
   }else if(hashOrigin==='ATTACHED_FILE'&&matchesAttached){
+   preserveHashFeedback=false;
    setHashStatus('Código de integridade preenchido automaticamente a partir do anexo selecionado.');
   }
  };
@@ -322,6 +336,9 @@ export function mountDocumentaryFields(
   }
   if(e.target.closest('[data-norm-link-cancel]')&&!old){
    docHashToken++;
+   pendingReplaceHistorical=false;
+   preserveHashFeedback=false;
+   setHashing(false);
    relations=[];
    hashOrigin='NONE';
    const hi=hashInput();
@@ -382,8 +399,11 @@ export function mountDocumentaryFields(
   if(e.target.matches('[data-norm-date-day],[data-norm-date-partial],[name=documentaryPrecision]'))syncHiddenDate();
   if(e.target.matches('[name=documentaryHash]')){
    docHashToken++;
+   pendingReplaceHistorical=false;
+   preserveHashFeedback=false;
+   setHashing(false);
    const val=(e.target as HTMLInputElement).value.trim();
-   hashOrigin=val?'MANUAL':'NONE';
+   hashOrigin=val?(historicalHash&&val===historicalHash?'HISTORICAL':'MANUAL'):'NONE';
    if(!val)setHashStatus('');
    syncAttachedSelect();
   }
@@ -400,6 +420,9 @@ export function mountDocumentaryFields(
   }
   if(e.target.matches('[data-norm-source-file]')){
    docHashToken++;
+   pendingReplaceHistorical=false;
+   preserveHashFeedback=false;
+   setHashing(false);
    const val=(e.target as HTMLSelectElement).value;
    const hi=hashInput();
    if(val&&hi){
@@ -421,19 +444,55 @@ export function mountDocumentaryFields(
    const file=e.target.files?.[0];
    e.target.value='';
    if(!file)return;
+   const hi=hashInput();
+   const prevVal=(hi?.value||'').trim();
+   const wasHistorical=Boolean(historicalHash&&hashOrigin==='HISTORICAL'&&prevVal===historicalHash)||pendingReplaceHistorical;
+   pendingReplaceHistorical=wasHistorical;
+   if(!wasHistorical&&prevVal){
+    if(hi)hi.value='';
+    hashOrigin='NONE';
+    const sel=section.querySelector<HTMLSelectElement>('[data-norm-source-file]');
+    if(sel)sel.value='';
+   }
    const token=++docHashToken;
-   setHashStatus('Calculando código de integridade…');
+   preserveHashFeedback=false;
+   setHashing(true);
+   setHashStatus('Calculando código de integridade da nova cópia…');
+   markDirty();
+   helpers?.onChange?.();
    try{
     const sha=await computeFileSha256(file);
     if(!alive||token!==docHashToken)return;
-    const hi=hashInput();
-    if(hi)hi.value=sha;
+    const currentHi=hashInput();
+    if(currentHi)currentHi.value=sha;
     hashOrigin='LOCAL_COPY';
+    pendingReplaceHistorical=false;
+    setHashing(false);
     syncAttachedSelect();
     markDirty();
     helpers?.onChange?.();
    }catch{
-    if(alive&&token===docHashToken)setHashStatus('Não foi possível ler o arquivo selecionado para calcular o código de integridade.',true);
+    if(!alive||token!==docHashToken)return;
+    setHashing(false);
+    const currentHi=hashInput();
+    if(wasHistorical&&historicalHash){
+     if(currentHi)currentHi.value=historicalHash;
+     hashOrigin='HISTORICAL';
+     pendingReplaceHistorical=false;
+     preserveHashFeedback=true;
+     setHashStatus(`Não foi possível ler o novo arquivo. O comprovante histórico anterior permanece válido e preservado (SHA-256 ${historicalHash.slice(0,12)}…). Selecione outra cópia válida se desejar substituí-lo.`,true);
+    }else{
+     if(currentHi)currentHi.value='';
+     hashOrigin='NONE';
+     preserveHashFeedback=true;
+     const sel=section.querySelector<HTMLSelectElement>('[data-norm-source-file]');
+     if(sel)sel.value='';
+     setHashStatus('Não foi possível ler o novo arquivo. O código de integridade anterior foi limpo para evitar reutilização indevida; selecione um anexo ou outra cópia local válida antes de salvar.',true);
+    }
+    markDirty();
+    helpers?.onChange?.();
+   }finally{
+    if(token===docHashToken&&docHashing)setHashing(false);
    }
   }
  };
@@ -464,6 +523,9 @@ export function mountDocumentaryFields(
   },
   restore:(saved:DocumentaryDraftSnapshot|null)=>{
    docHashToken++;
+   pendingReplaceHistorical=false;
+   preserveHashFeedback=false;
+   setHashing(false);
    if(!saved){
     relations=old?structuredClone(old.relations):[];
     hashOrigin=old?.sourceSha256?'HISTORICAL':'NONE';
@@ -499,6 +561,8 @@ export function mountDocumentaryFields(
   dispose:()=>{
    alive=false;
    docHashToken++;
+   pendingReplaceHistorical=false;
+   setHashing(false);
    section.removeEventListener('click',click);
    section.removeEventListener('input',input);
    section.removeEventListener('change',change);
@@ -509,6 +573,9 @@ export function documentaryInput(form:HTMLFormElement,options:NormVersionOption[
  if(!form.querySelector<HTMLInputElement>('[name=documentaryEnabled]')?.checked){
   if(old)throw Error('Preserve a vinculação normativa já registrada.');
   return null;
+ }
+ if(form.querySelector<HTMLElement>('[data-norm-section]')?.dataset.normHashing==='true'){
+  throw Error('Aguarde a conclusão do cálculo de integridade do documento comprobatório antes de salvar.');
  }
  const value=(n:string)=>(form.querySelector<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>('[name="'+n+'"]')?.value||'').trim();
  const relations=readRelationsFromDom(form);

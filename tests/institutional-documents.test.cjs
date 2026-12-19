@@ -119,3 +119,122 @@ test('multi-file upload, remove 3, re-upload same file, assisted Drive copy and 
  editor.dispose();
  w.close();
 });
+test('compact attachment list exposes menu actions, on-demand PDF caption/tech and always-visible image caption',async()=>{
+ const fs=require('node:fs'),{JSDOM}=require('jsdom');
+ const dom=new JSDOM('<div id="host"><form></form></div>',{url:'http://localhost',runScripts:'outside-only'});
+ const w=dom.window,d=w.document;
+ if(!w.crypto?.subtle){Object.defineProperty(w,'crypto',{value:require('node:crypto').webcrypto,configurable:true});}
+ w.esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+ w.icon=n=>`<svg data-icon="${n}"></svg>`;
+ w.statusBadge=t=>`<span>${t}</span>`;
+ w.techDetails=(t,rows)=>`<details><summary>${t}</summary>${rows.length}</details>`;
+ w.detailSection=(t,b)=>`<section><h3>${t}</h3>${b}</section>`;
+ const mod=fs.readFileSync(p.resolve(__dirname,'../dist/dev/assets/act-ui/institutional-document-files.mjs'),'utf8')
+  .replace(/^import .*;$/mg,'').replace(/^export /gm,'')+'\nwindow.docFiles={fileFields,mountFileFields};';
+ w.eval(mod);
+ const form=d.querySelector('form');
+ form.innerHTML=w.docFiles.fileFields({compactHeader:true});
+ a(!form.innerHTML.includes('Até 6 arquivos por versão'));
+ a(form.querySelector('.minute-assisted-disclosure'));
+ const editor=w.docFiles.mountFileFields(d.getElementById('host'),[],true);
+ const pdfBytes=Buffer.from('%PDF-1.4\n% compact\n%%EOF');
+ const pngBytes=Buffer.from([0x89,0x50,0x4e,0x47,0x0d,0x0a,0x1a,0x0a,0x00,0x00,0x00,0x0d,0x49,0x48,0x44,0x52]);
+ const upload=form.querySelector('[data-document-upload]');
+ const feedback=form.querySelector('[data-document-file-feedback]');
+ const files=[
+  {name:'relatorio-pdf.pdf',size:pdfBytes.length,type:'application/pdf',arrayBuffer:async()=>pdfBytes.buffer.slice(pdfBytes.byteOffset,pdfBytes.byteOffset+pdfBytes.byteLength)},
+  {name:'foto-reuniao.png',size:pngBytes.length,type:'image/png',arrayBuffer:async()=>pngBytes.buffer.slice(pngBytes.byteOffset,pngBytes.byteOffset+pngBytes.byteLength)}
+ ];
+ Object.defineProperty(upload,'files',{value:files,configurable:true});
+ upload.dispatchEvent(new w.Event('change',{bubbles:true}));
+ const deadline=Date.now()+5000;
+ while(feedback.textContent.startsWith('Lendo ')&&Date.now()<deadline)await new Promise(r=>setTimeout(r,10));
+ a.equal(editor.input().length,2);
+ a(form.querySelector('[data-geapa-options] [role="menu"]'));
+ a(form.querySelector('[data-icon="moreVertical"]'));
+ // PDF caption and tech panel start hidden; image caption stays visible and required.
+ a.equal(form.querySelector('[data-document-caption-wrap="0"]').hidden,true);
+ a.equal(form.querySelector('[data-document-tech-panel="0"]').hidden,true);
+ a.equal(form.querySelector('[data-document-caption-wrap="1"]').hidden,false);
+ a.equal(form.querySelector('[data-document-caption="1"]').required,true);
+ // Toggle PDF caption & tech panel via menu actions.
+ form.querySelector('[data-document-edit-caption="0"]').click();
+ a.equal(form.querySelector('[data-document-caption-wrap="0"]').hidden,false);
+ form.querySelector('[data-document-toggle-tech="0"]').click();
+ a.equal(form.querySelector('[data-document-tech-panel="0"]').hidden,false);
+ editor.dispose();
+ w.close();
+});
+test('documentary hash replacement clears stale draft hash, preserves historical proof on failure and blocks in-flight save',async()=>{
+ const fs=require('node:fs'),{JSDOM}=require('jsdom');
+ const dom=new JSDOM('<div id="host"><form></form></div>',{url:'http://localhost',runScripts:'outside-only'});
+ const w=dom.window,d=w.document;
+ const options=[{id:'REG_V1',label:'Regimento · v1',revision:1,hash:'1'.repeat(64)}];
+ const historical='a'.repeat(64);
+ const pendingResolvers=[];
+ w.esc=v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+ w.icon=()=>'';
+ w.statusBadge=t=>`<span>${t}</span>`;
+ w.formatDatePtBr=v=>v;
+ w.techDetails=(t,rows)=>`<details><summary>${t}</summary>${rows.length}</details>`;
+ w.detailFacts=()=>'';
+ w.detailSection=(t,b)=>`<section><h3>${t}</h3>${b}</section>`;
+ w.structuredClone=structuredClone;
+ w.computeFileSha256=file=>new Promise((resolve,reject)=>{
+  if(file.__mode==='fail')reject(new Error('READ_ERROR'));
+  else if(file.__mode==='defer')pendingResolvers.push({resolve,reject,name:file.name});
+  else resolve(file.__sha);
+ });
+ const mod=fs.readFileSync(p.resolve(__dirname,'../dist/dev/assets/act-ui/institutional-documentary-links.mjs'),'utf8')
+  .replace(/^import .*;$/mg,'').replace(/^export /gm,'')+'\nwindow.docLinks={documentaryFields,mountDocumentaryFields,documentaryInput,shouldOmitDocumentaryEvidence};';
+ w.eval(mod);
+ const form=d.querySelector('form');
+ const oldEv={modality:'MEETING_MINUTES',documentDate:'2026-11-04',documentDatePrecision:'DAY',documentAuthors:['Autoria Sintética'],sourceDescription:'Fonte sintética completa',sourceSha256:historical,relations:[{normVersionId:'REG_V1',expectedNormRevision:1,expectedNormHash:'1'.repeat(64),relation:'APPROVAL',evidence:'Aprovado conforme item 1 da ata'}]};
+ form.innerHTML=w.docLinks.documentaryFields(options,oldEv,true);
+ const ed=w.docLinks.mountDocumentaryFields(form,options,oldEv,true);
+ const fileInput=form.querySelector('[data-norm-compute-hash]');
+ const hashEl=form.querySelector('[name="documentaryHash"]');
+ const statusEl=form.querySelector('[data-norm-hash-status]');
+ const pick=file=>{Object.defineProperty(fileInput,'files',{value:[file],configurable:true});fileInput.dispatchEvent(new w.Event('change',{bubbles:true}));};
+ // 1. Historical evidence: start async read A, block save while in-flight, then pick B which fails -> historical proof preserved.
+ pick({name:'novo-a.pdf',__mode:'defer'});
+ a.equal(form.querySelector('[data-norm-section]').dataset.normHashing,'true');
+ a.equal(w.docLinks.shouldOmitDocumentaryEvidence(form,oldEv),false);
+ a.throws(()=>w.docLinks.documentaryInput(form,options,oldEv),/Aguarde a conclusão do cálculo/);
+ pick({name:'novo-b.pdf',__mode:'fail'});
+ await new Promise(r=>setImmediate(r));
+ a.equal(form.querySelector('[data-norm-section]').dataset.normHashing,'false');
+ a.equal(hashEl.value,historical);
+ a.match(statusEl.textContent,/comprovante histórico anterior permanece válido/);
+ // Resolving stale A must not overwrite preserved historical hash.
+ pendingResolvers.shift().resolve('b'.repeat(64));
+ await new Promise(r=>setImmediate(r));
+ a.equal(hashEl.value,historical);
+ ed.dispose();
+ // 2. Non-historical draft hash: read failure clears stale hash; manual edit cancels in-flight read.
+ form.innerHTML=w.docLinks.documentaryFields(options,undefined,true);
+ const ed2=w.docLinks.mountDocumentaryFields(form,options,undefined,true);
+ form.querySelector('[data-norm-link-open]').click();
+ const fi2=form.querySelector('[data-norm-compute-hash]');
+ const hi2=form.querySelector('[name="documentaryHash"]');
+ const st2=form.querySelector('[data-norm-hash-status]');
+ const pick2=file=>{Object.defineProperty(fi2,'files',{value:[file],configurable:true});fi2.dispatchEvent(new w.Event('change',{bubbles:true}));};
+ pick2({name:'ok.pdf',__mode:'ok',__sha:'c'.repeat(64)});
+ await new Promise(r=>setImmediate(r));
+ a.equal(hi2.value,'c'.repeat(64));
+ pick2({name:'broken.pdf',__mode:'fail'});
+ await new Promise(r=>setImmediate(r));
+ a.equal(hi2.value,'');
+ a.match(st2.textContent,/foi limpo para evitar reutilização/);
+ // Manual override cancels in-flight async read.
+ pick2({name:'slow.pdf',__mode:'defer'});
+ a.equal(form.querySelector('[data-norm-section]').dataset.normHashing,'true');
+ hi2.value='d'.repeat(64);
+ hi2.dispatchEvent(new w.Event('input',{bubbles:true}));
+ a.equal(form.querySelector('[data-norm-section]').dataset.normHashing,'false');
+ pendingResolvers.shift().resolve('e'.repeat(64));
+ await new Promise(r=>setImmediate(r));
+ a.equal(hi2.value,'d'.repeat(64));
+ ed2.dispose();
+ w.close();
+});

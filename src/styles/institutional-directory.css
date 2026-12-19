@@ -89,16 +89,37 @@
 .minute-actions-row > .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: var(--geapa-radius-sm); font-weight: 600; font-size: var(--geapa-text-sm); }
 .minute-upload-input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 .minute-upload-trigger:focus-within { outline: var(--geapa-focus-ring-width) solid var(--geapa-focus-ring-color); outline-offset: 2px; }
-.minute-attach-list { display: grid; gap: 10px; min-width: 0; }
-.minute-attach-subhead { display: grid; gap: 10px; margin-top: 12px; }
+.minute-attach-list { display: grid; gap: 6px; min-width: 0; }
+.minute-attach-subhead { display: grid; gap: 8px; margin-top: 12px; }
 .minute-attach-subhead h4 { margin: 0; font-size: var(--geapa-text-sm); color: var(--geapa-text-secondary); }
 .minute-attach-card, .minute-norm-card { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-subtle); min-width: 0; }
+.minute-attach-row { display: grid; gap: 8px; padding: 8px 12px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-subtle); min-width: 0; }
+.minute-attach-row-main { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .minute-attach-card-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
-.minute-attach-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-card); color: var(--geapa-text-link); border: 1px solid var(--geapa-border-subtle); }
-.minute-attach-info { display: grid; gap: 4px; flex: 1; min-width: 0; }
-.minute-attach-name { font-size: var(--geapa-text-sm); color: var(--geapa-text-primary); overflow-wrap: anywhere; }
+.minute-attach-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-card); color: var(--geapa-text-link); border: 1px solid var(--geapa-border-subtle); }
+.minute-attach-info { display: grid; gap: 2px; flex: 1 1 auto; min-width: 0; }
+.minute-attach-name { font-size: var(--geapa-text-sm); font-weight: 600; color: var(--geapa-text-primary); line-height: 1.3; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .minute-attach-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--geapa-text-xs); color: var(--geapa-text-secondary); }
+.minute-attach-subdesc { margin: 0; font-size: var(--geapa-text-xs); color: var(--geapa-text-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.minute-attach-row-actions { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.minute-attach-row-actions > a,
+.minute-attach-row-actions > button { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 12px; text-decoration: none; white-space: nowrap; }
+.minute-row-menu { margin: 0; padding: 0; border: 0; position: relative; flex: 0 0 auto; }
+.minute-row-menu > summary { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; border: 1px solid var(--geapa-border-strong); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-card); color: var(--geapa-text-primary); cursor: pointer; list-style: none; }
+.minute-row-menu > summary::-webkit-details-marker { display: none; }
+.minute-row-menu > summary:hover { background: var(--geapa-surface-brand-soft); border-color: var(--geapa-border-accent); }
+.minute-row-menu > summary:focus-visible { outline: var(--geapa-focus-ring-width) solid var(--geapa-focus-ring-color); outline-offset: 2px; }
+.minute-row-menu[open] > summary { background: var(--geapa-surface-brand-soft); border-color: var(--geapa-border-accent); }
+.minute-row-menu > .geapa-record-options-panel { position: absolute; right: 0; top: calc(100% + 4px); min-width: 220px; max-width: min(260px, calc(100vw - 48px)); z-index: 12; background: var(--geapa-surface-elevated); padding: 6px; margin-top: 0; border: 1px solid var(--geapa-border-strong); border-radius: var(--geapa-radius-md); box-shadow: var(--geapa-shadow-lg); display: grid; gap: 2px; }
+.minute-row-menu .geapa-record-options-panel button { min-height: 44px; width: 100%; margin: 0; padding: 8px 10px; border: 0; border-radius: var(--geapa-radius-sm); background: transparent; color: var(--geapa-text-primary); font-size: var(--geapa-text-sm); font-weight: 500; text-align: left; justify-content: flex-start; cursor: pointer; }
+.minute-row-menu .geapa-record-options-panel button:hover:not(:disabled) { background: var(--geapa-surface-brand-soft); }
+.minute-row-menu .geapa-record-options-panel button:disabled { opacity: 0.45; cursor: not-allowed; }
+.minute-row-menu .geapa-record-options-panel button:focus-visible { outline: var(--geapa-focus-ring-width) solid var(--geapa-focus-ring-color); outline-offset: -2px; }
+.minute-row-menu .geapa-record-options-panel button.minute-menu-danger { color: var(--geapa-status-danger-fg); }
+.minute-attach-tech { padding: 8px 10px; border-top: 1px solid var(--geapa-border-subtle); font-size: var(--geapa-text-xs); color: var(--geapa-text-secondary); display: grid; gap: 4px; overflow-wrap: anywhere; }
+.minute-attach-tech[hidden] { display: none; }
 .minute-attach-caption, .minute-norm-card label { display: grid; gap: 6px; font-size: var(--geapa-text-sm); font-weight: 500; }
+.minute-attach-caption[hidden] { display: none; }
 .minute-attach-detail-caption { margin: 0; font-size: var(--geapa-text-sm); color: var(--geapa-text-secondary); overflow-wrap: anywhere; }
 .minute-attach-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .minute-attach-actions a, .minute-attach-actions button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
@@ -106,6 +127,11 @@
 .minute-drive-composer { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--geapa-border-accent); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-brand-soft); min-width: 0; }
 .minute-drive-composer label { display: grid; gap: 6px; font-size: var(--geapa-text-sm); font-weight: 500; }
 .minute-drive-detect { min-height: 0; }
+.minute-assisted-disclosure { border: 0; padding: 0; background: transparent; min-width: 0; }
+.minute-assisted-disclosure > summary { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 2px; font-size: var(--geapa-text-sm); font-weight: 500; color: var(--geapa-text-link); cursor: pointer; list-style: none; text-decoration: underline; text-underline-offset: 3px; }
+.minute-assisted-disclosure > summary::-webkit-details-marker { display: none; }
+.minute-assisted-disclosure > summary:focus-visible { outline: var(--geapa-focus-ring-width) solid var(--geapa-focus-ring-color); outline-offset: 2px; border-radius: var(--geapa-radius-sm); }
+.minute-assisted-disclosure[open] > .minute-subpanel-body { padding: 12px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-card); margin-top: 6px; }
 .minute-subpanel { border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); padding: 10px 12px; background: var(--geapa-surface-card); min-width: 0; }
 .minute-subpanel > summary { cursor: pointer; font-weight: 600; font-size: var(--geapa-text-sm); min-height: 36px; display: flex; align-items: center; color: var(--geapa-text-primary); }
 .minute-subpanel-body { display: grid; gap: 10px; margin-top: 8px; }
@@ -117,6 +143,11 @@
   .minute-section-card { padding: 12px; }
   .minute-actions-row { flex-direction: column; align-items: stretch; }
   .minute-actions-row .minute-upload-trigger, .minute-actions-row button, .minute-attach-actions a, .minute-attach-actions button { width: 100%; justify-content: center; }
+  .minute-attach-row { padding: 8px 10px; }
+  .minute-attach-row-main { gap: 8px; align-items: flex-start; flex-wrap: wrap; }
+  .minute-attach-info { flex: 1 1 calc(100% - 44px); }
+  .minute-attach-row-actions { width: 100%; justify-content: flex-end; }
+  .minute-attach-row-actions > a, .minute-attach-row-actions > button { width: auto; flex: 0 0 auto; }
 }
 
 .norm-management-workspace { margin: 16px 0 24px; display: grid; gap: 14px; min-width: 0; max-width: 100%; }
