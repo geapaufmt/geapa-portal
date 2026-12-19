@@ -1,7 +1,36 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.18.1",
+  "currentEditorialId": "2026.12.19.1",
   "updates": [
+    {
+      "id": "2026.12.19.1",
+      "releaseRef": "2026.12.19.1",
+      "publishedDate": "2026-12-19",
+      "title": "Gestão simplificada de atas, anexos e links do Google Drive",
+      "summary": "A elaboração, revisão e retificação de atas ficaram mais simples, organizadas e seguras, com lista compacta de anexos e suporte unificado para arquivos e pastas do Google Drive.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Nova seção unificada de Anexos em lista compacta com menu de ações, melhor aproveitamento de tela em celulares e suporte completo aos temas Claro e Escuro.",
+            "Vinculação de normas separada em área independente e recolhida por padrão, exibida somente quando necessária."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Envio direto de múltiplos arquivos do dispositivo com liberação imediata de capacidade ao remover documentos e possibilidade de selecionar o mesmo arquivo novamente.",
+            "Fluxo único para vincular arquivos ou pastas do Google Drive com detecção automática e proteção contra descarte acidental de links em edição."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Preservação explícita do histórico documental nas revisões de atas e verificação contínua de integridade dos comprovantes anexados."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.18.1",
       "releaseRef": "2026.12.18.1",
