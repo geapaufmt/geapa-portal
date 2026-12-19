@@ -534,3 +534,69 @@ test('Etapa 2B-2D closure UI renders separate academic labels, purpose-gated dem
   const rhSrc = fs.readFileSync(path.join(root, 'src', 'components', 'attendance-rh.mts'), 'utf8');
   assert.ok(rhSrc.includes('row?.everydayName||row?.socialName'));
 });
+
+test('decodeProfileDetails and renderProfile support optional purgedIdentifiers (RET-03) and reject invalid entries', async () => {
+  const { decodeProfileDetails } = await import('../src/services/profile-fields.mjs');
+  const profileMod = await import('../src/session/profile.mjs');
+  const baseView = {
+    schemaVersion: 'safe-own-profile-v2',
+    idPessoa: 'PES_SYN_PURGE',
+    displayLabel: 'Egresso Sintético',
+    sourceRevision: 2,
+    profileDetails: {
+      schemaVersion: 'member-own-profile-details-v1',
+      profileRevision: 1,
+      personRevision: 2,
+      cpf: null,
+      rga: null,
+      courseLabel: 'Agronomia',
+      missing: [],
+      editableFields: [],
+      fields: {
+        contactEmail: 'egresso@example.invalid',
+        academicReference: '',
+        phone: '+5566999990001',
+        phoneConfirmationStatus: 'CONFIRMED',
+        preferredName: '',
+        nickname: '',
+        socialName: null,
+        instagram: '',
+        lattes: '',
+        orcid: '',
+        linkedin: '',
+        website: '',
+        photoUrl: '',
+        academicBio: '',
+        academicHistory: '',
+        interestAxisIds: [],
+        optionalCommunications: false,
+        stateCode: null,
+        city: null,
+        municipalityCode: null,
+        birthDate: null,
+        countryCode: null,
+        courseId: 'CRS_AGRO',
+        entrySemester: '2022/1'
+      }
+    }
+  };
+  // Legacy shape without purgedIdentifiers stays accepted
+  assert.equal(decodeProfileDetails(baseView).idPessoa, 'PES_SYN_PURGE');
+  // Valid purgedIdentifiers=['CPF','RGA'] accepted and rendered cleanly
+  const purgedView = {
+    ...baseView,
+    profileDetails: { ...baseView.profileDetails, purgedIdentifiers: ['CPF', 'RGA'] }
+  };
+  assert.deepEqual(decodeProfileDetails(purgedView).profileDetails.purgedIdentifiers, ['CPF', 'RGA']);
+  const html = profileMod.renderProfile(purgedView);
+  assert.equal((html.match(/Descartado \(RET-03\)/g) || []).length, 2);
+  // Invalid values or duplicates rejected
+  assert.throws(() => decodeProfileDetails({
+    ...baseView,
+    profileDetails: { ...baseView.profileDetails, purgedIdentifiers: ['EMAIL'] }
+  }));
+  assert.throws(() => decodeProfileDetails({
+    ...baseView,
+    profileDetails: { ...baseView.profileDetails, purgedIdentifiers: ['CPF', 'CPF'] }
+  }));
+});
