@@ -202,12 +202,12 @@ test('3D.3-04 & 3D.3-06 Navigation & CTA gating: #/app/preferencias consolidates
   a.equal(prefRoute.mostrarNoMenu, false);
 
   windowObj.location.hash = '#/preferencias';
-  a.equal(nav.getRequestedRoute(), 'meu-perfil');
+  a.equal(nav.getRequestedRoute(), 'configuracoes');
   windowObj.location.hash = '#/app/preferencias';
-  a.equal(nav.getRequestedRoute(), 'meu-perfil');
+  a.equal(nav.getRequestedRoute(), 'configuracoes');
 
   nav.irPara('preferencias');
-  a.equal(windowObj.__geapaFocusProfileSection || ctx.__geapaFocusProfileSection, 'privacidade');
+  a.ok(historyCalls.some(u => String(u).includes('#/configuracoes/notificacoes')));
   a.ok(nav.resolveRouteAccess({}, nav.getRotas().find(r => r.id === 'meu-perfil')).ok);
 
   // EGRESSO (no act context): Próximas atividades & active-member routes denied
@@ -456,8 +456,11 @@ test('3D.3-R Portal UX: single communications editor, bound phone confirmation, 
     }
   };
   const viewHtml = prodProfile.renderProfile(baseProfile);
-  a.ok(viewHtml.includes('data-open-privacy-comms'));
-  a.ok(viewHtml.includes('Gerenciar em Privacidade e Meus Dados'));
+  a.ok(viewHtml.includes('data-route-target="configuracoes/notificacoes"'));
+  a.ok(viewHtml.includes('data-route-target="configuracoes/privacidade"'));
+  a.ok(viewHtml.includes('data-route-target="configuracoes/meus-dados"'));
+  a.ok(viewHtml.includes('data-route-target="configuracoes/documentos-autorizacoes"'));
+  a.equal(viewHtml.includes('Comunicações não essenciais'), false);
 
   const editHtml = prodProfile.profileEditHtml(baseProfile);
   a.equal(editHtml.includes('name="optionalCommunications"'), false);

@@ -116,7 +116,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
     rota('ingresso', 'Meu ingresso', 'ingresso', 'meu-vinculo', 5, 'tela-ingresso', 'view-ingresso', false, PUBLICO, [], 'Aceite e complementação cadastral.', 'implementado', false),
     rota('login', 'Entrar', 'login', 'publico', 110, 'tela-acesso', 'view-login', false, PUBLICO, [], 'Entrada com e-mail e senha.', 'implementado', false),
     rota('interesse', 'Tenho interesse', 'interesse', 'publico', 120, 'tela-placeholder', 'view-placeholder', false, PUBLICO, [], 'Formulário futuro para cadastro de interesse sem conceder acesso interno automaticamente.', 'placeholder'),
-    rota('configuracoes', 'Configurações', 'configuracoes', 'publico', 130, 'tela-configuracoes', 'view-configuracoes', false, PUBLICO, [], 'Preferências locais de aparência e personalização do Portal GEAPA.', 'implementado', false),
+    rota('configuracoes', 'Configurações', 'configuracoes', 'publico', 130, 'tela-configuracoes', 'view-configuracoes', false, PUBLICO, [], 'Aparência, informações do Portal, documentos públicos e gestão pessoal de comunicações, privacidade e dados.', 'implementado', false),
 
     rota('meu-perfil', 'Meu perfil', 'app/meu-perfil', 'meu-vinculo', 10, 'tela-meu-perfil', 'view-meu-perfil', true, LOGADOS, ['portal:acessar'], 'Dados cadastrais proprios em modo somente leitura.', 'implementado'),
     rota('minha-situacao', 'Meu vínculo', 'app/meu-vinculo', 'meu-vinculo', 20, 'tela-situacao', 'view-situacao', true, [PERFIS.MEMBRO_INGRESSANTE, PERFIS.MEMBRO, PERFIS.DIRETORIA, PERFIS.SECRETARIA, PERFIS.COMUNICACAO, PERFIS.CONSELHO, PERFIS.ADMIN], ['situacao:ver_propria'], 'Painel operacional resumido do usuario logado.', 'implementado'),
@@ -125,7 +125,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
     rota('certificados', 'Meus certificados', 'app/certificados', 'meu-vinculo', 70, 'tela-placeholder', 'view-placeholder', true, LOGADOS, ['certificados:ver_proprios'], 'Certificados próprios emitidos ou liberados.', 'placeholder'),
     rota('inscricoes', 'Minhas inscrições', 'app/inscricoes', 'meu-vinculo', 80, 'tela-placeholder', 'view-placeholder', true, LOGADOS, ['inscricoes:ver_proprias'], 'Inscrições próprias em atividades e processo seletivo.', 'placeholder'),
     rota('participacoes', 'Minhas participações', 'app/participacoes', 'meu-vinculo', 90, 'tela-placeholder', 'view-placeholder', true, LOGADOS, ['participacoes:ver_proprias'], 'Participações próprias em atividades permitidas.', 'placeholder'),
-    rota('preferencias', 'Preferências de comunicação', 'app/preferencias', 'meu-vinculo', 100, 'tela-placeholder', 'view-placeholder', false, LOGADOS, ['comunicacoes:preferencias_proprias'], 'Preferências de comunicação e privacidade consolidadas em Meu perfil.', 'implementado', false),
+    rota('preferencias', 'Preferências de comunicação', 'app/preferencias', 'meu-vinculo', 100, 'tela-placeholder', 'view-placeholder', false, LOGADOS, ['comunicacoes:preferencias_proprias'], 'Preferências de comunicação e privacidade centralizadas em Configurações.', 'implementado', false),
 
     rota('atividades', 'Próximas atividades', 'atividades', 'agenda', 10, 'tela-atividades', 'view-atividades', false, PUBLICO, [], 'Atividades futuras ou em andamento, filtradas conforme vínculo e permissões.', 'implementado'),
     rota('historico-atividades', 'Histórico de atividades', 'agenda/historico-atividades', 'agenda', 20, 'tela-atividades', 'view-atividades', true, [PERFIS.MEMBRO, PERFIS.DIRETORIA, PERFIS.SECRETARIA, PERFIS.COMUNICACAO, PERFIS.CONSELHO, PERFIS.ADMIN], [], 'Histórico interno de atividades realizadas, com filtros por ciclo, semestre, tipo e eixo. Participações externas ficam em Meu Vínculo.', 'implementado'),
@@ -159,8 +159,8 @@ import {accessIsPending} from './bootstrap-state.mjs';
     'app/meu-cadastro': 'meu-perfil',
     cadastro: 'meu-perfil',
     perfil: 'meu-perfil',
-    preferencias: 'meu-perfil',
-    'app/preferencias': 'meu-perfil',
+    preferencias: 'configuracoes',
+    'app/preferencias': 'configuracoes',
     justificativas: 'frequencia',
     'app/justificativas': 'frequencia',
     atividades: 'atividades',
@@ -284,11 +284,11 @@ import {accessIsPending} from './bootstrap-state.mjs';
 
     if (['app/minhas-funcoes','minhas-funcoes','app/minha-diretoria','minha-diretoria'].includes(hashBruto)) { irPara('minha-atuacao',{atualizarHash:true,substituirHash:true}); return; }
     if (hashBruto === 'app/preferencias' || hashBruto === 'preferencias') {
-      global.__geapaFocusProfileSection = 'privacidade';
-      irPara('meu-perfil', {
+      irPara('configuracoes', {
         atualizarHash: true,
         substituirHash: true,
-        motivo: 'preferencias-consolidadas'
+        subpath: 'notificacoes',
+        motivo: 'preferencias-centralizadas'
       });
       return;
     }
@@ -314,9 +314,15 @@ import {accessIsPending} from './bootstrap-state.mjs';
 
   function irPara(idRota, opcoes) {
     var idBruto = String(idRota || '').trim();
+    var subpathDerivado = '';
     if (idBruto === 'preferencias' || idBruto === 'app/preferencias') {
-      global.__geapaFocusProfileSection = 'privacidade';
-      opcoes = Object.assign({}, opcoes || {}, { atualizarHash: true, substituirHash: true });
+      subpathDerivado = 'notificacoes';
+      opcoes = Object.assign({}, opcoes || {}, { atualizarHash: true, substituirHash: true, subpath: 'notificacoes', motivo: 'preferencias-centralizadas' });
+    } else if (/^configuracoes\/([a-z0-9-]+)$/i.test(idBruto)) {
+      subpathDerivado = idBruto.split('/')[1].toLowerCase();
+      opcoes = Object.assign({}, opcoes || {}, { subpath: subpathDerivado });
+    } else if (opcoes && opcoes.subpath) {
+      subpathDerivado = String(opcoes.subpath).trim().toLowerCase();
     }
     var rota = resolverRota(idRota);
     var anterior = rotaAtual;
@@ -383,6 +389,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
       rota: rota,
       anterior: anterior,
       motivo: detalhes.motivo || '',
+      subpath: subpathDerivado || (rota.id === 'configuracoes' ? obterCategoriaConfiguracoesDaHash_() : ''),
       sessao: sessao
     });
 
@@ -912,7 +919,8 @@ import {accessIsPending} from './bootstrap-state.mjs';
 
   function normalizarIdRota(idRota) {
     var id = String(idRota || '').trim();
-    if (id === 'preferencias' || id === 'app/preferencias') return 'meu-perfil';
+    if (id === 'preferencias' || id === 'app/preferencias') return 'configuracoes';
+    if (/^configuracoes(?:\/[a-z0-9-]+)?$/i.test(id)) return 'configuracoes';
     if (/^(?:documentos|normas)\/(?:[a-z0-9][a-z0-9_-]{1,62}[a-z0-9])?$/i.test(id)) return 'normas';
     if(id==='admin/ciclos-semestres'||id==='admin/vigencias/ciclos')return 'admin-ciclos-semestres';
     if(id==='admin/diretoria-competencias')return 'diretoria-competencias';
@@ -941,6 +949,20 @@ import {accessIsPending} from './bootstrap-state.mjs';
     return String(global.location.hash || '').replace(/^#\/?/, '').trim().split('?')[0];
   }
 
+  function obterCategoriaConfiguracoesDaHash_() {
+    var raw = String(global.location.hash || '').replace(/^#\/?/, '').trim();
+    var parts = raw.split('?');
+    var pathPart = parts[0] || '';
+    var match = /^configuracoes\/([a-z0-9-]+)$/i.exec(pathPart);
+    if (match) return match[1].toLowerCase();
+    if (/^configuracoes$/i.test(pathPart) && parts[1]) {
+      var params = new URLSearchParams(parts[1]);
+      var cat = String(params.get('categoria') || params.get('tab') || '').trim().toLowerCase();
+      if (/^[a-z0-9-]+$/.test(cat)) return cat;
+    }
+    return '';
+  }
+
   function atualizarHashDaRota(rota, opcoes) {
     if (opcoes && opcoes.atualizarHash === false) {
       return;
@@ -950,7 +972,8 @@ import {accessIsPending} from './bootstrap-state.mjs';
       return;
     }
 
-    var novoHash = '#/' + rota.path;
+    var subpath = opcoes && opcoes.subpath ? String(opcoes.subpath).replace(/^\/+/, '').toLowerCase() : '';
+    var novoHash = '#/' + rota.path + (rota.id === 'configuracoes' && subpath ? '/' + subpath : '');
 
     if (global.location.hash !== novoHash) {
       if (opcoes && opcoes.substituirHash === true && global.history && typeof global.history.replaceState === 'function') {

@@ -232,7 +232,7 @@ export function mountAdminPrivacyGovernance(): () => void {
                 <select name="intakeChannel" required>
                   <option value="EMAIL_SECRETARIA">E-mail institucional (secretaria.geapaufmt@gmail.com)</option>
                   <option value="INSTITUTIONAL_CHANNEL">Atendimento institucional</option>
-                  <option value="PORTAL_SELF">Meu Perfil (registro administrativo)</option>
+                  <option value="PORTAL_SELF">Configurações / Meus dados (registro administrativo)</option>
                 </select>
               </label>
               <label>Nome / identificação proporcional
@@ -270,7 +270,7 @@ export function mountAdminPrivacyGovernance(): () => void {
                 <select name="reusedExistingFlow">
                   <option value="NONE">Tratamento administrativo próprio</option>
                   <option value="PROFILE_CORRECTION">Fluxo de Correção Cadastral</option>
-                  <option value="PRIVACY_SELF_HUB">Autogestão em Meu Perfil</option>
+                  <option value="PRIVACY_SELF_HUB">Autogestão em Configurações</option>
                   <option value="DOCUMENT_MANIFESTATION">Manifestações Documentais</option>
                 </select>
               </label>
@@ -379,7 +379,7 @@ export function mountAdminPrivacyGovernance(): () => void {
                   <label>Reaproveitamento de fluxo
                     <select name="reusedExistingFlow">
                       <option value="NONE"${req.reusedExistingFlow === 'NONE' ? ' selected' : ''}>Nenhum</option>
-                      <option value="PRIVACY_SELF_HUB"${req.reusedExistingFlow === 'PRIVACY_SELF_HUB' ? ' selected' : ''}>Meu Perfil (Privacidade)</option>
+                      <option value="PRIVACY_SELF_HUB"${req.reusedExistingFlow === 'PRIVACY_SELF_HUB' ? ' selected' : ''}>Configurações (Meus dados)</option>
                       <option value="PROFILE_CORRECTION"${req.reusedExistingFlow === 'PROFILE_CORRECTION' ? ' selected' : ''}>Correção Cadastral</option>
                       <option value="DOCUMENT_MANIFESTATION"${req.reusedExistingFlow === 'DOCUMENT_MANIFESTATION' ? ' selected' : ''}>Manifestação Documental</option>
                     </select>
@@ -769,7 +769,7 @@ export function mountAdminPrivacyGovernance(): () => void {
               <td><button type="button" class="secondary-button compact-button" data-pg-open-request="${esc(r.id)}">Abrir</button></td>
             </tr>
           `).join('')
-        }) : emptyState({ title: 'Nenhuma solicitação registrada neste filtro.', description: 'Pedidos enviados pelos titulares em Meu Perfil ou recebidos via secretaria.geapaufmt@gmail.com aparecem aqui.' })}
+        }) : emptyState({ title: 'Nenhuma solicitação registrada neste filtro.', description: 'Pedidos enviados pelos titulares em Configurações → Meus dados ou recebidos via secretaria.geapaufmt@gmail.com aparecem aqui.' })}
       `
       : `
         <div class="privacy-gov-toolbar">

@@ -110,7 +110,7 @@ export function modeBadgeMeta(mode: ManifestationDocView['mode']): { label: stri
   return {
     label: 'Consentimento específico (opcional)',
     tone: 'neutral',
-    lead: 'Escolha livre e destacada para finalidade específica, revogável a qualquer tempo em Meu perfil.'
+    lead: 'Escolha livre e destacada para finalidade específica, revogável a qualquer tempo em Configurações → Documentos e autorizações.'
   };
 }
 

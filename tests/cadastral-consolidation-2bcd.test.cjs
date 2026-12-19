@@ -74,12 +74,15 @@ test('DEV and PROD profile.mjs mirror remains byte-identical and includes 6 sect
   };
 
   const html = profileMod.renderProfile(view);
-  assert.ok(html.includes('1. Identificação'));
-  assert.ok(html.includes('2. Informações acadêmicas'));
-  assert.ok(html.includes('3. Contato'));
-  assert.ok(html.includes('4. Dados demográficos e naturalidade'));
-  assert.ok(html.includes('5. Perfil acadêmico e profissional'));
-  assert.ok(html.includes('6. Preferências individuais'));
+  assert.ok(html.includes('Identificação'));
+  assert.ok(html.includes('Informações acadêmicas'));
+  assert.ok(html.includes('Contato'));
+  assert.ok(html.includes('Dados demográficos e naturalidade'));
+  assert.ok(html.includes('Perfil acadêmico e profissional'));
+  assert.ok(html.includes('Interesses temáticos'));
+  assert.ok(html.includes('Configurações da conta e privacidade'));
+  assert.ok(!html.includes('1. Identificação'));
+  assert.ok(!html.includes('6. Preferências individuais'));
   assert.ok(html.includes('VALID_COMPLEMENTARY_PENDING'));
   assert.ok(html.includes('data-phone-confirm-oneclick'));
 

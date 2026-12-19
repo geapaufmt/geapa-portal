@@ -1530,6 +1530,30 @@
       "generated": "build/typescript/portal-settings.mjs"
     },
     {
+      "url": "/assets/act-ui/portal-settings-public.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/portal-settings-public.mjs"
+    },
+    {
+      "url": "/assets/act-ui/portal-settings-public-helpers.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/portal-settings-public-helpers.mjs"
+    },
+    {
+      "url": "/assets/act-ui/portal-settings-personal.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/portal-settings-personal.mjs"
+    },
+    {
       "url": "/assets/act-ui/ds-icons.mjs",
       "environments": [
         "dev",
