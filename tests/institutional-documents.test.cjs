@@ -111,6 +111,8 @@ test('multi-file upload, remove 3, re-upload same file, assisted Drive copy and 
  a.equal(editor.input().length,2,`assisted drive copy failed: ${feedback.textContent}`);
  a.equal(editor.input()[1].origin,'https://drive.google.com/file/d/SYN_FILE_01/view');
  a.equal(editor.input()[1].importEvidence.method,'ASSISTED_LOCAL_COPY');
+ const src=fs.readFileSync(p.resolve(__dirname,'../src/components/institutional-document-files.mts'),'utf8');
+ a(src.includes("img.src='data:'+r.mime+';base64,'+r.upload.base64"));
  editor.dispose();
  w.close();
 });

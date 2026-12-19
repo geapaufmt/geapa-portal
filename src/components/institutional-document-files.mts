@@ -190,7 +190,7 @@ export function mountFileFields(
   slot.replaceChildren();
   if(r.mime.startsWith('image/')){
    const img=document.createElement('img');
-   img.src=url;
+   img.src='data:'+r.mime+';base64,'+r.upload.base64;
    img.alt=r.caption||r.name;
    img.className='minute-local-preview-img';
    slot.append(img);

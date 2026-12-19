@@ -110,28 +110,28 @@ function driveLinkComposer():string{
  return `<div class="minute-drive-composer" data-minute-drive-composer hidden>
   <h4 data-drive-composer-title>Adicionar link do Google Drive</h4>
   <label>Link do arquivo ou pasta no Google Drive
-   <input type="url" data-drive-link-url placeholder="https://drive.google.com/drive/folders/… ou https://drive.google.com/file/d/…/view" maxlength="1000">
+   <input type="url" data-drive-link-url disabled placeholder="https://drive.google.com/drive/folders/… ou https://drive.google.com/file/d/…/view" maxlength="1000">
   </label>
   <div class="minute-drive-detect" data-drive-link-detect role="status" aria-live="polite"></div>
   <p class="minute-inline-error" data-drive-link-url-error role="alert" hidden></p>
   <div class="minute-subpanel" data-drive-file-integrity hidden>
    <p class="minute-inline-hint">Para vincular um arquivo individual do Drive, confirme a integridade do conteúdo com uma cópia baixada no seu dispositivo (o arquivo não é enviado ao Portal).</p>
    <div class="minute-actions-row">
-    <label class="secondary-button compact-button minute-upload-trigger">${icon('fileCheck',16)}<span>Confirmar com cópia local (sem enviar)</span><input type="file" class="minute-upload-input" data-drive-link-hash-file accept="application/pdf,image/png,image/jpeg,image/webp"></label>
+    <label class="secondary-button compact-button minute-upload-trigger">${icon('fileCheck',16)}<span>Confirmar com cópia local (sem enviar)</span><input type="file" disabled class="minute-upload-input" data-drive-link-hash-file accept="application/pdf,image/png,image/jpeg,image/webp"></label>
    </div>
    <p class="minute-inline-hint" data-drive-link-hash-status role="status" aria-live="polite"></p>
    <details class="minute-subpanel" data-drive-link-manual-hash-box>
     <summary>Informar código SHA-256 manualmente</summary>
     <div class="minute-subpanel-body">
-     <label>Código SHA-256 da cópia conferida<input type="text" data-drive-link-hash maxlength="64" pattern="[a-f0-9]{64}" placeholder="64 caracteres hexadecimais"></label>
+     <label>Código SHA-256 da cópia conferida<input type="text" disabled data-drive-link-hash maxlength="64" pattern="[a-f0-9]{64}" placeholder="64 caracteres hexadecimais"></label>
     </div>
    </details>
   </div>
   <label>Nome ou descrição
-   <input type="text" data-drive-link-label maxlength="160" placeholder="Ex.: Pasta de apresentações da reunião">
+   <input type="text" data-drive-link-label disabled maxlength="160" placeholder="Ex.: Pasta de apresentações da reunião">
   </label>
   <label>Relação com a ata
-   <textarea data-drive-link-evidence maxlength="1500" placeholder="Explique o que contém o link e como se relaciona com esta ata."></textarea>
+   <textarea data-drive-link-evidence disabled maxlength="1500" placeholder="Explique o que contém o link e como se relaciona com esta ata."></textarea>
   </label>
   <p class="minute-inline-hint">O acesso ao link depende das permissões configuradas no Google Drive e não guarda cópia automática do conteúdo no Portal.</p>
   <p class="minute-inline-error" data-drive-link-error role="alert" hidden></p>
@@ -403,6 +403,9 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
    if(integrity)integrity.hidden=true;
   }
  };
+ const setComposerEnabled=(comp:HTMLElement,enabled:boolean)=>{
+  comp.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('input,textarea').forEach(el=>{el.disabled=!enabled;});
+ };
  const openComposer=(idx:number|null=null)=>{
   const comp=dialog?.querySelector<HTMLElement>('[data-minute-drive-composer]');
   if(!comp)return;
@@ -417,6 +420,7 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   const hashStatus=comp.querySelector<HTMLElement>('[data-drive-link-hash-status]');
   const errEl=comp.querySelector<HTMLElement>('[data-drive-link-error]');
   const manualBox=comp.querySelector<HTMLDetailsElement>('[data-drive-link-manual-hash-box]');
+  setComposerEnabled(comp,true);
   if(title)title.textContent=existing?'Editar link do Google Drive':'Adicionar link do Google Drive';
   if(saveBtn)saveBtn.textContent=existing?'Salvar alterações':'Adicionar à ata';
   if(urlEl)urlEl.value=existing?.url||'';
@@ -433,7 +437,23 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
  const closeComposer=()=>{
   const comp=dialog?.querySelector<HTMLElement>('[data-minute-drive-composer]');
   editingRefIdx=null;
-  if(comp)comp.hidden=true;
+  if(comp){
+   comp.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('input,textarea').forEach(el=>{el.value='';});
+   const detect=comp.querySelector<HTMLElement>('[data-drive-link-detect]');
+   const urlErr=comp.querySelector<HTMLElement>('[data-drive-link-url-error]');
+   const errEl=comp.querySelector<HTMLElement>('[data-drive-link-error]');
+   const hashStatus=comp.querySelector<HTMLElement>('[data-drive-link-hash-status]');
+   const integrity=comp.querySelector<HTMLElement>('[data-drive-file-integrity]');
+   const manualBox=comp.querySelector<HTMLDetailsElement>('[data-drive-link-manual-hash-box]');
+   if(detect)detect.innerHTML='';
+   if(urlErr){urlErr.hidden=true;urlErr.textContent='';}
+   if(errEl){errEl.hidden=true;errEl.textContent='';}
+   if(hashStatus)hashStatus.textContent='';
+   if(integrity)integrity.hidden=true;
+   if(manualBox)manualBox.open=false;
+   setComposerEnabled(comp,false);
+   comp.hidden=true;
+  }
   syncAttachSummary();
  };
  const saveComposer=()=>{
@@ -458,11 +478,14 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
    showErr('Para arquivos individuais do Drive, confirme a integridade usando uma cópia local ou informe o código SHA-256 (64 caracteres hexadecimais).');
    return;
   }
+  const previousTargetId=editingRefIdx!==null&&editingRefIdx>=0&&editingRefIdx<referencesState.length
+   ?referencesState[editingRefIdx]!.targetId
+   :null;
   const next:MinuteReference={
    label:refLabel,
    url:canonicalUrl,
    sha256:folderUrl?'':refHash,
-   targetId:null,
+   targetId:folderUrl?null:previousTargetId,
    evidence:refEvidence
   };
   if(editingRefIdx!==null&&editingRefIdx>=0&&editingRefIdx<referencesState.length){

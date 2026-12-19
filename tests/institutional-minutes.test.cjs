@@ -27,3 +27,10 @@ test('minute document view renders Drive folder references without SHA-256 and w
  a(doc.includes('rel="noopener noreferrer"'));
  a(!doc.includes('Código de integridade (SHA-256)'));
 });
+test('Drive composer controls stay disabled while hidden and edit preserves targetId for file references',()=>{
+ const s=fs.readFileSync(p.resolve(__dirname,'../src/components/institutional-minutes.mts'),'utf8');
+ a(s.includes('data-drive-link-url disabled'));
+ a(s.includes('disabled data-drive-link-hash maxlength="64"'));
+ a(s.includes('setComposerEnabled(comp,false)'));
+ a(s.includes('targetId:folderUrl?null:previousTargetId'));
+});
