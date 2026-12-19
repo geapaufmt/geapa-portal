@@ -251,8 +251,21 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
  let alive=true,busy=false,dialog:HTMLElement|undefined,selected:Minute|undefined,rectifies:Minute|undefined,prepared:any,roster:Person[]=[],rosterKey='',filter='',images:MinuteImage[]=[];
  let referencesState:TrackedReference[]=[];
  let nextRefSeq=0;
- const trackRef=(r:MinuteReference):TrackedReference=>({...r,_refId:'ref_'+(++nextRefSeq)});
- const stripRef=({_refId:_id,...rest}:TrackedReference):MinuteReference=>({...rest});
+ const trackRef=(r:MinuteReference):TrackedReference=>({
+  label:r.label,
+  url:r.url,
+  sha256:r.sha256||'',
+  targetId:r.targetId??null,
+  evidence:r.evidence,
+  _refId:'ref_'+(++nextRefSeq)
+ });
+ const stripRef=(r:TrackedReference):MinuteReference=>({
+  label:r.label,
+  url:r.url,
+  sha256:r.sha256||'',
+  targetId:r.targetId??null,
+  evidence:r.evidence
+ });
  let editingRefId:string|null=null;
  let composerHashToken=0;
  let composerCanonicalFileUrl:string|null=null;
