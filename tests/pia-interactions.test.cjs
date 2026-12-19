@@ -17,7 +17,7 @@ test('PDF order participates in discard protection even with identical captions'
   const h=setup();
   h.w.eval(fs.readFileSync(p.resolve(__dirname,'../dist/dev/assets/act-ui/institutional-document-files.mjs'),'utf8')
    .replace(/^import .*;$/mg,'').replace(/^export /gm,'')+'\nwindow.filesFixture={mountFileFields,fileFields};');
-  h.w.esc=String;
+  h.w.esc=String;h.w.icon=()=>'';h.w.statusBadge=t=>String(t);h.w.techDetails=()=>'';h.w.detailSection=(t,b)=>t+b;
   h.m.querySelector('section').insertAdjacentHTML('beforeend',h.w.filesFixture.fileFields());
   const files=['A','B'].map(id=>({fileId:id,name:id+'.pdf',mime:'application/pdf',caption,sha256:id}));
   const editor=h.w.filesFixture.mountFileFields(h.m,files,true);

@@ -11,7 +11,10 @@ export class PrivateDrafts<T> {
 export const minuteDrafts=new PrivateDrafts<{
  fields:{name:string;value:string;checked:boolean;type:string}[];
  references:{label:string;url:string;sha256:string;targetId:string|null;evidence:string}[];
- images:{mime:string;base64:string;sha256:string;caption:string}[]; attachments:ReturnType<ReturnType<typeof import('./institutional-document-files.mjs').mountFileFields>['snapshot']>|undefined; revision:number;
+ images:{mime:string;base64:string;sha256:string;caption:string}[];
+ attachments:ReturnType<ReturnType<typeof import('./institutional-document-files.mjs').mountFileFields>['snapshot']>|undefined;
+ documentary?:import('./institutional-documentary-links.mjs').DocumentaryDraftSnapshot|null;
+ revision:number;
 }>();
 export function draftScope():string {return (window as Window&{PortalDevContext?:{identityScope?:string}}).PortalDevContext?.identityScope||'';}
 if(typeof document!=='undefined')document.addEventListener('portal:act-session-cleared',()=>minuteDrafts.clear());

@@ -69,6 +69,56 @@
 [data-document-files] button { margin: 6px 8px 0 0; }
 [data-document-delivery] img { display: block; margin: 8px 0; }
 
+.minute-section-card { display: grid; gap: 12px; margin: 16px 0; padding: 16px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-md); background: var(--geapa-surface-card); min-width: 0; }
+.minute-section-card h3, .minute-section-card h4 { margin: 0; color: var(--geapa-text-heading); }
+.minute-quota-bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; padding: 10px 12px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-subtle); font-size: var(--geapa-text-sm); font-weight: 500; color: var(--geapa-text-secondary); }
+.minute-actions-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.minute-attach-toolbar { margin: 0; }
+.minute-inline-hint { margin: 0; font-size: var(--geapa-text-sm); color: var(--geapa-text-secondary); line-height: 1.45; }
+.minute-inline-feedback { margin: 0; font-size: var(--geapa-text-sm); color: var(--geapa-text-primary); min-height: 1em; overflow-wrap: anywhere; }
+.minute-inline-error { margin: 0; font-size: var(--geapa-text-sm); font-weight: 500; color: var(--geapa-status-danger-fg); overflow-wrap: anywhere; }
+.minute-file-uploader { display: grid; gap: 10px; min-width: 0; }
+.minute-upload-trigger,
+:is([data-minutes-dialog], [data-governance-dialog], .modal-panel) label.minute-upload-trigger { position: relative; display: inline-flex; flex-direction: row; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; margin: 0; cursor: pointer; box-sizing: border-box; border: 1px solid var(--geapa-border-strong); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-card); color: var(--geapa-text-primary); font-size: var(--geapa-text-sm); font-weight: 600; line-height: 1.2; text-decoration: none; white-space: nowrap; transition: background var(--geapa-motion-fast), border-color var(--geapa-motion-fast); }
+.minute-upload-trigger:hover,
+:is([data-minutes-dialog], [data-governance-dialog], .modal-panel) label.minute-upload-trigger:hover { background: var(--geapa-surface-subtle); border-color: var(--geapa-border-accent); }
+.minute-upload-trigger.is-disabled,
+:is([data-minutes-dialog], [data-governance-dialog], .modal-panel) label.minute-upload-trigger.is-disabled { opacity: 0.55; cursor: not-allowed; }
+.minute-upload-trigger > svg { flex: 0 0 auto; }
+.minute-actions-row > .secondary-button,
+.minute-actions-row > .primary-button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 14px; border-radius: var(--geapa-radius-sm); font-weight: 600; font-size: var(--geapa-text-sm); }
+.minute-upload-input { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+.minute-upload-trigger:focus-within { outline: var(--geapa-focus-ring-width) solid var(--geapa-focus-ring-color); outline-offset: 2px; }
+.minute-attach-list { display: grid; gap: 10px; min-width: 0; }
+.minute-attach-subhead { display: grid; gap: 10px; margin-top: 12px; }
+.minute-attach-subhead h4 { margin: 0; font-size: var(--geapa-text-sm); color: var(--geapa-text-secondary); }
+.minute-attach-card, .minute-norm-card { display: grid; gap: 10px; padding: 12px 14px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-subtle); min-width: 0; }
+.minute-attach-card-head { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+.minute-attach-icon { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-card); color: var(--geapa-text-link); border: 1px solid var(--geapa-border-subtle); }
+.minute-attach-info { display: grid; gap: 4px; flex: 1; min-width: 0; }
+.minute-attach-name { font-size: var(--geapa-text-sm); color: var(--geapa-text-primary); overflow-wrap: anywhere; }
+.minute-attach-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: var(--geapa-text-xs); color: var(--geapa-text-secondary); }
+.minute-attach-caption, .minute-norm-card label { display: grid; gap: 6px; font-size: var(--geapa-text-sm); font-weight: 500; }
+.minute-attach-detail-caption { margin: 0; font-size: var(--geapa-text-sm); color: var(--geapa-text-secondary); overflow-wrap: anywhere; }
+.minute-attach-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.minute-attach-actions a, .minute-attach-actions button { min-height: 44px; display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
+.minute-local-preview-img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; border-radius: var(--geapa-radius-sm); margin: 6px 0; }
+.minute-drive-composer { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--geapa-border-accent); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-brand-soft); min-width: 0; }
+.minute-drive-composer label { display: grid; gap: 6px; font-size: var(--geapa-text-sm); font-weight: 500; }
+.minute-drive-detect { min-height: 0; }
+.minute-subpanel { border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); padding: 10px 12px; background: var(--geapa-surface-card); min-width: 0; }
+.minute-subpanel > summary { cursor: pointer; font-weight: 600; font-size: var(--geapa-text-sm); min-height: 36px; display: flex; align-items: center; color: var(--geapa-text-primary); }
+.minute-subpanel-body { display: grid; gap: 10px; margin-top: 8px; }
+.minute-subpanel-body label { display: grid; gap: 6px; font-size: var(--geapa-text-sm); font-weight: 500; }
+.minute-norm-builder { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-subtle); }
+.minute-norm-metadata { display: grid; gap: 10px; }
+.minute-norm-source-check { display: grid; gap: 8px; }
+@media(max-width:640px) {
+  .minute-section-card { padding: 12px; }
+  .minute-actions-row { flex-direction: column; align-items: stretch; }
+  .minute-actions-row .minute-upload-trigger, .minute-actions-row button, .minute-attach-actions a, .minute-attach-actions button { width: 100%; justify-content: center; }
+}
+
 .norm-management-workspace { margin: 16px 0 24px; display: grid; gap: 14px; min-width: 0; max-width: 100%; }
 .norm-management-workspace, .norm-management-workspace * { box-sizing: border-box; min-width: 0; }
 .norm-management-workspace button, .norm-management-workspace a { max-width: 100%; white-space: normal; overflow-wrap: anywhere; word-break: break-word; text-align: center; }
