@@ -10,6 +10,9 @@ test('documentary modalities are distinct, omit dev notices and preserve institu
  a(form.includes('Termo de deliberação eletrônica'));
  a(!form.includes('Votação eletrônica não implementada'));
  a(!form.includes('nesta V1'));
+ a(!form.includes('data-norm-fill-authors'));
+ a(!form.includes('Preencher com presentes da reunião'));
+ a(form.includes('Presença na reunião, redação da ata, assinatura e voto são registros distintos'));
  a(form.includes('Não substitui votação nem altera a vigência da norma'));
  const minForm=m.documentaryFields(opt,undefined,true);
  a(!minForm.includes('<option value="ELECTRONIC_DELIBERATION_TERM"'));

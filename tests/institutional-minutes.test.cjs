@@ -32,5 +32,10 @@ test('Drive composer controls stay disabled while hidden and edit preserves targ
  a(s.includes('data-drive-link-url disabled'));
  a(s.includes('disabled data-drive-link-hash maxlength="64"'));
  a(s.includes('setComposerEnabled(comp,false)'));
- a(s.includes('targetId:folderUrl?null:previousTargetId'));
+ a(s.includes('normalizeDriveFileUrl(previous.url)===fileUrl?previous.targetId:null'));
+ a(s.includes('editingRefId'));
+ a(s.includes('composerHashToken'));
+ a(s.includes('composerCanonicalFileUrl'));
+ a(s.includes('composerHasPendingChanges'));
+ a(!s.includes('getPresentParticipants'));
 });

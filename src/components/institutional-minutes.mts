@@ -35,6 +35,7 @@ import {
  closeDetailDialog
 } from './design-system.mjs';
 export type MinuteReference={label:string;url:string;sha256:string;targetId:string|null;evidence:string};
+type TrackedReference=MinuteReference&{_refId:string};
 type Person={personId:string;name:string;functions:{id:string;roleKey:string;scopeKey:string;revision:number}[]};
 type MinuteImage={mime:string;base64:string;sha256:string;caption:string};
 type Manifestation={action:string;personId:string;at:number;contentRevision:number;reason:string;excerpt:string};
@@ -80,13 +81,13 @@ function renderReferenceDetailCard(x:MinuteReference):string{
   ${techDetails('Detalhes técnicos',techRows)}
  </article>`;
 }
-function renderReferenceFormCard(x:MinuteReference,idx:number):string{
+function renderReferenceFormCard(x:TrackedReference):string{
  const folder=isDriveFolderUrl(x.url);
  const safeUrl=safeExternalUrl(x.url);
  const typeLabel=folder?'Pasta do Google Drive':'Arquivo do Google Drive';
  const techRows:[string,string][]=[['Link',x.url]];
  if(!folder&&x.sha256)techRows.push(['Código de integridade (SHA-256)',x.sha256]);
- return `<article class="minute-attach-card" data-minute-ref-item="${idx}">
+ return `<article class="minute-attach-card" data-minute-ref-item="${esc(x._refId)}">
   <div class="minute-attach-card-head">
    <span class="minute-attach-icon">${icon(folder?'folderOpen':'externalLink',18)}</span>
    <div class="minute-attach-info">
@@ -100,8 +101,8 @@ function renderReferenceFormCard(x:MinuteReference,idx:number):string{
   ${x.evidence?`<p class="minute-attach-detail-caption">${esc(x.evidence)}</p>`:''}
   <div class="minute-attach-actions">
    ${safeUrl?`<a class="secondary-button compact-button" href="${esc(safeUrl)}" target="_blank" rel="noopener noreferrer">${icon('externalLink',14)}<span>Abrir no Drive</span></a>`:''}
-   <button type="button" class="secondary-button compact-button" data-minute-edit-ref="${idx}">Editar</button>
-   <button type="button" class="secondary-button compact-button" data-minute-remove-ref="${idx}">Remover</button>
+   <button type="button" class="secondary-button compact-button" data-minute-edit-ref="${esc(x._refId)}">Editar</button>
+   <button type="button" class="secondary-button compact-button" data-minute-remove-ref="${esc(x._refId)}">Remover</button>
   </div>
   ${techDetails('Detalhes técnicos',techRows)}
  </article>`;
@@ -238,8 +239,14 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
  const area=document.createElement('div');area.dataset.minutesMount='';
  const anchor=host.querySelector('[data-institutional-search]');if(anchor)anchor.after(area);else host.append(area);
  let alive=true,busy=false,dialog:HTMLElement|undefined,selected:Minute|undefined,rectifies:Minute|undefined,prepared:any,roster:Person[]=[],rosterKey='',filter='',images:MinuteImage[]=[];
- let referencesState:MinuteReference[]=[];
- let editingRefIdx:number|null=null;
+ let referencesState:TrackedReference[]=[];
+ let nextRefSeq=0;
+ const trackRef=(r:MinuteReference):TrackedReference=>({...r,_refId:'ref_'+(++nextRefSeq)});
+ const stripRef=({_refId:_id,...rest}:TrackedReference):MinuteReference=>({...rest});
+ let editingRefId:string|null=null;
+ let composerHashToken=0;
+ let composerCanonicalFileUrl:string|null=null;
+ let composerHashing=false;
  const render=()=>{area.innerHTML=minutesCards(v,query,filter);};render();
  const pdfUrls:string[]=[];
  let draftKey='',savingDraft=false;
@@ -265,19 +272,13 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   const empty=dialog.querySelector<HTMLElement>('[data-minute-attach-empty]');
   if(empty)empty.hidden=rows.length>0||referencesState.length>0;
   const openBtn=dialog.querySelector<HTMLButtonElement>('[data-minute-open-drive-link]');
-  if(openBtn)openBtn.disabled=referencesState.length>=MAX_REFERENCES&&editingRefIdx===null;
+  if(openBtn)openBtn.disabled=referencesState.length>=MAX_REFERENCES&&editingRefId===null;
   docEditor?.syncAttachedFiles(rows.map(r=>({name:r.name,sha256:r.sha256||r.upload?.sha256||''})).filter(f=>Boolean(f.sha256)));
  };
  const renderReferences=()=>{
   const refs=dialog?.querySelector<HTMLElement>('[data-minute-references]');
-  if(refs)refs.innerHTML=referencesState.map((x,i)=>renderReferenceFormCard(x,i)).join('');
+  if(refs)refs.innerHTML=referencesState.map(renderReferenceFormCard).join('');
   syncAttachSummary();
- };
- const getPresentParticipants=():string[]=>{
-  const f=dialog?.querySelector<HTMLFormElement>('[data-minute-form]');
-  if(!f||!roster.length)return [];
-  const presentIds=new Set([...f.querySelectorAll<HTMLSelectElement>('[data-minute-person]')].filter(x=>x.value==='PRESENT').map(x=>x.dataset.minutePerson));
-  return roster.filter(p=>presentIds.has(p.personId)).map(p=>p.name);
  };
  const remember=()=>{
   const f=dialog?.querySelector<HTMLFormElement>('[data-minute-form]');
@@ -287,7 +288,7 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
    .map(x=>({name:x.name,value:x.value,checked:x.checked===true,type:x.type}));
   minuteDrafts.set(draftScope(),draftKey,{
    fields,
-   references:structuredClone(referencesState),
+   references:referencesState.map(stripRef),
    images:images.map((im,i)=>({...im,caption:f.querySelector<HTMLInputElement>('[data-minute-caption="'+i+'"]')?.value||im.caption})),
    attachments:fileEditor?.snapshot(),
    documentary:docEditor?.snapshot()??null,
@@ -296,6 +297,9 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
  };
  const close=()=>{
   remember();
+  composerHashToken++;
+  composerHashing=false;
+  composerCanonicalFileUrl=null;
   pdfUrls.splice(0).forEach(url=>URL.revokeObjectURL(url));
   fileEditor?.dispose();fileEditor=undefined;
   docEditor?.dispose();docEditor=undefined;
@@ -303,7 +307,7 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   const opened=dialog;dialog=undefined;
   if(opened){closeDetailDialog(opened,true);opened.remove();}
   prepared=undefined;
-  editingRefIdx=null;
+  editingRefId=null;
  };
  const open=(title:string,content:string,draft=false)=>{
   close();
@@ -319,11 +323,14 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
    if(!savingDraft&&draftKey)minuteDrafts.remove(draftScope(),draftKey);
    opened.remove();
    if(dialog===opened){
+    composerHashToken++;
+    composerHashing=false;
+    composerCanonicalFileUrl=null;
     fileEditor?.dispose();fileEditor=undefined;
     docEditor?.dispose();docEditor=undefined;
     disposeDownloads?.();disposeDownloads=undefined;
     dialog=undefined;
-    editingRefIdx=null;
+    editingRefId=null;
    }
   });
   document.dispatchEvent(new CustomEvent('portal:institutional-dialog-opened'));
@@ -343,7 +350,6 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
     rosterKey=(f?.querySelector<HTMLInputElement>('[name=meetingDate]')?.value||'')+'|'+(f?.querySelector<HTMLSelectElement>('[name=boardId]')?.value||'');
     const node=opened?.querySelector('[data-minute-roster]');
     if(node)node.innerHTML='<fieldset><legend>Diretoria na data da reunião</legend>'+roster.map(p=>`<label>${esc(p.name)}<select data-minute-person="${esc(p.personId)}"><option value="">Informe a participação</option><option value="PRESENT" ${selected?.minutes.attendance.some(x=>x.personId===p.personId&&x.presence==='PRESENT')?'selected':''}>Presente</option><option value="ABSENT" ${selected?.minutes.attendance.some(x=>x.personId===p.personId&&x.presence==='ABSENT')?'selected':''}>Ausente</option></select></label>`).join('')+'</fieldset>';
-    docEditor?.syncParticipants();
     if(feedback)feedback.textContent='Composição conferida. Informe quem esteve presente ou ausente.';
    }else if(phase==='preview'){
     prepared=data.request;
@@ -371,6 +377,12 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   const node=dialog?.querySelector('[data-minute-images]');
   if(node)node.innerHTML=images.map((im,i)=>`<div class="minute-attach-card"><label>Legenda da fotografia ${i+1}<input data-minute-caption="${i}" required maxlength="500" value="${esc(im.caption)}"></label><button type="button" class="secondary-button compact-button" data-minute-remove-image="${i}">Remover fotografia ${i+1}</button></div>`).join('');
  };
+ const setComposerHashStatus=(comp:HTMLElement,text:string,isWarn=false)=>{
+  const st=comp.querySelector<HTMLElement>('[data-drive-link-hash-status]');
+  if(!st)return;
+  st.textContent=text;
+  st.classList.toggle('minute-inline-error',isWarn&&Boolean(text));
+ };
  const syncComposerDetection=()=>{
   const comp=dialog?.querySelector<HTMLElement>('[data-minute-drive-composer]');
   if(!comp)return;
@@ -378,14 +390,27 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   const detect=comp.querySelector<HTMLElement>('[data-drive-link-detect]');
   const urlErr=comp.querySelector<HTMLElement>('[data-drive-link-url-error]');
   const integrity=comp.querySelector<HTMLElement>('[data-drive-file-integrity]');
+  const hashEl=comp.querySelector<HTMLInputElement>('[data-drive-link-hash]');
+  const hadFileOrHash=Boolean(composerCanonicalFileUrl||composerHashing||hashEl?.value.trim());
+  const folder=raw?normalizeDriveFolderUrl(raw):null;
+  const file=raw&&!folder?normalizeDriveFileUrl(raw):null;
+  if(file!==composerCanonicalFileUrl){
+   composerHashToken++;
+   composerHashing=false;
+   if(hashEl)hashEl.value='';
+   if(file&&hadFileOrHash){
+    setComposerHashStatus(comp,'O link do arquivo foi alterado. Confirme novamente a integridade usando a cópia local do novo arquivo.',true);
+   }else{
+    setComposerHashStatus(comp,'');
+   }
+   composerCanonicalFileUrl=file;
+  }
   if(!raw){
    if(detect)detect.innerHTML='';
    if(urlErr){urlErr.hidden=true;urlErr.textContent='';}
    if(integrity)integrity.hidden=true;
    return;
   }
-  const folder=normalizeDriveFolderUrl(raw);
-  const file=folder?null:normalizeDriveFileUrl(raw);
   if(folder){
    if(detect)detect.innerHTML=statusBadge('Pasta do Google Drive identificada','completed');
    if(urlErr){urlErr.hidden=true;urlErr.textContent='';}
@@ -406,18 +431,31 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
  const setComposerEnabled=(comp:HTMLElement,enabled:boolean)=>{
   comp.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('input,textarea').forEach(el=>{el.disabled=!enabled;});
  };
- const openComposer=(idx:number|null=null)=>{
+ const composerHasPendingChanges=():boolean=>{
+  const comp=dialog?.querySelector<HTMLElement>('[data-minute-drive-composer]');
+  if(!comp||comp.hidden)return false;
+  if(editingRefId!==null)return true;
+  const url=(comp.querySelector<HTMLInputElement>('[data-drive-link-url]')?.value||'').trim();
+  const lbl=(comp.querySelector<HTMLInputElement>('[data-drive-link-label]')?.value||'').trim();
+  const ev=(comp.querySelector<HTMLTextAreaElement>('[data-drive-link-evidence]')?.value||'').trim();
+  const hash=(comp.querySelector<HTMLInputElement>('[data-drive-link-hash]')?.value||'').trim();
+  return Boolean(url||lbl||ev||hash||composerHashing);
+ };
+ const openComposer=(refId:string|null=null)=>{
   const comp=dialog?.querySelector<HTMLElement>('[data-minute-drive-composer]');
   if(!comp)return;
-  editingRefIdx=idx;
-  const existing=idx!==null?referencesState[idx]:undefined;
+  composerHashToken++;
+  composerHashing=false;
+  editingRefId=refId;
+  const existing=refId!==null?referencesState.find(r=>r._refId===refId):undefined;
+  const existingFileUrl=existing?normalizeDriveFileUrl(existing.url):null;
+  composerCanonicalFileUrl=existingFileUrl;
   const title=comp.querySelector<HTMLElement>('[data-drive-composer-title]');
   const saveBtn=comp.querySelector<HTMLButtonElement>('[data-drive-link-save]');
   const urlEl=comp.querySelector<HTMLInputElement>('[data-drive-link-url]');
   const labelEl=comp.querySelector<HTMLInputElement>('[data-drive-link-label]');
   const evEl=comp.querySelector<HTMLTextAreaElement>('[data-drive-link-evidence]');
   const hashEl=comp.querySelector<HTMLInputElement>('[data-drive-link-hash]');
-  const hashStatus=comp.querySelector<HTMLElement>('[data-drive-link-hash-status]');
   const errEl=comp.querySelector<HTMLElement>('[data-drive-link-error]');
   const manualBox=comp.querySelector<HTMLDetailsElement>('[data-drive-link-manual-hash-box]');
   setComposerEnabled(comp,true);
@@ -426,8 +464,12 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   if(urlEl)urlEl.value=existing?.url||'';
   if(labelEl)labelEl.value=existing?.label||'';
   if(evEl)evEl.value=existing?.evidence||'';
-  if(hashEl)hashEl.value=existing?.sha256||'';
-  if(hashStatus)hashStatus.textContent='';
+  if(hashEl)hashEl.value=existingFileUrl?(existing?.sha256||''):'';
+  if(existingFileUrl&&existing?.sha256){
+   setComposerHashStatus(comp,'Código de integridade preservado para este arquivo do Drive.');
+  }else{
+   setComposerHashStatus(comp,'');
+  }
   if(errEl){errEl.hidden=true;errEl.textContent='';}
   if(manualBox)manualBox.open=false;
   comp.hidden=false;
@@ -436,19 +478,21 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
  };
  const closeComposer=()=>{
   const comp=dialog?.querySelector<HTMLElement>('[data-minute-drive-composer]');
-  editingRefIdx=null;
+  composerHashToken++;
+  composerHashing=false;
+  composerCanonicalFileUrl=null;
+  editingRefId=null;
   if(comp){
    comp.querySelectorAll<HTMLInputElement|HTMLTextAreaElement>('input,textarea').forEach(el=>{el.value='';});
    const detect=comp.querySelector<HTMLElement>('[data-drive-link-detect]');
    const urlErr=comp.querySelector<HTMLElement>('[data-drive-link-url-error]');
    const errEl=comp.querySelector<HTMLElement>('[data-drive-link-error]');
-   const hashStatus=comp.querySelector<HTMLElement>('[data-drive-link-hash-status]');
    const integrity=comp.querySelector<HTMLElement>('[data-drive-file-integrity]');
    const manualBox=comp.querySelector<HTMLDetailsElement>('[data-drive-link-manual-hash-box]');
    if(detect)detect.innerHTML='';
    if(urlErr){urlErr.hidden=true;urlErr.textContent='';}
    if(errEl){errEl.hidden=true;errEl.textContent='';}
-   if(hashStatus)hashStatus.textContent='';
+   setComposerHashStatus(comp,'');
    if(integrity)integrity.hidden=true;
    if(manualBox)manualBox.open=false;
    setComposerEnabled(comp,false);
@@ -459,39 +503,40 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
  const saveComposer=()=>{
   const comp=dialog?.querySelector<HTMLElement>('[data-minute-drive-composer]');
   if(!comp)return;
+  const errEl=comp.querySelector<HTMLElement>('[data-drive-link-error]');
+  const showErr=(msg:string)=>{if(errEl){errEl.hidden=false;errEl.textContent=msg;}};
+  if(composerHashing){showErr('Aguarde a conclusão do cálculo de integridade antes de adicionar o link.');return;}
   const rawUrl=(comp.querySelector<HTMLInputElement>('[data-drive-link-url]')?.value||'').trim();
   const refLabel=(comp.querySelector<HTMLInputElement>('[data-drive-link-label]')?.value||'').trim();
   const refEvidence=(comp.querySelector<HTMLTextAreaElement>('[data-drive-link-evidence]')?.value||'').trim();
   const refHash=(comp.querySelector<HTMLInputElement>('[data-drive-link-hash]')?.value||'').trim().toLowerCase();
-  const errEl=comp.querySelector<HTMLElement>('[data-drive-link-error]');
-  const showErr=(msg:string)=>{if(errEl){errEl.hidden=false;errEl.textContent=msg;}};
   const folderUrl=normalizeDriveFolderUrl(rawUrl);
   const fileUrl=folderUrl?null:normalizeDriveFileUrl(rawUrl);
   if(!folderUrl&&!fileUrl){showErr('Informe um link válido de pasta (/drive/folders/…) ou arquivo (/file/d/…/view) do Google Drive.');return;}
   if(refLabel.length<3||refLabel.length>160){showErr('Informe um nome ou descrição com pelo menos 3 caracteres (máximo de 160).');return;}
   if(refEvidence.length<10||refEvidence.length>1500){showErr('Explique a relação com a ata com pelo menos 10 caracteres (máximo de 1500).');return;}
   const canonicalUrl=(folderUrl||fileUrl)!;
-  if(editingRefIdx===null&&referencesState.length>=MAX_REFERENCES){showErr(`Limite de ${MAX_REFERENCES} links externos atingido.`);return;}
-  const dup=referencesState.some((r,i)=>i!==editingRefIdx&&safeExternalUrl(r.url)===canonicalUrl);
+  const editIndex=editingRefId!==null?referencesState.findIndex(r=>r._refId===editingRefId):-1;
+  if(editIndex<0&&referencesState.length>=MAX_REFERENCES){showErr(`Limite de ${MAX_REFERENCES} links externos atingido.`);return;}
+  const dup=referencesState.some(r=>r._refId!==editingRefId&&safeExternalUrl(r.url)===canonicalUrl);
   if(dup){showErr('Esse link do Google Drive já foi adicionado a esta ata.');return;}
   if(fileUrl&&!/^[a-f0-9]{64}$/.test(refHash)){
    showErr('Para arquivos individuais do Drive, confirme a integridade usando uma cópia local ou informe o código SHA-256 (64 caracteres hexadecimais).');
    return;
   }
-  const previousTargetId=editingRefIdx!==null&&editingRefIdx>=0&&editingRefIdx<referencesState.length
-   ?referencesState[editingRefIdx]!.targetId
-   :null;
+  const previous=editIndex>=0?referencesState[editIndex]:undefined;
+  const previousTargetId=previous&&!folderUrl&&normalizeDriveFileUrl(previous.url)===fileUrl?previous.targetId:null;
   const next:MinuteReference={
    label:refLabel,
    url:canonicalUrl,
    sha256:folderUrl?'':refHash,
-   targetId:folderUrl?null:previousTargetId,
+   targetId:previousTargetId,
    evidence:refEvidence
   };
-  if(editingRefIdx!==null&&editingRefIdx>=0&&editingRefIdx<referencesState.length){
-   referencesState[editingRefIdx]=next;
+  if(editIndex>=0&&previous){
+   referencesState[editIndex]={...next,_refId:previous._refId};
   }else{
-   referencesState.push(next);
+   referencesState.push(trackRef(next));
   }
   closeComposer();
   renderReferences();
@@ -502,21 +547,21 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
  const form=(r?:Minute,origin?:Minute)=>{
   draftKey='';selected=r;rectifies=origin;roster=[];rosterKey='';
   images=(r?.minutes.images||[]).map(x=>({...x}));
-  referencesState=(r?.references||[]).map(x=>({...x}));
-  editingRefIdx=null;
+  referencesState=(r?.references||[]).map(trackRef);
+  editingRefId=null;
   open(r?'Revisar ata em nova versão':origin?'Registrar retificação':'Registrar ata',minuteForm(v,r,origin),true);
   renderImages();
   if(dialog){
    const onMutation=()=>{syncAttachSummary();dialog?.setAttribute('data-geapa-dirty','true');prepared=undefined;remember();};
    fileEditor=mountFileFields(dialog,r?.attachments,v.documentFilesEnabled,{onChange:onMutation});
-   docEditor=mountDocumentaryFields(dialog,v.normativeVersions||[],r?.documentaryEvidence,true,{getMeetingParticipants:getPresentParticipants,onChange:onMutation});
+   docEditor=mountDocumentaryFields(dialog,v.normativeVersions||[],r?.documentaryEvidence,true,{onChange:onMutation});
    renderReferences();
   }
   draftKey=r?.id||('new:'+(origin?.id||''));
   const saved=minuteDrafts.get(draftScope(),draftKey);
   const f=dialog?.querySelector<HTMLFormElement>('[data-minute-form]');
   if(saved&&f){
-   referencesState=structuredClone(saved.references||[]);
+   referencesState=(saved.references||[]).map(trackRef);
    const positions=new Map<string,number>();
    saved.fields.forEach(x=>{
     const index=positions.get(x.name)||0;positions.set(x.name,index+1);
@@ -558,13 +603,18 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   if(t.closest('[data-drive-link-cancel]')){closeComposer();return;}
   if(t.closest('[data-drive-link-save]')){saveComposer();return;}
   const editRef=t.closest<HTMLElement>('[data-minute-edit-ref]');
-  if(editRef){const idx=Number(editRef.dataset.minuteEditRef);if(Number.isInteger(idx)&&idx>=0&&idx<referencesState.length)openComposer(idx);return;}
+  if(editRef){
+   const refId=editRef.dataset.minuteEditRef||'';
+   if(referencesState.some(r=>r._refId===refId))openComposer(refId);
+   return;
+  }
   const remRef=t.closest<HTMLElement>('[data-minute-remove-ref]');
   if(remRef){
-   const idx=Number(remRef.dataset.minuteRemoveRef);
-   if(Number.isInteger(idx)&&idx>=0&&idx<referencesState.length){
+   const refId=remRef.dataset.minuteRemoveRef||'';
+   const idx=referencesState.findIndex(r=>r._refId===refId);
+   if(idx>=0){
     referencesState.splice(idx,1);
-    if(editingRefIdx===idx)closeComposer();
+    if(editingRefId===refId)closeComposer();
     renderReferences();
     dialog.setAttribute('data-geapa-dirty','true');
     prepared=undefined;
@@ -590,6 +640,19 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   e.preventDefault();
   const f=e.target,value=(n:string)=>(f.querySelector<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>('[name="'+n+'"]')?.value||'').trim();
   if(f.matches('[data-minute-action-form]')){if(selected)void perform('preview',{action:f.dataset.action,id:selected.id,expectedRevision:v.revision,expectedRecordRevision:selected.revision,reason:value('reason'),excerpt:value('excerpt')});return;}
+  const comp=f.querySelector<HTMLElement>('[data-minute-drive-composer]');
+  if(comp&&!comp.hidden){
+   if(composerHasPendingChanges()){
+    const msg='Há um link do Google Drive em preenchimento ou edição. Conclua em “Adicionar à ata” / “Salvar alterações” ou clique em “Cancelar” antes de salvar a ata.';
+    const errEl=comp.querySelector<HTMLElement>('[data-drive-link-error]');
+    if(errEl){errEl.hidden=false;errEl.textContent=msg;}
+    f.querySelector('[data-minute-feedback]')!.textContent=msg;
+    comp.scrollIntoView?.({block:'center'});
+    comp.querySelector<HTMLButtonElement>('[data-drive-link-save]')?.focus();
+    return;
+   }
+   closeComposer();
+  }
   const key=value('meetingDate')+'|'+value('boardId'),attendance=[...f.querySelectorAll<HTMLSelectElement>('[data-minute-person]')].map(x=>({personId:x.dataset.minutePerson,presence:x.value}));
   if(rosterKey!==key||!roster.length||attendance.length!==roster.length||attendance.some(p=>!p.presence)){f.querySelector('[data-minute-feedback]')!.textContent='Consulte a Diretoria na data da reunião e informe quem esteve presente ou ausente.';return;}
   let attachments;
@@ -610,7 +673,7 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
    body:value('body'),
    documentaryState:'DRAFT',
    sourceRecordId:selected?.sourceRecordId||null,
-   references:referencesState.map(x=>({...x})),
+   references:referencesState.map(stripRef),
    reason:value('reason'),
    minutes:{
     fullText:value('fullText'),
@@ -639,16 +702,28 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
    const file=e.target.files?.[0];
    e.target.value='';
    if(!file||!dialog)return;
-   const st=dialog.querySelector<HTMLElement>('[data-drive-link-hash-status]');
-   const hi=dialog.querySelector<HTMLInputElement>('[data-drive-link-hash]');
-   if(st)st.textContent='Calculando código de integridade…';
+   const comp=dialog.querySelector<HTMLElement>('[data-minute-drive-composer]');
+   if(!comp||comp.hidden)return;
+   const targetUrl=composerCanonicalFileUrl;
+   if(!targetUrl){
+    setComposerHashStatus(comp,'Informe primeiro um link válido de arquivo do Google Drive.',true);
+    return;
+   }
+   const token=++composerHashToken;
+   composerHashing=true;
+   setComposerHashStatus(comp,'Calculando código de integridade…');
    try{
     const sha=await computeFileSha256(file);
-    if(!alive||!dialog)return;
+    if(!alive||!dialog||comp.hidden||token!==composerHashToken||targetUrl!==composerCanonicalFileUrl)return;
+    const hi=comp.querySelector<HTMLInputElement>('[data-drive-link-hash]');
     if(hi)hi.value=sha;
-    if(st)st.textContent=`Integridade obtida de “${file.name}” (nenhum arquivo foi enviado ao Portal).`;
+    setComposerHashStatus(comp,`Integridade obtida de “${file.name}” (nenhum arquivo foi enviado ao Portal).`);
    }catch{
-    if(alive&&st)st.textContent='Não foi possível ler o arquivo local selecionado.';
+    if(alive&&dialog&&!comp.hidden&&token===composerHashToken&&targetUrl===composerCanonicalFileUrl){
+     setComposerHashStatus(comp,'Não foi possível ler o arquivo local selecionado.',true);
+    }
+   }finally{
+    if(token===composerHashToken)composerHashing=false;
    }
    return;
   }
@@ -669,7 +744,15 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   if(e.target.matches('[data-minute-state]')){filter=(e.target as HTMLSelectElement).value;render();return;}
   if(e.target.closest('[data-minutes-dialog]')){
    if(e.target.matches('[data-drive-link-url]'))syncComposerDetection();
-   if(e.target.matches('[data-minute-person]'))docEditor?.syncParticipants();
+   if(e.target.matches('[data-drive-link-hash]')){
+    const comp=dialog?.querySelector<HTMLElement>('[data-minute-drive-composer]');
+    if(comp){
+     composerHashToken++;
+     composerHashing=false;
+     const val=(e.target as HTMLInputElement).value.trim();
+     setComposerHashStatus(comp,val?'Código SHA-256 informado manualmente.':'');
+    }
+   }
    if(e.target.matches('[name=number]')){
     const title=dialog?.querySelector<HTMLInputElement>('[name=title]'),number=(e.target as HTMLInputElement).value.trim();
     if(title&&number&&(!title.value||title.value===title.dataset.suggestedTitle)){title.value='Ata '+number+' da Diretoria';title.dataset.suggestedTitle=title.value;}

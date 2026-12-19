@@ -4,6 +4,7 @@ export type NormVersionOption={id:string;label:string;revision:number;hash:strin
 export type DocumentaryRelation={normVersionId:string;expectedNormRevision:number;expectedNormHash:string;relation:string;evidence:string;verification?:string};
 export type DocumentaryEvidence={modality:string;documentDate:string|null;documentDatePrecision:string;documentAuthors:string[];sourceDescription:string;sourceSha256:string;relations:DocumentaryRelation[]};
 export type AttachedFileRef={name:string;sha256:string};
+export type DocumentaryHashOrigin='NONE'|'ATTACHED_FILE'|'LOCAL_COPY'|'MANUAL'|'HISTORICAL';
 export type DocumentaryDraftSnapshot={
  enabled:boolean;
  modality:string;
@@ -12,6 +13,7 @@ export type DocumentaryDraftSnapshot={
  documentAuthors:string;
  sourceDescription:string;
  sourceSha256:string;
+ sourceOrigin?:DocumentaryHashOrigin;
  relations:DocumentaryRelation[];
  dirty:boolean;
 };
@@ -121,9 +123,7 @@ export function documentaryFields(options:NormVersionOption[],d?:DocumentaryEvid
      <input type="hidden" name="documentaryDate" value="${esc(dateVal)}">
     </div>
     <label>Autoria declarada no documento (um nome por linha)<textarea name="documentaryAuthors" maxlength="3220" placeholder="Um nome por linha">${esc(d?.documentAuthors.join('\n')||'')}</textarea></label>
-    <div class="minute-actions-row">
-     <button type="button" class="secondary-button compact-button" data-norm-fill-authors hidden>Preencher com presentes da reunião</button>
-    </div>
+    <p class="minute-inline-hint">Informe somente quem consta expressamente como autor(a) ou signatário(a) no documento comprobatório. Presença na reunião, redação da ata, assinatura e voto são registros distintos.</p>
     <label>Fonte e contexto da comprovação<textarea name="documentarySource" maxlength="1500" placeholder="Descreva onde o documento foi produzido ou obtido.">${esc(d?.sourceDescription||'')}</textarea></label>
     <div class="minute-norm-source-check">
      <label>Arquivo comprobatório anexado<select data-norm-source-file><option value="">Selecionar entre os anexos enviados…</option></select></label>
@@ -163,19 +163,20 @@ export function mountDocumentaryFields(
  options:NormVersionOption[],
  old?:DocumentaryEvidence,
  minute=false,
- helpers?:{getMeetingParticipants?:()=>string[];onChange?:()=>void}
+ helpers?:{onChange?:()=>void}
 ){
  const section=host.querySelector<HTMLElement>('[data-norm-section]');
  if(!section){
   return {
    syncAttachedFiles:(_files:AttachedFileRef[])=>{},
-   syncParticipants:()=>{},
    snapshot:():DocumentaryDraftSnapshot|null=>null,
    restore:(_saved:DocumentaryDraftSnapshot|null)=>{},
    dispose:()=>{}
   };
  }
  let alive=true;
+ let docHashToken=0;
+ let hashOrigin:DocumentaryHashOrigin=old?.sourceSha256?'HISTORICAL':'NONE';
  let relations:DocumentaryRelation[]=old?structuredClone(old.relations):[];
  let attachedFiles:AttachedFileRef[]=[];
  const baseJson=canonicalEvidenceJson(old);
@@ -224,27 +225,57 @@ export function mountDocumentaryFields(
    else hd.value=pi?.value.trim()||'';
   }
  };
+ const setHashStatus=(msg:string,isWarning=false)=>{
+  const hs=hashStatus();
+  if(!hs)return;
+  hs.textContent=msg;
+  hs.classList.toggle('minute-inline-error',isWarning&&Boolean(msg));
+ };
  let lastAttachedSig='';
  const syncAttachedSelect=()=>{
   const sel=section.querySelector<HTMLSelectElement>('[data-norm-source-file]');
-  if(!sel)return;
-  const currentHash=(hashInput()?.value||'').trim();
+  const hi=hashInput();
+  let currentHash=(hi?.value||'').trim();
   const opts=attachedFiles.filter(f=>/^[a-f0-9]{64}$/.test(f.sha256));
   const sig=opts.map(f=>f.sha256+':'+f.name).join('|');
-  if(sig!==lastAttachedSig){
-   lastAttachedSig=sig;
-   sel.innerHTML='<option value="">Selecionar entre os anexos enviados…</option>'+opts.map(f=>`<option value="${esc(f.sha256)}">${esc(f.name)}</option>`).join('');
+  if(sel){
+   if(sig!==lastAttachedSig){
+    lastAttachedSig=sig;
+    sel.innerHTML='<option value="">Selecionar entre os anexos enviados…</option>'+opts.map(f=>`<option value="${esc(f.sha256)}">${esc(f.name)}</option>`).join('');
+   }
+   const wrap=sel.closest('label');
+   if(wrap)wrap.hidden=opts.length===0;
   }
-  if(currentHash&&opts.some(f=>f.sha256===currentHash))sel.value=currentHash;
-  else if(!currentHash&&document.activeElement!==sel)sel.value='';
-  const wrap=sel.closest('label');
-  if(wrap)wrap.hidden=opts.length===0;
- };
- const syncParticipants=()=>{
-  const btn=section.querySelector<HTMLButtonElement>('[data-norm-fill-authors]');
-  if(!btn)return;
-  const names=helpers?.getMeetingParticipants?.()||[];
-  btn.hidden=names.length===0;
+  const matchesAttached=/^[a-f0-9]{64}$/.test(currentHash)&&opts.some(f=>f.sha256===currentHash);
+  if(hashOrigin==='ATTACHED_FILE'&&currentHash&&!matchesAttached){
+   if(hi)hi.value='';
+   currentHash='';
+   hashOrigin='NONE';
+   if(sel)sel.value='';
+   setHashStatus('O anexo comprobatório selecionado foi removido ou substituído. Selecione outro anexo ou confirme a integridade da nova cópia antes de salvar.',true);
+   markDirty();
+   helpers?.onChange?.();
+   return;
+  }
+  if(sel){
+   if(currentHash&&matchesAttached)sel.value=currentHash;
+   else if(document.activeElement!==sel)sel.value='';
+  }
+  if(hashOrigin==='HISTORICAL'&&currentHash){
+   if(matchesAttached){
+    setHashStatus('Correspondência confirmada com um anexo presente nesta versão.');
+   }else if(enabledInput()?.checked){
+    setHashStatus('O arquivo comprobatório deste vínculo histórico não está entre os anexos atuais desta versão. Para conferência documental futura, mantenha o arquivo anexado ou selecione o novo comprovante.',true);
+   }
+  }else if((hashOrigin==='LOCAL_COPY'||hashOrigin==='MANUAL')&&currentHash){
+   if(matchesAttached){
+    setHashStatus('Código de integridade corresponde a um anexo presente nesta versão.');
+   }else if(enabledInput()?.checked){
+    setHashStatus('O código informado não corresponde a um anexo desta versão. Anexe o mesmo arquivo em “Anexos” para permitir conferência documental posterior.',true);
+   }
+  }else if(hashOrigin==='ATTACHED_FILE'&&matchesAttached){
+   setHashStatus('Código de integridade preenchido automaticamente a partir do anexo selecionado.');
+  }
  };
  const renderRelations=()=>{
   const root=listEl();
@@ -283,7 +314,6 @@ export function mountDocumentaryFields(
   if(!(e.target instanceof Element)||!section.contains(e.target))return;
   if(e.target.closest('[data-norm-link-open]')){
    setOpen(true);
-   syncParticipants();
    syncAttachedSelect();
    renderRelations();
    section.querySelector<HTMLSelectElement>('[data-norm-pick-version]')?.focus();
@@ -291,21 +321,16 @@ export function mountDocumentaryFields(
    return;
   }
   if(e.target.closest('[data-norm-link-cancel]')&&!old){
+   docHashToken++;
    relations=[];
+   hashOrigin='NONE';
+   const hi=hashInput();
+   if(hi)hi.value='';
+   setHashStatus('');
    setBuilderFb('');
    setOpen(false);
    renderRelations();
    helpers?.onChange?.();
-   return;
-  }
-  if(e.target.closest('[data-norm-fill-authors]')){
-   const names=helpers?.getMeetingParticipants?.()||[];
-   const ta=section.querySelector<HTMLTextAreaElement>('[name=documentaryAuthors]');
-   if(ta&&names.length){
-    ta.value=names.join('\n');
-    markDirty();
-    helpers?.onChange?.();
-   }
    return;
   }
   if(e.target.closest('[data-norm-rel-add]')){
@@ -355,7 +380,13 @@ export function mountDocumentaryFields(
   if(e.target.matches('[data-norm-source-file]'))return;
   if(e.target.matches('[data-norm-rel-evidence]'))syncRelationTexts();
   if(e.target.matches('[data-norm-date-day],[data-norm-date-partial],[name=documentaryPrecision]'))syncHiddenDate();
-  if(e.target.matches('[name=documentaryHash]'))syncAttachedSelect();
+  if(e.target.matches('[name=documentaryHash]')){
+   docHashToken++;
+   const val=(e.target as HTMLInputElement).value.trim();
+   hashOrigin=val?'MANUAL':'NONE';
+   if(!val)setHashStatus('');
+   syncAttachedSelect();
+  }
   markDirty();
   helpers?.onChange?.();
  };
@@ -368,12 +399,19 @@ export function mountDocumentaryFields(
    return;
   }
   if(e.target.matches('[data-norm-source-file]')){
+   docHashToken++;
    const val=(e.target as HTMLSelectElement).value;
    const hi=hashInput();
-   if(hi&&val){
+   if(val&&hi){
     hi.value=val;
-    const hs=hashStatus();
-    if(hs)hs.textContent='Código de integridade preenchido automaticamente a partir do anexo selecionado.';
+    hashOrigin='ATTACHED_FILE';
+    syncAttachedSelect();
+    markDirty();
+    helpers?.onChange?.();
+   }else if(!val&&hashOrigin==='ATTACHED_FILE'&&hi){
+    hi.value='';
+    hashOrigin='NONE';
+    setHashStatus('');
     markDirty();
     helpers?.onChange?.();
    }
@@ -383,19 +421,19 @@ export function mountDocumentaryFields(
    const file=e.target.files?.[0];
    e.target.value='';
    if(!file)return;
-   const hs=hashStatus();
-   if(hs)hs.textContent='Calculando código de integridade…';
+   const token=++docHashToken;
+   setHashStatus('Calculando código de integridade…');
    try{
     const sha=await computeFileSha256(file);
-    if(!alive)return;
+    if(!alive||token!==docHashToken)return;
     const hi=hashInput();
     if(hi)hi.value=sha;
+    hashOrigin='LOCAL_COPY';
     syncAttachedSelect();
-    if(hs)hs.textContent=`Código obtido a partir de “${file.name}” (o arquivo não foi enviado).`;
     markDirty();
     helpers?.onChange?.();
    }catch{
-    if(alive&&hs)hs.textContent='Não foi possível ler o arquivo selecionado para calcular o código de integridade.';
+    if(alive&&token===docHashToken)setHashStatus('Não foi possível ler o arquivo selecionado para calcular o código de integridade.',true);
    }
   }
  };
@@ -403,32 +441,34 @@ export function mountDocumentaryFields(
  section.addEventListener('input',input);
  section.addEventListener('change',change);
  syncHiddenDate();
- syncParticipants();
  syncAttachedSelect();
  if(enabledInput()?.checked)renderRelations();
  return {
   syncAttachedFiles:(files:AttachedFileRef[])=>{attachedFiles=files;syncAttachedSelect();},
-  syncParticipants,
   snapshot:():DocumentaryDraftSnapshot|null=>{
    if(!enabledInput()?.checked&&!old)return null;
    syncRelationTexts();
    syncHiddenDate();
    return {
     enabled:enabledInput()?.checked===true,
-    modality:section.querySelector<HTMLInputElement|HTMLSelectElement>('[name=documentaryModality]')?.value||(minute?'MEETING_MINUTES':'MEETING_MINUTES'),
+    modality:section.querySelector<HTMLInputElement|HTMLSelectElement>('[name=documentaryModality]')?.value||'MEETING_MINUTES',
     documentDate:hiddenDate()?.value.trim()||null,
     documentDatePrecision:precisionSelect()?.value||'DAY',
     documentAuthors:section.querySelector<HTMLTextAreaElement>('[name=documentaryAuthors]')?.value||'',
     sourceDescription:section.querySelector<HTMLTextAreaElement>('[name=documentarySource]')?.value||'',
     sourceSha256:hashInput()?.value||'',
+    sourceOrigin:hashOrigin,
     relations:structuredClone(relations),
     dirty:section.dataset.normDirty==='true'
    };
   },
   restore:(saved:DocumentaryDraftSnapshot|null)=>{
+   docHashToken++;
    if(!saved){
     relations=old?structuredClone(old.relations):[];
+    hashOrigin=old?.sourceSha256?'HISTORICAL':'NONE';
     setOpen(Boolean(old));
+    syncAttachedSelect();
     renderRelations();
     return;
    }
@@ -451,13 +491,14 @@ export function mountDocumentaryFields(
    if(sr)sr.value=saved.sourceDescription||'';
    const hi=hashInput();
    if(hi)hi.value=saved.sourceSha256||'';
+   hashOrigin=saved.sourceOrigin||(saved.sourceSha256?(old?.sourceSha256===saved.sourceSha256?'HISTORICAL':'MANUAL'):'NONE');
    section.dataset.normDirty=saved.dirty?'true':'false';
    syncAttachedSelect();
-   syncParticipants();
    renderRelations();
   },
   dispose:()=>{
    alive=false;
+   docHashToken++;
    section.removeEventListener('click',click);
    section.removeEventListener('input',input);
    section.removeEventListener('change',change);
