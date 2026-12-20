@@ -16,6 +16,9 @@ test('Portal allowlists wire /admin/pessoas/rga alongside /admin/pessoas/dados-c
   assert.ok(adminMod.includes("'/admin/pessoas/rga'"));
   assert.ok(adminMod.includes('[data-person-rga-root]'));
   assert.ok(adminMod.includes('delete rgaState.data.rga'));
+  assert.ok(adminMod.includes('var rgaTimer = null;'));
+  assert.ok(adminMod.includes('var rgaGeneration = 0;'));
+  assert.ok(adminMod.includes('function scheduleRgaExpiry('));
 });
 
 test('people-directory.mts separates GEAPA entry date, institution entry semester, academic period and gated RGA', () => {

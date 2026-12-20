@@ -23,9 +23,22 @@
   var cadastralTimer = null;
   var cadastralGeneration = 0;
   var rgaState = null;
+  var rgaTimer = null;
+  var rgaGeneration = 0;
 
   var catalogHandle = null;
   var showCourseCatalog = false;
+  var clearRga = function() {
+    rgaGeneration++;
+    if (rgaTimer) {
+      clearTimeout(rgaTimer);
+      rgaTimer = null;
+    }
+    if (rgaState && rgaState.data) { try { delete rgaState.data.rga; } catch {} }
+    rgaState = null;
+    var rgaRootClear = typeof document.querySelector === 'function' ? document.querySelector('#membro-admin-modal [data-person-rga-root]') : null;
+    if (rgaRootClear && global.PortalPeople?.rga) { rgaRootClear.innerHTML = global.PortalPeople.rga({ status: 'idle' }); }
+  };
   var clearCadastral = function(keepMessage) {
     cadastralGeneration++;
     if (cadastralTimer) {
@@ -42,10 +55,6 @@
       } catch {}
     }
     cadastral = null;
-    if (rgaState && rgaState.data) { try { delete rgaState.data.rga; } catch {} }
-    rgaState = null;
-    var rgaRootClear = typeof document.querySelector === 'function' ? document.querySelector('#membro-admin-modal [data-person-rga-root]') : null;
-    if (rgaRootClear && global.PortalPeople?.rga) { rgaRootClear.innerHTML = global.PortalPeople.rga({ status: 'idle' }); }
     var root = typeof document.querySelector === 'function' ? document.querySelector('#membro-admin-modal [data-person-cadastral-root]') : null;
     if (root) {
       root.innerHTML = keepMessage && global.PortalPeople?.cadastral
@@ -54,9 +63,9 @@
     }
   }
 
-  document.addEventListener('portal:act-session-cleared',function(){state.generation++;clearTimeout(state.debounce);state.items=[];state.options={};state.pagination={};state.loading=false;clearCadastral();var el=getContainer();if(el)el.textContent='';closeDetail();state.active=false;});
-  document.addEventListener('portal:act-session-suspended',function(){clearCadastral();});
-  document.addEventListener('portal:members-session-unavailable',function(){clearCadastral();});
+  document.addEventListener('portal:act-session-cleared',function(){state.generation++;clearTimeout(state.debounce);state.items=[];state.options={};state.pagination={};state.loading=false;clearCadastral();clearRga();var el=getContainer();if(el)el.textContent='';closeDetail();state.active=false;});
+  document.addEventListener('portal:act-session-suspended',function(){clearCadastral();clearRga();});
+  document.addEventListener('portal:members-session-unavailable',function(){clearCadastral();clearRga();});
 
   /** Inicializa eventos da rota e dos controles da tela. */
   function start() {
@@ -64,7 +73,7 @@
     document.addEventListener('portal:navigationchange', function onNavigation(event) {
       var route = event.detail && event.detail.rota;
       var nextActive = !!(route && route.id === 'admin-membros');
-      if (!nextActive && state.active) { clearCadastral(); closeDetail(); }
+      if (!nextActive && state.active) { clearCadastral(); clearRga(); closeDetail(); }
       state.active = nextActive;
       if (state.active) loadMembers();
     });
@@ -270,9 +279,15 @@
   }
   function openPersonDetail(personId){
     var modal=document.getElementById('membro-admin-modal'),content=document.getElementById('membro-admin-modal-content'),title=document.getElementById('membro-admin-modal-title'),generation=++state.detailGeneration,session=state.generation;
-    if(!modal||!content)return;clearCadastral();if(title)title.textContent='Pessoa';content.innerHTML=montarLoadingLocal('Consultando pessoa...');
-    global.PortalDesign.openDetailDialog(modal,function(){state.detailGeneration++;clearCadastral();content.textContent='';modal.removeAttribute('data-geapa-protect-draft');modal.removeAttribute('aria-busy');});
+    if(!modal||!content)return;clearCadastral();clearRga();if(title)title.textContent='Pessoa';content.innerHTML=montarLoadingLocal('Consultando pessoa...');
+    global.PortalDesign.openDetailDialog(modal,function(){state.detailGeneration++;clearCadastral();clearRga();content.textContent='';modal.removeAttribute('data-geapa-protect-draft');modal.removeAttribute('aria-busy');});
     function currentDetail(){return state.active&&generation===state.detailGeneration;}
+    function scheduleRgaExpiry(validUntil,token){
+      if(rgaTimer){clearTimeout(rgaTimer);rgaTimer=null;}
+      if(!Number.isFinite(validUntil))return;
+      var ms=Math.max(0,Math.min(2147483647,Math.trunc(validUntil-Date.now())));
+      rgaTimer=setTimeout(function(){if(token===rgaGeneration&&currentDetail())clearRga();},ms);
+    }
     function scheduleCadastralExpiry(validUntil,token){
       if(cadastralTimer){clearTimeout(cadastralTimer);cadastralTimer=null;}
       if(!Number.isFinite(validUntil))return;
@@ -370,17 +385,17 @@
             var purpose=sel?sel.value:'ACADEMIC_ACTIVITY_REGISTRATION';
             var justification=inp?inp.value.trim():'';
             if(justification.length<10){rgaState={status:'error',purpose:purpose,justification:justification,message:'Informe uma justificativa objetiva com pelo menos 10 caracteres.'};renderRga();return;}
-            var reqGen=++cadastralGeneration;
+            var reqGen=++rgaGeneration;
             rgaState={status:'loading',purpose:purpose,justification:justification};
             renderRga();
             api.apiGet('/admin/pessoas/rga',{personId:personId,purpose:purpose,justification:justification}).then(function(res){
-              if(!currentDetail()||reqGen!==cadastralGeneration)return;
+              if(!currentDetail()||reqGen!==rgaGeneration)return;
               if(!res?.ok||!res.data){rgaState={status:'error',purpose:purpose,justification:justification,message:(res&&res.message)||'Consulta de RGA não autorizada.'};renderRga();return;}
               rgaState={status:'ready',data:res.data,purpose:purpose,justification:''};
-              scheduleCadastralExpiry(res.validUntil,reqGen);
+              scheduleRgaExpiry(res.validUntil,reqGen);
               renderRga();
             }).catch(function(err){
-              if(!currentDetail()||reqGen!==cadastralGeneration)return;
+              if(!currentDetail()||reqGen!==rgaGeneration)return;
               rgaState={status:'error',purpose:purpose,justification:justification,message:(err&&err.message)||'Falha temporária ao consultar RGA.'};
               renderRga();
             });
@@ -459,6 +474,7 @@
   function closeDetail() {
     state.detailGeneration++;
     clearCadastral();
+    clearRga();
     var modal=document.getElementById('membro-admin-modal');
     global.PortalDesign?.closeDetailDialog(modal);
     if(modal)modal.hidden=true;
