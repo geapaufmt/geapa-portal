@@ -225,3 +225,120 @@ test('bell: REVISION_CONFLICT on MARK_ALL_READ reloads inbox instead of zeroing 
  a.equal(bell.getItems().length,2);
  a.equal(doc.getElementById('notifications-badge').textContent,'2');
 });
+
+test('bell: minute deep-link renders Abrir ata and dispatches portal:open-institutional-minute', async()=>{
+ const url=pathToFileURL(root+'/assets/act-ui/notifications-bell.mjs').href;
+ const {renderNotificationItem}=await import(url);
+ const minuteId='GOV_'+'a'.repeat(32);
+ const item=makeNotification('m1',{read:false,event:'MINUTE_SIGNATURE_PENDING',title:'Assinatura pendente',body:'Ata 01 aguardando assinatura.',targetRoute:'institutional-governance'});
+ item.metadata={minuteId,minuteNumber:'ATA_DIR-2026-099'};
+ const html=renderNotificationItem(item);
+ a(html.includes(`data-route-minute-id="${minuteId}"`),'must include minute id attribute');
+ a(html.includes('data-route-minute-number="ATA_DIR-2026-099"'),'must include minute number attribute');
+ a(html.includes('Abrir ata'),'must label button Abrir ata');
+});
+
+test('bell: pendingMinuteNotices opens once per session, resets on account switch, and coordinates with pendingNormNotices', async t=>{
+ const dom=buildDOM(),win=dom.window,doc=win.document;
+ for(const [key,value] of Object.entries({window:win,document:doc,Node:win.Node,Element:win.Element,HTMLElement:win.HTMLElement,CustomEvent:win.CustomEvent,KeyboardEvent:win.KeyboardEvent})){
+  const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+  Object.defineProperty(globalThis,key,{value,configurable:true});
+  t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+ }
+ t.after(()=>win.close());
+ const {setupNotificationsBell}=await import(pathToFileURL(root+'/assets/act-ui/notifications-bell.mjs').href);
+ const now=Date.now();
+ const m1={minuteId:'GOV_'+'1'.repeat(32),number:'ATA_01',title:'Ata 1',meetingDate:'2026-12-10',contentRevision:2,presence:'ABSENT',requiredAction:'ACKNOWLEDGE',dueAt:now+3600000};
+ const m2={minuteId:'GOV_'+'2'.repeat(32),number:'ATA_02',title:'Ata 2',meetingDate:'2026-12-11',contentRevision:1,presence:'PRESENT',requiredAction:'APPROVE_SIGN',dueAt:now+7200000};
+ let scope='SYN:D1:1';
+ const openedEvents=[];
+ doc.addEventListener('portal:open-institutional-minute',e=>openedEvents.push(e.detail));
+ const api={apiGet:async()=>({ok:true,data:{schemaVersion:'member-notification-view-v1',revision:1,items:[],unreadCount:0,pendingMinuteNotices:[m1,m2]}})};
+ const bell=setupNotificationsBell({context:()=>({authenticated:true,identityScope:scope,act:{available:true}}),api,nav:{irPara(){}}});
+ await bell.refresh();
+ const dlg=doc.getElementById('minutes-pending-dialog');
+ a(dlg,'grouped minute pending notice dialog must open');
+ a(dlg.textContent.includes('2 atas aguardando sua manifestação'));
+ a(dlg.textContent.includes('ATA_01'));
+ a(dlg.textContent.includes('ATA_02'));
+ // Dismiss for session
+ dlg.querySelector('[data-minute-notice-dismiss]').click();
+ await new Promise(setImmediate);
+ a.equal(doc.getElementById('minutes-pending-dialog'),null);
+ // Refresh within same session must NOT reopen
+ await bell.refresh();
+ a.equal(doc.getElementById('minutes-pending-dialog'),null);
+ // Account switch resets session dismissal and shows again
+ scope='SYN:D2:2';
+ doc.dispatchEvent(new win.Event('portal:act-session-cleared'));
+ doc.dispatchEvent(new win.Event('portal:act-context-ready'));
+ await new Promise(setImmediate);
+ await bell.refresh();
+ const dlg2=doc.getElementById('minutes-pending-dialog');
+ a(dlg2,'dialog must reappear for a different account');
+ dlg2.querySelector(`[data-minute-notice-open="${m1.minuteId}"]`).click();
+ await new Promise(setImmediate);
+ a.equal(openedEvents.length,1);
+ a.equal(openedEvents[0].minuteId,m1.minuteId);
+ // Present director notice must NOT show absent-ack deadline as signing deadline
+ const dlgText=dlg.textContent;
+ a(dlgText.includes('ATA_01'));
+ a(!dlgText.includes('Vencimento mais próximo'));
+ a(dlgText.includes('Dispensar este aviso não registra assinatura nem ciência.'));
+ // "Ver atas pendentes" (__LIST__) dispatches { mode: 'mine' }
+ doc.dispatchEvent(new win.Event('portal:act-session-cleared'));
+ scope='SYN:D3:3';
+ doc.dispatchEvent(new win.Event('portal:act-context-ready'));
+ await new Promise(setImmediate);
+ await bell.refresh();
+ doc.getElementById('minutes-pending-dialog').querySelector('[data-minute-notice-open="__LIST__"]').click();
+ await new Promise(setImmediate);
+ a.equal(openedEvents.length,2);
+ a.equal(openedEvents[1].mode,'mine');
+});
+
+test('bell: ACKNOWLEDGE_NORM transitions to pending minutes; MARK_READ/MARK_ALL_READ preserve pendingMinuteNotices even if omitted; historical minute appears without mark-read button', async t=>{
+ const dom=buildDOM(),win=dom.window,doc=win.document;
+ for(const [key,value] of Object.entries({window:win,document:doc,Node:win.Node,Element:win.Element,HTMLElement:win.HTMLElement,CustomEvent:win.CustomEvent,KeyboardEvent:win.KeyboardEvent})){
+  const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+  Object.defineProperty(globalThis,key,{value,configurable:true});
+  t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+ }
+ t.after(()=>win.close());
+ const {setupNotificationsBell}=await import(pathToFileURL(root+'/assets/act-ui/notifications-bell.mjs').href);
+ const histId='GOV_'+'9'.repeat(32);
+ const histMinute={minuteId:histId,number:'ATA_HIST-01',title:'Ata Histórica',meetingDate:'2026-11-10',contentRevision:2,presence:'ABSENT',requiredAction:'ACKNOWLEDGE',dueAt:null};
+ const normNotice={noticeId:'NNOT_1',instrumentId:'REG',instrumentTitle:'Regimento',versionId:'V3',versionLabel:'V3',summary:'Atualização',approvedOn:'2026-11-26',effectiveFrom:'2026-11-26',publishedAt:Date.now()-1000,disclaimer:'Não é renúncia.'};
+ const unreadItem=makeNotification('d'.repeat(32),{read:false,title:'Aviso geral',targetRoute:'minha-situacao'});
+ const api={
+  apiGet:async()=>({ok:true,data:{schemaVersion:'member-notification-view-v1',revision:1,items:[unreadItem],unreadCount:1,pendingNormNotices:[normNotice],pendingMinuteNotices:[histMinute]}}),
+  apiPost:async(_route,params)=>{
+   if(params.action==='ACKNOWLEDGE_NORM'){
+    // Simulate response OMITTING pendingMinuteNotices to verify Portal preserves them too!
+    return {ok:true,data:{schemaVersion:'member-notification-view-v1',revision:1,items:[unreadItem],unreadCount:1}};
+   }
+   // MARK_READ / MARK_ALL_READ omitting pendingMinuteNotices
+   return {ok:true,data:{schemaVersion:'member-notification-view-v1',revision:2,items:[{...unreadItem,read:true,readAt:Date.now()}],unreadCount:0}};
+  }
+ };
+ const bell=setupNotificationsBell({context:()=>({authenticated:true,identityScope:'SYN:H1:1',act:{available:true}}),api,nav:{irPara(){}}});
+ await bell.refresh();
+ // Badge shows 1 unread + 1 historical minute = 2
+ a.equal(doc.getElementById('notifications-badge').textContent,'2');
+ a.equal(bell.getUnreadCount(),1);
+ // Initially norm dialog shows first
+ a(doc.getElementById('norm-awareness-dialog')||doc.querySelector('[data-norm-acknowledge="NNOT_1"]'),'norm dialog must open first');
+ // Acknowledge norm -> minute dialog opens right after
+ doc.querySelector('[data-norm-acknowledge="NNOT_1"]').click();
+ await new Promise(r=>setTimeout(r,20));
+ a(doc.getElementById('minutes-pending-dialog'),'minute dialog must open after norm acknowledgment');
+ // Mark all read -> unread becomes 0, badge remains 1 for historical minute, bell panel still lists historical minute without mark-read
+ await bell.markAllRead();
+ a.equal(bell.getUnreadCount(),0);
+ a.equal(doc.getElementById('notifications-badge').textContent,'1');
+ a.equal(doc.getElementById('notifications-mark-all').disabled,true);
+ const histCard=doc.querySelector(`[data-pending-minute-id="${histId}"]`);
+ a(histCard,'historical minute card must appear in bell');
+ a(histCard.textContent.includes('Abrir ata'));
+ a(!histCard.querySelector('[data-mark-read]'),'derived pending minute must NOT have mark-read button');
+});

@@ -1,7 +1,37 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.19.1",
+  "currentEditorialId": "2026.12.25.1",
   "updates": [
+    {
+      "id": "2026.12.25.1",
+      "releaseRef": "2026.12.25.1",
+      "publishedDate": "2026-12-25",
+      "title": "Manifestações de atas simplificadas, avisos e prazo de ciência",
+      "summary": "A conferência, assinatura e registro de ciência das atas da Diretoria ficaram mais simples, com acompanhamento direto no sininho, aviso ao entrar no Portal e prazo operacional configurável.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Quadro consolidado de manifestações com progresso, situação individual e alerta claro quando a permissão de manifestação está indisponível.",
+            "Novo aviso resumido ao entrar no Portal e seção de pendências de atas no sininho de notificações, além de melhor espaçamento no download do PDF arquivado."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Encaminhamento direto para conferência e confirmações em passo único para assinatura, ciência e arquivamento, sem justificativa obrigatória nessas ações ordinárias.",
+            "Filtro “Aguardando minha manifestação” e acesso direto às atas pendentes a partir do sininho e do aviso pós-login, inclusive para atas anteriores.",
+            "Novo parâmetro operacional de prazo para ciência dos diretores ausentes (em horas corridas), com aplicação apenas para novos prazos."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Preservação das pendências de atas ao confirmar ciência normativa ou marcar notificações como lidas, e consistência da conclusão antecipada de prazo."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.19.1",
       "releaseRef": "2026.12.19.1",

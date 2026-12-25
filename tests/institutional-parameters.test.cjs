@@ -23,3 +23,15 @@ test('CICLOS_ITENS_POR_PAGINA maps to PORTAL category and Ciclos filter option',
  a(cards.includes('CICLOS_ITENS_POR_PAGINA'));
  a(cards.includes('>Ciclos</option>'));
 });
+test('ATAS_PRAZO_CIENCIA_AUSENTES_HORAS maps to GEAPA category with Horas corridas unit and forward-only copy',async()=>{
+ const m=await load();
+ const dl={id:'ATAS_PRAZO_CIENCIA_AUSENTES_HORAS',title:'Prazo para ciência dos diretores ausentes',description:'Prazo operacional',module:'Atas da Diretoria',type:'INTEGER',documentaryValue:'72',value:72,allowedValues:[24,48,72,96,120,168],revision:1,mode:'DIRECT',limits:'24, 48, 72, 96, 120 ou 168 horas corridas',consumer:'Atas da Diretoria',effect:'GEAPA',actions:{PROPOSE:true},history:[],proposals:[],updatedAt:null,competentRoles:['PRESIDENTE','DIRETOR_ADMINISTRATIVO']};
+ a.equal(m.parameterCategory(dl),'GEAPA');
+ const cards=m.parameterCards([{parameter:dl,status:'INTEGRATED'}],'','Atas da Diretoria',{},'GEAPA');
+ a(cards.includes('ATAS_PRAZO_CIENCIA_AUSENTES_HORAS'));
+ a(cards.includes('>Atas da Diretoria</option>'));
+ const form=m.parameterForm(dl,'PROPOSE');
+ a(form.includes('Alterar prazo: Prazo para ciência dos diretores ausentes'));
+ a(form.includes('72 h'));
+ a(form.includes('Prazos já em andamento não são modificados'));
+});

@@ -32,6 +32,20 @@ export interface PendingNormNotice {
   disclaimer: string;
 }
 
+export interface PendingMinuteNotice {
+  minuteId: string;
+  number: string;
+  title: string;
+  meetingDate: string | null;
+  contentRevision: number;
+  presence: string | null;
+  requiredAction: string | null;
+  priorVersionManifested?: boolean;
+  deadlineState?: string;
+  dueAt?: number | null;
+  authUnavailable?: boolean;
+}
+
 export interface NotificationsData {
   personId?: string;
   unreadCount: number;
@@ -39,6 +53,7 @@ export interface NotificationsData {
   revision: number;
   items: NotificationItem[];
   pendingNormNotices?: PendingNormNotice[];
+  pendingMinuteNotices?: PendingMinuteNotice[];
 }
 
 export interface NotificationsBellOptions {
@@ -118,6 +133,49 @@ function buildNormNoticeDialogOptions(notice: PendingNormNotice, index = 1, tota
   };
 }
 
+function formatMinuteRemaining(dueAt: number | null | undefined): string {
+  if (!dueAt || !Number.isSafeInteger(dueAt)) return '';
+  const diff = dueAt - Date.now();
+  if (diff <= 0) return 'Prazo vencido';
+  const hours = Math.floor(diff / 3600000);
+  const mins = Math.floor((diff % 3600000) / 60000);
+  if (hours >= 24) {
+    const days = Math.floor(hours / 24);
+    const remH = hours % 24;
+    return `Restam ${days}d${remH ? ` ${remH}h` : ''}`;
+  }
+  return hours > 0 ? `Restam ${hours}h ${mins}min` : `Restam ${Math.max(1, mins)}min`;
+}
+
+function buildMinuteNoticeDialogOptions(notices: PendingMinuteNotice[]): PriorityNoticeDialogOptions {
+  const summaryLines = notices.map(n => {
+    const dateBr = formatCivilDateBr(n.meetingDate) || 'sem data';
+    const act = n.requiredAction === 'APPROVE_SIGN' ? 'Assinar ata' : 'Registrar ciência';
+    // Absent-acknowledgment deadline applies ONLY to ACKNOWLEDGE, never to present directors' signatures.
+    const rem = n.requiredAction === 'ACKNOWLEDGE' && n.dueAt
+      ? ` · prazo ${formatMinuteRemaining(n.dueAt)} (${formatNotificationDate(n.dueAt)})`
+      : '';
+    const authNote = n.authUnavailable ? ' · permissão expirada ou indisponível' : '';
+    return `Ata ${n.number} (${dateBr}) · ${act}${rem}${authNote}`;
+  });
+  const first = notices[0]!;
+  return {
+    id: 'minutes-pending-dialog',
+    category: 'minutes-pending',
+    noticeId: notices.map(n => `${n.minuteId}:v${n.contentRevision}`).join('|'),
+    eyebrow: 'Atas da Diretoria',
+    title: notices.length === 1
+      ? `1 ata aguardando sua manifestação`
+      : `${notices.length} atas aguardando sua manifestação`,
+    badges: [],
+    facts: [],
+    summary: summaryLines.join('\n'),
+    disclaimer: 'Dispensar este aviso não registra assinatura nem ciência.',
+    primaryAction: {label: notices.length === 1 ? 'Abrir ata' : 'Ver atas pendentes', dataAttr: ['data-minute-notice-open', notices.length === 1 ? first.minuteId : '__LIST__']},
+    deferAction: {label: 'Ver depois', dataAttr: ['data-minute-notice-dismiss', 'all']}
+  };
+}
+
 export function renderNormAwarenessDialog(notice: PendingNormNotice, index = 1, total = 1): string {
   return renderPriorityNoticeDialog(buildNormNoticeDialogOptions(notice, index, total));
 }
@@ -125,8 +183,10 @@ export function renderNormAwarenessDialog(notice: PendingNormNotice, index = 1, 
 export function renderNotificationItem(item: NotificationItem): string {
   const unreadClass = item.read ? '' : ' unread';
   const dateFormatted = formatNotificationDate(item.createdAt);
+  const minuteId = typeof item.metadata?.minuteId === 'string' && /^GOV_[a-f0-9]{32}$/.test(item.metadata.minuteId) ? item.metadata.minuteId : '';
+  const minuteNumber = typeof item.metadata?.minuteNumber === 'string' ? item.metadata.minuteNumber : '';
   const routeBtn = item.targetRoute
-    ? `<button type="button" class="notification-item-route" data-route-target="${esc(item.targetRoute)}"${typeof item.metadata?.activityId === 'string' && item.metadata.activityId ? ` data-route-activity-id="${esc(item.metadata.activityId)}"` : ''}>Ver detalhes</button>`
+    ? `<button type="button" class="notification-item-route" data-route-target="${esc(item.targetRoute)}"${typeof item.metadata?.activityId === 'string' && item.metadata.activityId ? ` data-route-activity-id="${esc(item.metadata.activityId)}"` : ''}${minuteId ? ` data-route-minute-id="${esc(minuteId)}"` : ''}${minuteNumber ? ` data-route-minute-number="${esc(minuteNumber)}"` : ''}>${minuteId ? 'Abrir ata' : 'Ver detalhes'}</button>`
     : '';
   const markBtn = !item.read
     ? `<button type="button" class="notification-item-mark" data-mark-read="${esc(item.id)}" aria-label="Marcar como lida">Marcar como lida</button>`
@@ -170,10 +230,13 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
 
   let items: NotificationItem[] = [];
   let pendingNotices: PendingNormNotice[] = [];
+  let pendingMinutes: PendingMinuteNotice[] = [];
   const dismissedNotices = new Set<string>();
+  let dismissedMinutesForScope = '';
   let dismissedScope = '';
   let activeNoticeDialog: HTMLElement | null = null;
   let activeNoticeId = '';
+  let activeNoticeKind: 'norm' | 'minutes' | '' = '';
   let programmaticNoticeClose = false;
   let unreadCount = 0;
   let revision = 0;
@@ -203,6 +266,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     programmaticNoticeClose = true;
     activeNoticeDialog = null;
     activeNoticeId = '';
+    activeNoticeKind = '';
     try {
       closeDetailDialog(target, true);
     } finally {
@@ -211,57 +275,121 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   };
 
   const deferPendingNoticesForSession = () => {
+    if (activeNoticeKind === 'minutes') {
+      dismissedMinutesForScope = scope || dismissedScope;
+      return;
+    }
     if (activeNoticeId) dismissedNotices.add(activeNoticeId);
     for (const notice of pendingNotices) dismissedNotices.add(notice.noticeId);
   };
 
   const syncNormNoticeDialog = () => {
-    const remaining = pendingNotices.filter(n => !dismissedNotices.has(n.noticeId));
-    const next = remaining[0];
-    if (!next || !scope || scope !== currentScope()) {
+    const remainingNorms = pendingNotices.filter(n => !dismissedNotices.has(n.noticeId));
+    const showMinutes = pendingMinutes.length > 0 && dismissedMinutesForScope !== scope;
+    if (!scope || scope !== currentScope()) {
       closeNoticeDialogProgrammatically();
       return;
     }
-    if (activeNoticeDialog && activeNoticeDialog.isConnected && !activeNoticeDialog.hidden && activeNoticeId === next.noticeId) {
+    if (remainingNorms.length > 0) {
+      const next = remainingNorms[0]!;
+      if (activeNoticeDialog && activeNoticeDialog.isConnected && !activeNoticeDialog.hidden && activeNoticeKind === 'norm' && activeNoticeId === next.noticeId) {
+        return;
+      }
+      if (!activeNoticeDialog && hasOpenDialog()) return;
+      closeNoticeDialogProgrammatically();
+      if (hasOpenDialog()) return;
+      const noticeId = next.noticeId;
+      const dialogEl = openPriorityNoticeDialog(buildNormNoticeDialogOptions(next, 1, remainingNorms.length), () => {
+        if (activeNoticeDialog === dialogEl) {
+          activeNoticeDialog = null;
+          activeNoticeId = '';
+          activeNoticeKind = '';
+        }
+        if (!programmaticNoticeClose) deferPendingNoticesForSession();
+        if (!programmaticNoticeClose) queueMicrotask(syncNormNoticeDialog);
+      });
+      activeNoticeDialog = dialogEl;
+      activeNoticeId = noticeId;
+      activeNoticeKind = 'norm';
+      dialogEl.addEventListener('click', (e) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        const ackBtn = target.closest<HTMLButtonElement>('[data-norm-acknowledge]');
+        if (ackBtn && ackBtn.dataset.normAcknowledge) {
+          e.preventDefault();
+          void acknowledgeNorm(ackBtn.dataset.normAcknowledge);
+          return;
+        }
+        const dismissBtn = target.closest<HTMLButtonElement>('[data-norm-dismiss]');
+        if (dismissBtn) {
+          e.preventDefault();
+          closeDetailDialog(dialogEl);
+          return;
+        }
+        const routeBtn = target.closest<HTMLButtonElement>('[data-route-target]');
+        if (routeBtn) {
+          e.preventDefault();
+          closeDetailDialog(dialogEl);
+          if (routeBtn.dataset.routeTarget) options.nav?.irPara?.(routeBtn.dataset.routeTarget);
+        }
+      });
       return;
     }
-    if (!activeNoticeDialog && hasOpenDialog()) {
+    if (showMinutes) {
+      const key = pendingMinutes.map(n => `${n.minuteId}:v${n.contentRevision}`).join('|');
+      if (activeNoticeDialog && activeNoticeDialog.isConnected && !activeNoticeDialog.hidden && activeNoticeKind === 'minutes' && activeNoticeId === key) {
+        return;
+      }
+      if (!activeNoticeDialog && hasOpenDialog()) return;
+      closeNoticeDialogProgrammatically();
+      if (hasOpenDialog()) return;
+      const dialogEl = openPriorityNoticeDialog(buildMinuteNoticeDialogOptions(pendingMinutes), () => {
+        if (activeNoticeDialog === dialogEl) {
+          activeNoticeDialog = null;
+          activeNoticeId = '';
+          activeNoticeKind = '';
+        }
+        if (!programmaticNoticeClose) dismissedMinutesForScope = scope || dismissedScope;
+      });
+      activeNoticeDialog = dialogEl;
+      activeNoticeId = key;
+      activeNoticeKind = 'minutes';
+      const bodyHost = dialogEl.querySelector<HTMLElement>('.geapa-priority-notice-summary');
+      if (bodyHost && pendingMinutes.length > 1) {
+        bodyHost.innerHTML = `<div class="minute-notice-list">${pendingMinutes.map(n => {
+          const dateBr = formatCivilDateBr(n.meetingDate) || 'Sem data';
+          const act = n.requiredAction === 'APPROVE_SIGN' ? 'Assinar ata' : 'Registrar ciência';
+          const dlPart = n.requiredAction === 'ACKNOWLEDGE' && n.dueAt ? ` · ${formatMinuteRemaining(n.dueAt)}` : '';
+          return `<div class="minute-notice-item"><div><strong>Ata ${esc(n.number)}</strong> · ${esc(dateBr)}<div class="minute-notice-meta">${esc(act)}${esc(dlPart)}${n.authUnavailable ? ' · Permissão indisponível' : ''}</div></div><button type="button" class="secondary-button compact-button" data-minute-notice-open="${esc(n.minuteId)}" data-minute-notice-number="${esc(n.number)}">Abrir ata</button></div>`;
+        }).join('')}</div>`;
+      }
+      dialogEl.addEventListener('click', (e) => {
+        const target = e.target as HTMLElement | null;
+        if (!target) return;
+        const openBtn = target.closest<HTMLButtonElement>('[data-minute-notice-open]');
+        if (openBtn) {
+          e.preventDefault();
+          const minId = openBtn.dataset.minuteNoticeOpen || '';
+          const minNum = openBtn.dataset.minuteNoticeNumber || (pendingMinutes.find(x => x.minuteId === minId)?.number || '');
+          dismissedMinutesForScope = scope || dismissedScope;
+          closeDetailDialog(dialogEl, true);
+          if (minId === '__LIST__') {
+            document.dispatchEvent(new CustomEvent('portal:open-institutional-minute', {detail: {mode: 'mine'}}));
+          } else if (minId) {
+            document.dispatchEvent(new CustomEvent('portal:open-institutional-minute', {detail: {minuteId: minId, number: minNum}}));
+          }
+          options.nav?.irPara?.('institutional-governance');
+          return;
+        }
+        if (target.closest('[data-minute-notice-dismiss]')) {
+          e.preventDefault();
+          dismissedMinutesForScope = scope || dismissedScope;
+          closeDetailDialog(dialogEl);
+        }
+      });
       return;
     }
     closeNoticeDialogProgrammatically();
-    if (hasOpenDialog()) return;
-    const noticeId = next.noticeId;
-    const dialogEl = openPriorityNoticeDialog(buildNormNoticeDialogOptions(next, 1, remaining.length), () => {
-      if (activeNoticeDialog === dialogEl) {
-        activeNoticeDialog = null;
-        activeNoticeId = '';
-      }
-      if (!programmaticNoticeClose) deferPendingNoticesForSession();
-    });
-    activeNoticeDialog = dialogEl;
-    activeNoticeId = noticeId;
-    dialogEl.addEventListener('click', (e) => {
-      const target = e.target as HTMLElement | null;
-      if (!target) return;
-      const ackBtn = target.closest<HTMLButtonElement>('[data-norm-acknowledge]');
-      if (ackBtn && ackBtn.dataset.normAcknowledge) {
-        e.preventDefault();
-        void acknowledgeNorm(ackBtn.dataset.normAcknowledge);
-        return;
-      }
-      const dismissBtn = target.closest<HTMLButtonElement>('[data-norm-dismiss]');
-      if (dismissBtn) {
-        e.preventDefault();
-        closeDetailDialog(dialogEl);
-        return;
-      }
-      const routeBtn = target.closest<HTMLButtonElement>('[data-route-target]');
-      if (routeBtn) {
-        e.preventDefault();
-        closeDetailDialog(dialogEl);
-        if (routeBtn.dataset.routeTarget) options.nav?.irPara?.(routeBtn.dataset.routeTarget);
-      }
-    });
   };
   const feedback = document.createElement('p');
   feedback.setAttribute('role','status');
@@ -294,10 +422,20 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
 
   const updateBadge = (count: number) => {
     unreadCount = Math.max(0, count);
-    if (unreadCount > 0) {
+    const coveredUnreadMinuteIds = new Set(
+      items
+        .filter(i => !i.read && typeof i.metadata?.minuteId === 'string' && /^GOV_[a-f0-9]{32}$/.test(i.metadata.minuteId))
+        .map(i => i.metadata!.minuteId as string)
+    );
+    const extraHistorical = pendingMinutes.filter(m => !coveredUnreadMinuteIds.has(m.minuteId)).length;
+    const totalBadge = unreadCount + extraHistorical;
+    if (totalBadge > 0) {
       badge.hidden = false;
-      badge.textContent = String(unreadCount);
-      button.setAttribute('aria-label', `Notificações (${unreadCount} não lidas)`);
+      badge.textContent = String(totalBadge);
+      const parts: string[] = [];
+      if (unreadCount > 0) parts.push(`${unreadCount} não lidas`);
+      if (extraHistorical > 0) parts.push(`${extraHistorical} ${extraHistorical === 1 ? 'ata pendente' : 'atas pendentes'}`);
+      button.setAttribute('aria-label', `Notificações (${parts.join(', ')})`);
     } else {
       badge.hidden = true;
       badge.textContent = '0';
@@ -305,20 +443,47 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     }
   };
 
+  const renderPendingMinutesSection = (): string => {
+    if (!pendingMinutes.length) return '';
+    return `<section class="notifications-pending-minutes" aria-label="Manifestações pendentes em atas">` +
+      `<div class="notifications-pending-header">Manifestações pendentes em atas</div>` +
+      pendingMinutes.map(m => {
+        const dateBr = formatCivilDateBr(m.meetingDate) || 'Sem data';
+        const act = m.requiredAction === 'APPROVE_SIGN' ? 'Assinar ata' : 'Registrar ciência';
+        const rem = m.requiredAction === 'ACKNOWLEDGE' && m.dueAt
+          ? ` · ${formatMinuteRemaining(m.dueAt)} (${formatNotificationDate(m.dueAt)})`
+          : '';
+        const authNote = m.authUnavailable ? `<p class="notification-item-warning">Permissão indisponível ou expirada</p>` : '';
+        return `<article role="listitem" class="notification-item notification-pending-minute" data-pending-minute-id="${esc(m.minuteId)}">` +
+          `<div class="notification-item-header">` +
+            `<strong class="notification-item-title">Ata ${esc(m.number)}</strong>` +
+            `<span class="notification-item-date">${esc(dateBr)}</span>` +
+          `</div>` +
+          `<p class="notification-item-body">${esc(act)}${esc(rem)}</p>` +
+          authNote +
+          `<div class="notification-item-actions">` +
+            `<button type="button" class="notification-item-route" data-route-target="institutional-governance" data-route-minute-id="${esc(m.minuteId)}" data-route-minute-number="${esc(m.number)}">Abrir ata</button>` +
+          `</div>` +
+        `</article>`;
+      }).join('') +
+    `</section>`;
+  };
+
   const renderList = () => {
     feedback.textContent = warning;
     feedback.hidden = !warning;
-    if (loading && items.length === 0) {
+    const pendingHtml = renderPendingMinutesSection();
+    if (loading && items.length === 0 && !pendingHtml) {
       list.innerHTML = warning ? '' : '<p class="notifications-empty">Carregando notificações…</p>';
       if (markAllBtn) markAllBtn.disabled = true;
       return;
     }
-    if (items.length === 0) {
+    if (items.length === 0 && !pendingHtml) {
       list.innerHTML = warning ? '' : '<p class="notifications-empty">Nenhuma notificação no momento.</p>';
       if (markAllBtn) markAllBtn.disabled = true;
       return;
     }
-    list.innerHTML = items.map(renderNotificationItem).join('');
+    list.innerHTML = pendingHtml + items.map(renderNotificationItem).join('');
     if (markAllBtn) markAllBtn.disabled = writing || unreadCount === 0;
   };
 
@@ -326,7 +491,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   const getApi = () => options.api || (window as unknown as { PortalGeapaApi?: typeof options.api }).PortalGeapaApi;
 
   const valid = (ticket: number) => ticket === version && !!scope && scope === currentScope();
-  const apply = (res: {ok: boolean; data?: unknown} | undefined) => {
+  const apply = (res: {ok: boolean; data?: unknown} | undefined, preservePendingMinutes = false) => {
     const data = res?.data as Partial<NotificationsData> | undefined;
     if (!res?.ok || data?.schemaVersion !== 'member-notification-view-v1' || !Array.isArray(data.items) ||
         typeof data.revision !== 'number' || !Number.isSafeInteger(data.revision) || data.revision < 0 ||
@@ -336,6 +501,9 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     revision = data.revision;
     items = data.items;
     pendingNotices = Array.isArray(data.pendingNormNotices) ? data.pendingNormNotices : [];
+    pendingMinutes = Array.isArray(data.pendingMinuteNotices)
+      ? data.pendingMinuteNotices
+      : (preservePendingMinutes ? pendingMinutes : []);
     warning = '';
     loading = false;
     updateBadge(data.unreadCount);
@@ -345,6 +513,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   const unavailable = (message: string) => {
     items = [];
     pendingNotices = [];
+    pendingMinutes = [];
     warning = message;
     loading = false;
     updateBadge(0);
@@ -383,7 +552,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
         if (!res?.ok && (res?.errorCode === 'REVISION_CONFLICT' || res?.errorCode === 'STALE_REVISION')) {
           reloadAfter = true;
         } else {
-          apply(res);
+          apply(res, true);
         }
       }
     } catch {
@@ -418,7 +587,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
       } else if (res?.ok) {
         writing = false;
         setNoticeDialogBusy(false);
-        apply(res);
+        apply(res, true);
       } else {
         setNoticeDialogBusy(false, res?.message || 'Não foi possível confirmar o registro de ciência. O aviso permanece pendente; tente novamente ou selecione “Ver depois”.', true);
       }
@@ -451,6 +620,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     ++version;
     scope = '';
     dismissedScope = '';
+    dismissedMinutesForScope = '';
     writing = false;
     dismissedNotices.clear();
     closeNoticeDialogProgrammatically();
@@ -487,6 +657,11 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
       close();
       const targetRoute = routeBtn.dataset.routeTarget;
       const activityId = routeBtn.dataset.routeActivityId;
+      const minuteId = routeBtn.dataset.routeMinuteId;
+      const minuteNumber = routeBtn.dataset.routeMinuteNumber;
+      if (minuteId && targetRoute === 'institutional-governance') {
+        document.dispatchEvent(new CustomEvent('portal:open-institutional-minute', { detail: { minuteId, ...(minuteNumber ? { number: minuteNumber } : {}) } }));
+      }
       if (targetRoute) options.nav?.irPara?.(targetRoute);
       if (activityId && targetRoute === 'admin-atividades') {
         document.dispatchEvent(new CustomEvent('portal:open-admin-activity', { detail: { idAtividade: activityId } }));
@@ -529,7 +704,10 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
       else suspend();
       return;
     }
-    if (dismissedScope && dismissedScope !== next) dismissedNotices.clear();
+    if (dismissedScope && dismissedScope !== next) {
+      dismissedNotices.clear();
+      dismissedMinutesForScope = '';
+    }
     dismissedScope = next;
     suspend();
     scope = next;
@@ -539,6 +717,8 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   document.addEventListener('portal:act-session-cleared', clear);
   document.addEventListener('portal:act-session-suspended', suspend);
   document.addEventListener('portal:act-context-ready', update);
+  document.addEventListener('portal:notifications-refresh', () => { if (scope && !document.hidden) void refresh(); });
+  document.addEventListener('portal:document-manifestations-updated', () => { if (scope && !document.hidden) syncNormNoticeDialog(); });
   const refreshVisible = () => { if (!document.hidden) void refresh(); };
   document.addEventListener('visibilitychange', refreshVisible);
   window.setInterval(refreshVisible, 300000);

@@ -1822,6 +1822,10 @@ body {
 .notifications-action-btn[disabled] { color: var(--geapa-text-secondary); opacity: 0.65; cursor: not-allowed; }
 .notifications-list { overflow-y: auto; flex: 1; padding: 6px 0; }
 .notifications-empty { padding: 18px 16px; color: var(--geapa-text-secondary); font-size: 0.9rem; text-align: center; margin: 0; }
+.notifications-pending-minutes { border-bottom: 1px solid var(--geapa-border-strong); background: var(--geapa-surface-brand-soft); }
+.notifications-pending-header { padding: 8px 16px; font-size: 0.78rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; color: var(--geapa-text-secondary); border-bottom: 1px solid var(--geapa-border-subtle); }
+.notification-pending-minute { border-left: 3px solid var(--geapa-border-accent); }
+.notification-item-warning { margin: 2px 0 6px; font-size: 0.82rem; font-weight: 600; color: var(--geapa-status-warning-fg); }
 .notification-item { padding: 12px 16px; border-bottom: 1px solid var(--geapa-border-subtle); cursor: default; }
 .notification-item:last-child { border-bottom: 0; }
 .notification-item.unread { background: var(--geapa-surface-brand-soft); border-left: 3px solid var(--geapa-border-accent); }

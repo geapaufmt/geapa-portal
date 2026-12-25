@@ -47,6 +47,9 @@
 
 .minute-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .minute-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.minute-pdf-result { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 14px 0 18px; padding: 12px 14px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-md); background: var(--geapa-surface-subtle); }
+.minute-pdf-result p { margin: 0; font-size: 0.9rem; color: var(--geapa-text-secondary); }
+.minute-pdf-result a.primary-button { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
 [data-minutes-dialog] form > label, [data-minute-roster] label, .minute-grid label { display: grid; gap: 5px; margin: 10px 0; }
 [data-minutes-dialog] textarea { min-height: 96px; width: 100%; box-sizing: border-box; }
 [data-minutes-dialog] input, [data-minutes-dialog] select { min-height: 44px; max-width: 100%; box-sizing: border-box; }
@@ -118,6 +121,19 @@
 .minute-row-menu .geapa-record-options-panel button.minute-menu-danger { color: var(--geapa-status-danger-fg); }
 .minute-attach-tech { padding: 8px 10px; border-top: 1px solid var(--geapa-border-subtle); font-size: var(--geapa-text-xs); color: var(--geapa-text-secondary); display: grid; gap: 4px; overflow-wrap: anywhere; }
 .minute-attach-tech[hidden] { display: none; }
+.minute-status-banner { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; margin: 10px 0; border-radius: var(--geapa-radius-sm); border: 1px solid var(--geapa-border-subtle); background: var(--geapa-surface-subtle); font-size: var(--geapa-text-sm); color: var(--geapa-text-primary); }
+.minute-my-status { margin: 6px 0; }
+.minute-progress-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 8px 0; font-size: var(--geapa-text-sm); color: var(--geapa-text-secondary); }
+.minute-table-wrap { width: 100%; overflow-x: auto; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-card); }
+.minute-manifest-table { width: 100%; border-collapse: collapse; font-size: var(--geapa-text-sm); text-align: left; }
+.minute-manifest-table th, .minute-manifest-table td { padding: 10px 12px; border-bottom: 1px solid var(--geapa-border-subtle); vertical-align: top; }
+.minute-manifest-table th { background: var(--geapa-surface-subtle); color: var(--geapa-text-secondary); font-weight: 600; white-space: nowrap; }
+.minute-manifest-table tr:last-child td { border-bottom: 0; }
+.minute-cell-sub { font-size: var(--geapa-text-xs); color: var(--geapa-text-secondary); margin-top: 2px; }
+.minute-notice-list { display: grid; gap: 8px; }
+.minute-notice-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-sm); background: var(--geapa-surface-subtle); font-size: var(--geapa-text-sm); }
+.minute-notice-meta { font-size: var(--geapa-text-xs); color: var(--geapa-text-secondary); margin-top: 2px; }
+@media(max-width:640px) { .minute-notice-item { flex-direction: column; align-items: stretch; } }
 .minute-attach-caption, .minute-norm-card label { display: grid; gap: 6px; font-size: var(--geapa-text-sm); font-weight: 500; }
 .minute-attach-caption[hidden] { display: none; }
 .minute-attach-detail-caption { margin: 0; font-size: var(--geapa-text-sm); color: var(--geapa-text-secondary); overflow-wrap: anywhere; }
