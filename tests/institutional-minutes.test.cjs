@@ -303,6 +303,45 @@ test('NO_EFFECTIVE_CHANGE and ACK_DEADLINE_EXPIRED show friendly copy without re
  }
 });
 
+test('COMPOSITION_CHANGED and MANIFESTATIONS_PENDING show specific archive guidance without recover button, while ambiguous errors keep recovery',async()=>{
+ const {JSDOM}=require('jsdom');
+ const cases=[
+  ['COMPOSITION_CHANGED','composição histórica da Diretoria',false],
+  ['MANIFESTATIONS_PENDING','manifestações obrigatórias pendentes',false],
+  ['COMMAND_RECONCILIATION_REQUIRED','Não foi possível confirmar',true]
+ ];
+ for(const [code,expected,shouldOfferRecover] of cases){
+  const dom=new JSDOM('<main id="host"></main>',{url:'http://localhost',runScripts:'outside-only'}),w=dom.window,d=w.document;
+  w.HTMLElement.prototype.getClientRects=()=>[{}];
+  w.eval(fs.readFileSync(p.resolve(__dirname,'../dist/dev/assets/act-ui/design-system.mjs'),'utf8').replace(/^export /gm,''));
+  Object.assign(w,w.PortalDesign,{
+   esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),
+   MAX_DOCUMENT_FILES:6,formatFileSize:b=>Math.ceil((b||0)/1024)+' KiB',
+   computeFileSha256:async()=>'a'.repeat(64),
+   normalizeDriveFileUrl:u=>u,normalizeDriveFolderUrl:()=>null,isDriveFolderUrl:()=>false,
+   fileFields:()=>'',documentaryFields:()=>'',documentaryInput:()=>null,filesDetail:()=>'',documentaryDetails:()=>'',
+   mountDocumentaryFields:()=>({syncAttachedFiles(){},snapshot:()=>null,restore(){},dispose(){}}),
+   shouldOmitDocumentaryEvidence:()=>true,
+   mountFileFields:()=>({input:()=>[],snapshot:()=>[],getRows:()=>[],getPendingBytes:()=>0,setEnabled(){},dispose(){},restore(){}}),
+   mountFileDownloads:()=>()=>{},minuteDrafts:{get(){},set(){},remove(){}},draftScope:()=>'synthetic'
+  });
+  const rec={id:'GOV_'+'a'.repeat(32),revision:2,title:'Ata Arquivo',meetingDate:'2026-11-12',body:'Corpo teste',sourceRecordId:null,references:[],actions:['ARCHIVE'],pending:[],myStatus:{presence:'PRESENT',requiredAction:'APPROVE_SIGN',state:'SIGNED',needsMyAction:false},versions:[],minutes:{number:'ATA-005',meetingType:'Ordinária',boardId:'B1',startTime:'19:00',endTime:'20:00',location:'Sala',modality:'REMOTE',agenda:'Pauta',decisions:'Decisão',outcomes:'Encaminhamento',access:'BOARD',rectifiesId:null,state:'IN_REVIEW',contentRevision:2,writerPersonId:'PES-1',composition:{boardId:'B1',boardName:'B',people:[{personId:'PES-1',name:'Admin',functions:[{id:'F1',roleKey:'DIRETOR_ADMINISTRATIVO',scopeKey:'ADMINISTRACAO',revision:1}]}]},attendance:[{personId:'PES-1',presence:'PRESENT'}],manifestations:[],archive:null}};
+  w.PortalGeapaApi={
+   apiPost:async()=>({ok:false,errorCode:code,message:shouldOfferRecover?'Não foi possível confirmar a resposta.':'Mensagem genérica da API.'})
+  };
+  w.eval(fs.readFileSync(p.resolve(__dirname,'../dist/dev/assets/act-ui/institutional-minutes.mjs'),'utf8').replace(/^import .*;$/gm,'').replace(/^export /gm,''));
+  const dispose=w.mountMinutes(d.querySelector('#host'),{revision:1,canCreateMinute:false,boards:[{id:'B1',name:'B'}],records:[rec],history:[]},async()=>true,'',d.querySelector('#host'),rec.id);
+  d.querySelector('[data-minute-action="ARCHIVE"]').click();
+  d.querySelector('[data-minute-action-form] button[type="submit"]').click();
+  await new Promise(r=>setTimeout(r,20));
+  const fb=d.querySelector('[data-minute-feedback]');
+  a(fb.textContent.includes(expected),`expected "${expected}" for ${code}, got "${fb.textContent}"`);
+  a.equal(Boolean(fb.querySelector('[data-minute-recover]')),shouldOfferRecover,`recover button mismatch for ${code}`);
+  a.equal(fb.textContent.includes('consulte o último envio'),shouldOfferRecover,`recover text mismatch for ${code}`);
+  dispose();w.close();
+ }
+});
+
 test('archived minute PDF download renders inside dedicated container without overlapping details or duplicating on repeated clicks',async()=>{
  const {JSDOM}=require('jsdom');
  const dom=new JSDOM('<main id="host"></main>',{url:'http://localhost',runScripts:'outside-only'}),w=dom.window,d=w.document;
