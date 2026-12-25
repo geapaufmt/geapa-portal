@@ -1887,6 +1887,24 @@
       ],
       "source": "public/assets/geo/manifest.json",
       "devSource": "public/assets/geo/manifest.json"
+    },
+    {
+      "url": "/documentos/termos-de-uso-v1.1.pdf",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/documentos/termos-de-uso-v1.1.pdf",
+      "devSource": "public/documentos/termos-de-uso-v1.1.pdf"
+    },
+    {
+      "url": "/documentos/politica-de-privacidade-v1.1.pdf",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "public/documentos/politica-de-privacidade-v1.1.pdf",
+      "devSource": "public/documentos/politica-de-privacidade-v1.1.pdf"
     }
   ]
 }

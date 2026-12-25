@@ -1582,7 +1582,7 @@ body {
   gap: 10px;
   color: var(--geapa-text-primary);
   background: var(--geapa-surface-card);
-  border: 1px solid var(--geapa-border-strong);
+  border: 1px solid var(--geapa-border-control);
   border-radius: var(--geapa-radius-full);
   padding: 5px 12px 5px 5px;
   min-height: var(--geapa-control-min-height);
@@ -2369,7 +2369,9 @@ body {
 .geapa-axis-dialog li { margin: 0.25rem 0; }
 
 body:has([data-axis-public]) #estado-acesso,
-body:has([data-axis-public]) #session-retry { display: none; }
+body:has([data-axis-public]) #session-retry,
+#portal-app[data-route-id="configuracoes"][data-route-public="true"] #estado-acesso[data-state="BLOCKED"],
+#portal-app[data-route-id="configuracoes"][data-route-public="true"] #session-retry { display: none; }
 
 .geapa-axis-admin-toolbar { display: grid; gap: 0.85rem; padding: 1rem 1.25rem; margin: 1rem 0 1.25rem; background: var(--geapa-surface-card); border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-lg); }
 .geapa-axis-status-badges { display: flex; flex-wrap: wrap; gap: 0.5rem; align-items: center; }

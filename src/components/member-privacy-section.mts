@@ -513,6 +513,7 @@ export function mountMemberPrivacySection(
   const headingText = options.heading || 'Privacidade e Meus Dados';
   const isCurrent = options.isCurrent || (() => true);
   const startGen = privacyCacheGeneration;
+  let liveGen = startGen;
   let active = true;
   let loading = false;
   let latestData: PrivacySelfSummary | null = null;
@@ -527,7 +528,7 @@ export function mountMemberPrivacySection(
   section.innerHTML = `${titleHtml}<p class="section-note">Carregando controles…</p>`;
   target.append(section);
 
-  const valid = () => active && startGen === privacyCacheGeneration && isCurrent() && target.contains(section);
+  const valid = () => active && liveGen === privacyCacheGeneration && isCurrent() && target.contains(section);
   const host = globalThis as unknown as {
     PortalDevContext?: { identityScope?: string | null };
     PortalGeapaConfig?: { firebase?: { projectId?: string } };
@@ -709,8 +710,19 @@ export function mountMemberPrivacySection(
           confirmPhoneBtn.disabled = false;
           return;
         }
+        const feedbackText = answer.reconciledPrior ? 'Confirmação pendente reconciliada.' : 'Telefone confirmado pelo titular.';
+        latestData = {
+          ...data,
+          subject: { ...data.subject, phoneConfirmationStatus: 'CONFIRMED' },
+          communicationPreferences: { ...data.communicationPreferences, canUsePhoneWhatsapp: true }
+        };
+        section.innerHTML = renderMemberPrivacyHtml(latestData, focusPending ? 'privacidade' : '', latestRequestsState, { scope, showHeader, heading: headingText });
+        bindHandlers();
+        setFeedback(feedbackText);
+        clearPrivacySelfCache();
+        liveGen = privacyCacheGeneration;
         document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'phone', data: answer.data } }));
-        await load(answer.reconciledPrior ? 'Confirmação pendente reconciliada.' : 'Telefone confirmado pelo titular.', true);
+        await load(feedbackText, true);
         await options.onProfileSync?.();
       } catch {
         if (valid()) {
@@ -864,6 +876,8 @@ export function mountMemberPrivacySection(
     }
   }
 
+  let queuedRefresh = false;
+
   async function load(statusMessage = '', forceRefresh = false): Promise<void> {
     if (loading || !valid()) return;
     if (!host.PortalGeapaApi?.apiGet) {
@@ -871,10 +885,12 @@ export function mountMemberPrivacySection(
       return;
     }
     loading = true;
+    const reqGen = privacyCacheGeneration;
+    const isReqValid = () => active && reqGen === privacyCacheGeneration && isCurrent() && target!.contains(section);
     const sessionKey = currentSessionKey();
     try {
       const { summaryAnswer: answer, requestsState } = await fetchPayload(sessionKey, forceRefresh);
-      if (!valid()) return;
+      if (!isReqValid()) return;
       if (!answer?.ok || !answer.data) {
         if (answer?.errorCode === 'PILOT_DISABLED') {
           section.innerHTML = `${titleHtml}${callout({ tone: statusToneFor('OPEN', 'common'), title: 'Autogestão de privacidade desativada neste ambiente', message: 'Os controles autônomos de privacidade ainda não estão habilitados neste ambiente. Para solicitações de direitos do titular (LGPD, art. 18), entre em contato pelo canal oficial secretaria.geapaufmt@gmail.com.' })}`;
@@ -894,32 +910,41 @@ export function mountMemberPrivacySection(
         targetEl.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       }
     } catch {
-      if (valid()) {
+      if (isReqValid()) {
         section.innerHTML = `${titleHtml}<p class="section-note">Consulta aos controles de privacidade temporariamente indisponível.</p>`;
       }
     } finally {
       loading = false;
+      if (queuedRefresh && active && isCurrent() && target!.contains(section)) {
+        queuedRefresh = false;
+        void mountRefresh();
+      }
     }
   }
 
   const onRefreshEvent = () => {
     clearPrivacySelfCache();
-    if (active && isCurrent() && target.contains(section)) {
-      // Refresh on the new generation so cache stays clean after profile/document updates.
-      const prevGen = privacyCacheGeneration;
-      if (startGen === prevGen) void load('', true);
-      else void mountRefresh();
-    }
-  };
-  let liveGen = startGen;
-  const isLiveValid = () => active && liveGen === privacyCacheGeneration && isCurrent() && target.contains(section);
-  async function mountRefresh() {
+    if (!active || !isCurrent() || !target!.contains(section)) return;
     liveGen = privacyCacheGeneration;
-    if (!isLiveValid() || loading || !host.PortalGeapaApi?.apiGet) return;
+    if (loading) {
+      queuedRefresh = true;
+      return;
+    }
+    void mountRefresh();
+  };
+  async function mountRefresh() {
+    if (!active || !isCurrent() || !target!.contains(section) || !host.PortalGeapaApi?.apiGet) return;
+    if (loading) {
+      queuedRefresh = true;
+      return;
+    }
     loading = true;
+    const reqGen = privacyCacheGeneration;
+    liveGen = reqGen;
+    const isReqValid = () => active && reqGen === privacyCacheGeneration && isCurrent() && target!.contains(section);
     try {
       const { summaryAnswer: answer, requestsState } = await fetchPayload(currentSessionKey(), true);
-      if (!isLiveValid()) return;
+      if (!isReqValid()) return;
       if (answer?.ok && answer.data) {
         latestData = answer.data as PrivacySelfSummary;
         latestRequestsState = requestsState;
@@ -928,6 +953,10 @@ export function mountMemberPrivacySection(
       }
     } finally {
       loading = false;
+      if (queuedRefresh && active && isCurrent() && target!.contains(section)) {
+        queuedRefresh = false;
+        void mountRefresh();
+      }
     }
   }
   document.addEventListener('portal:document-manifestations-updated', onRefreshEvent);

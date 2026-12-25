@@ -23,6 +23,7 @@ function sanitizeUrl(v, imageOnly = false) {
   const u = String(v ?? '').trim();
   if (/[\u0000-\u0020\u007f<>"'\\]/.test(u)) return '';
   if (!imageOnly && /^#\/[a-z0-9/-]+(?:\?[a-z0-9=&_-]+)?$/i.test(u)) return u;
+  if (!imageOnly && /^\/documentos\/[a-z0-9._-]+\.pdf$/i.test(u)) return u;
   if (imageOnly) {
     return /^https:\/\/firebasestorage\.googleapis\.com(?::443)?(?:[/?#]|$)/i.test(u) && !/^https:\/\/[^/]*@/i.test(u)
       ? u.slice(0, 2000) : '';
@@ -164,10 +165,14 @@ function sanitizeStructuredContent(raw) {
   });
 }
 
+function isPublicDocUrl(u) {
+  return u.startsWith('https://') || /^\/documentos\/[a-z0-9._-]+\.pdf$/i.test(u);
+}
+
 function normalizePublicDocumentVersion(raw, category = 'NORMATIVE') {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const candidateUrl = sanitizeUrl(raw.publicUrl, false);
-  const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
+  const publicUrl = isPublicDocUrl(candidateUrl) ? candidateUrl : '';
   const versionId = sanitizeText(raw.versionId, 80);
   const structuredContent = category !== 'NORMATIVE' ? sanitizeStructuredContent(raw.structuredContent) : null;
   const hasStructured = !!structuredContent;
@@ -212,7 +217,7 @@ export function normalizePublicDocument(raw) {
   const documentCategory = ['NORMATIVE', 'POLICY', 'GUIDANCE', 'REFERENCE'].includes(rawCat) ? rawCat : 'NORMATIVE';
   const structuredContent = documentCategory !== 'NORMATIVE' ? sanitizeStructuredContent(raw.structuredContent) : null;
   const candidateUrl = sanitizeUrl(raw.publicUrl, false);
-  const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
+  const publicUrl = isPublicDocUrl(candidateUrl) ? candidateUrl : '';
   if (!id || (!publicUrl && !(documentCategory !== 'NORMATIVE' && structuredContent))) return null;
   const year = Number(raw.year);
   if (!Number.isInteger(year) || year < 1900 || year > 2200) return null;

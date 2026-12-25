@@ -237,8 +237,9 @@ function renderRegisterForm(m: NormManagementView, category: NonNormativeCategor
       </div>
       <fieldset class="geapa-registry-fieldset">
         <legend>Rascunho inicial (não publicado)</legend>
-        <div class="geapa-registry-grid-2">
+        <div class="geapa-registry-grid-3">
           <label>Resumo da versão inicial<input name="summary" maxlength="2000" placeholder="Ex.: Primeira consolidação do documento."></label>
+          <label>Versão oficial (opcional)<input name="officialVersionNumber" maxlength="10" pattern="[1-9]\\d{0,2}\\.\\d{1,2}" placeholder="Ex.: 1.1 ou 2.2"></label>
           <label>Previsão de início de vigência<input name="effectiveFrom" type="date" value="${esc(m.todayCuiaba)}"></label>
         </div>
         ${category === 'POLICY' ? '<label>Referência de aprovação (necessária para publicação material de política)<input name="approvalReference" maxlength="240" placeholder="Ex.: Ata Diretoria 12/2026"></label>' : ''}
@@ -317,8 +318,9 @@ function renderInlineDraftEditor(m: NormManagementView, inst: NormInstrumentView
         </label>
         <label>Rótulo do anexo<input name="annexLabel" maxlength="80" value="${esc(d?.annexLabel ?? inst.annexLabel ?? '')}"></label>
       </div>
-      <div class="geapa-registry-grid-2">
+      <div class="geapa-registry-grid-3">
         <label>Resumo das alterações (obrigatório para publicar)<input name="summary" required minlength="10" maxlength="2000" value="${esc(d?.summary || '')}" placeholder="Descreva a alteração deste rascunho."></label>
+        <label>Versão oficial (opcional)<input name="officialVersionNumber" maxlength="10" pattern="[1-9]\\d{0,2}\\.\\d{1,2}" value="${esc(d?.officialVersionNumber || '')}" placeholder="Ex.: 1.1 ou 2.2"></label>
         <label>Data de início de vigência<input name="effectiveFrom" type="date" required value="${esc(d?.effectiveFrom || m.todayCuiaba)}"></label>
       </div>
       ${cat === 'POLICY' ? `<label>Referência de aprovação formal (obrigatória em publicação MATERIAL de política)<input name="approvalReference" maxlength="240" value="${esc(d?.approvalReference || '')}" placeholder="Ex.: Ata Assembleia 2026 / Deliberação Diretoria"></label>` : ''}
@@ -384,6 +386,7 @@ function renderNonNormativeDetail(m: NormManagementView, inst: NormInstrumentVie
         </div>
         ${techDetails('Integridade e vínculo de versão', [
           ['Identificador da versão', v.id],
+          ...(v.internalSequenceNumber ? [['Sequência interna', v.internalSequenceNumber] as [string, string]] : []),
           ['Version Binding Key', v.versionBindingKey || '—'],
           ['SHA-256 conteúdo estruturado', v.contentSha256 || '—'],
           ['SHA-256 PDF oficial', v.officialFile?.sha256 || '—']
@@ -646,6 +649,7 @@ export function buildDocPayload(
   if (form.matches('[data-doc-register-form]')) {
     const initialDraft: Record<string, unknown> = {
       ...(val('summary') ? { summary: val('summary') } : {}),
+      ...(val('officialVersionNumber') ? { officialVersionNumber: val('officialVersionNumber') } : {}),
       ...(val('effectiveFrom') ? { effectiveFrom: val('effectiveFrom') } : {}),
       ...(val('approvalReference') ? { approvalReference: val('approvalReference') } : {}),
       ...(val('publicUrl') ? { publicUrl: val('publicUrl') } : {}),
@@ -689,6 +693,7 @@ export function buildDocPayload(
     annexLabel: val('annexLabel') || null,
     canonicalFormat: val('canonicalFormat') || 'STRUCTURED_TEXT',
     changeNature: val('changeNature') || 'MATERIAL',
+    officialVersionNumber: val('officialVersionNumber') || null,
     summary: val('summary'),
     effectiveFrom: val('effectiveFrom'),
     ...(category === 'POLICY' ? { approvalReference: val('approvalReference') || null } : {}),

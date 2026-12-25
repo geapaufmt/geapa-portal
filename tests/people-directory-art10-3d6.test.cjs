@@ -25,7 +25,9 @@ test('people-directory.mts separates GEAPA entry date, institution entry semeste
   const src = fs.readFileSync(path.join(ROOT, 'src/components/people-directory.mts'), 'utf8');
   assert.ok(src.includes('Data de ingresso no GEAPA'));
   assert.ok(src.includes('Semestre de ingresso na instituição'));
-  assert.ok(src.includes('Período acadêmico atual'));
+  assert.ok(src.includes('Semestre letivo de referência'));
+  assert.ok(src.includes('Período estimado desde o ingresso'));
+  assert.ok(src.includes('Data de entrada no GEAPA'));
   assert.ok(src.includes('Informações acadêmicas (Diretório Interno)'));
   assert.ok(src.includes('rgaConsultationAvailable===true'));
   assert.ok(src.includes('O RGA permanece oculto por padrão no Diretório Interno'));

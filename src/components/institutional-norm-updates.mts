@@ -40,6 +40,7 @@ export interface NormActiveDraft {
  changeNature: 'MATERIAL' | 'EDITORIAL';
  summary: string;
  effectiveFrom: string;
+ officialVersionNumber?: string | null;
  approvalReference?: string | null;
  publicUrl?: string;
  structuredContent?: NormStructuredContent | null;
@@ -114,6 +115,7 @@ export interface NormVersionView {
  documentSubtype?: string;
  version: string;
  versionNumber?: string | null;
+ internalSequenceNumber?: string | null;
  changeNature?: 'MATERIAL' | 'EDITORIAL' | null;
  canonicalFormat?: string;
  structuredContent?: NormStructuredContent | null;
