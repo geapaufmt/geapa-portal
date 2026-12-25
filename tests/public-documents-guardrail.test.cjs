@@ -136,3 +136,19 @@ test('notifications-bell defers dialog sync via setTimeout and member-privacy-se
   a.ok(privSrc.includes('const reqGen = privacyCacheGeneration;'));
   a.ok(privSrc.includes('const isReqValid = () => active && reqGen === privacyCacheGeneration'));
 });
+
+test('Documentary UI separates deliberation date (optional/indeterminate), evidence recording, publication and vigência', () => {
+  const wsSrc = fs.readFileSync(path.join(ROOT, 'src/components/institutional-documents-workspace.mts'), 'utf8');
+  a.ok(wsSrc.includes('name="approvedOn"'));
+  a.ok(wsSrc.includes('Indeterminada na evidência registrada'));
+  a.ok(wsSrc.includes("['Registro da evidência', fmtTs(v.evidenceRecordedAt)]"));
+  a.ok(wsSrc.includes("['Publicado em', fmtTs(v.publishedAt)]"));
+  a.ok(wsSrc.includes("['Início da vigência', fmtCivil(v.effectiveFrom)]"));
+  a.ok(wsSrc.includes("...(category === 'POLICY' ? { approvalReference: val('approvalReference') || null, approvedOn: val('approvedOn') || null } : {})"));
+
+  const pubSrc = fs.readFileSync(path.join(ROOT, 'src/components/public-pages.mts'), 'utf8');
+  a.ok(pubSrc.includes('Deliberação: ${approvedFormatted}'));
+  a.ok(!pubSrc.includes('Aprovação: ${approvedFormatted}'));
+  a.ok(pubSrc.includes('Publicado em ${publishedFormatted}'));
+  a.ok(pubSrc.includes('Vigência a partir de ${effectiveFormatted}'));
+});

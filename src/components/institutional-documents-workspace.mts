@@ -242,7 +242,11 @@ function renderRegisterForm(m: NormManagementView, category: NonNormativeCategor
           <label>Versão oficial (opcional)<input name="officialVersionNumber" maxlength="10" pattern="[1-9]\\d{0,2}\\.\\d{1,2}" placeholder="Ex.: 1.1 ou 2.2"></label>
           <label>Previsão de início de vigência<input name="effectiveFrom" type="date" value="${esc(m.todayCuiaba)}"></label>
         </div>
-        ${category === 'POLICY' ? '<label>Referência de aprovação (necessária para publicação material de política)<input name="approvalReference" maxlength="240" placeholder="Ex.: Ata Diretoria 12/2026"></label>' : ''}
+        ${category === 'POLICY' ? `<div class="geapa-registry-grid-2">
+          <label>Referência de aprovação (necessária para publicação material de política)<input name="approvalReference" maxlength="240" placeholder="Ex.: Ata Diretoria 12/2026"></label>
+          <label>Data da deliberação (opcional — deixe em branco se indeterminada na ata)<input name="approvedOn" type="date"></label>
+        </div>
+        <p class="geapa-registry-hint">Se a ata não trouxer data determinada de deliberação, deixe o campo em branco: o sistema registrará a data como indeterminada sem substituí-la pela data de publicação.</p>` : ''}
         <label>Preâmbulo estruturado (opcional)<textarea name="preamble" rows="2" maxlength="2000"></textarea></label>
         <div data-doc-sections-container>
           ${renderSectionEditorRow(0)}
@@ -323,7 +327,11 @@ function renderInlineDraftEditor(m: NormManagementView, inst: NormInstrumentView
         <label>Versão oficial (opcional)<input name="officialVersionNumber" maxlength="10" pattern="[1-9]\\d{0,2}\\.\\d{1,2}" value="${esc(d?.officialVersionNumber || '')}" placeholder="Ex.: 1.1 ou 2.2"></label>
         <label>Data de início de vigência<input name="effectiveFrom" type="date" required value="${esc(d?.effectiveFrom || m.todayCuiaba)}"></label>
       </div>
-      ${cat === 'POLICY' ? `<label>Referência de aprovação formal (obrigatória em publicação MATERIAL de política)<input name="approvalReference" maxlength="240" value="${esc(d?.approvalReference || '')}" placeholder="Ex.: Ata Assembleia 2026 / Deliberação Diretoria"></label>` : ''}
+      ${cat === 'POLICY' ? `<div class="geapa-registry-grid-2">
+        <label>Referência de aprovação formal (obrigatória em publicação MATERIAL de política)<input name="approvalReference" maxlength="240" value="${esc(d?.approvalReference || '')}" placeholder="Ex.: Ata Assembleia 2026 / Deliberação Diretoria"></label>
+        <label>Data da deliberação (opcional — deixe em branco se indeterminada na ata)<input name="approvedOn" type="date" value="${esc(d?.approvedOn || '')}"></label>
+      </div>
+      <p class="geapa-registry-hint">A data de registro da evidência e a data de publicação são gravadas automaticamente pelo sistema sem substituir uma data de deliberação ausente ou indeterminada.</p>` : ''}
       <label>Preâmbulo estruturado (opcional)<textarea name="preamble" rows="2" maxlength="2000">${esc(preamble)}</textarea></label>
       <div data-doc-sections-container>
         ${sections.map((s, idx) => renderSectionEditorRow(idx, s, fmt !== 'OFFICIAL_PDF')).join('')}
@@ -372,8 +380,10 @@ function renderNonNormativeDetail(m: NormManagementView, inst: NormInstrumentVie
         ${detailFacts([
           ['Natureza da alteração', v.changeNature || 'MATERIAL'],
           ['Formato canônico', FORMAT_LABELS[v.canonicalFormat || 'STRUCTURED_TEXT'] || v.canonicalFormat || '—'],
-          ['Início da vigência', fmtCivil(v.effectiveFrom)],
+          ['Data da deliberação', v.approvedOn ? fmtCivil(v.approvedOn) : (v.approvalReference ? 'Indeterminada na evidência registrada' : 'Dispensada pelo fluxo proporcional')],
+          ...(v.approvalReference ? [['Registro da evidência', fmtTs(v.evidenceRecordedAt)] as [string, string]] : []),
           ['Publicado em', fmtTs(v.publishedAt)],
+          ['Início da vigência', fmtCivil(v.effectiveFrom)],
           ['Referência de aprovação', v.approvalReference || 'Dispensada pelo fluxo proporcional'],
           ['Resumo', v.summary || '—']
         ])}
@@ -652,6 +662,7 @@ export function buildDocPayload(
       ...(val('officialVersionNumber') ? { officialVersionNumber: val('officialVersionNumber') } : {}),
       ...(val('effectiveFrom') ? { effectiveFrom: val('effectiveFrom') } : {}),
       ...(val('approvalReference') ? { approvalReference: val('approvalReference') } : {}),
+      ...(category === 'POLICY' && val('approvedOn') ? { approvedOn: val('approvedOn') } : {}),
       ...(val('publicUrl') ? { publicUrl: val('publicUrl') } : {}),
       ...(structuredContent ? { structuredContent } : {}),
       ...(uploadedPdf ? { officialPdf: uploadedPdf } : {})
@@ -696,7 +707,7 @@ export function buildDocPayload(
     officialVersionNumber: val('officialVersionNumber') || null,
     summary: val('summary'),
     effectiveFrom: val('effectiveFrom'),
-    ...(category === 'POLICY' ? { approvalReference: val('approvalReference') || null } : {}),
+    ...(category === 'POLICY' ? { approvalReference: val('approvalReference') || null, approvedOn: val('approvedOn') || null } : {}),
     publicUrl: val('publicUrl'),
     structuredContent,
     ...(uploadedPdf ? { officialPdf: uploadedPdf } : {}),

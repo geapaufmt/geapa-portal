@@ -42,6 +42,7 @@ export interface NormActiveDraft {
  effectiveFrom: string;
  officialVersionNumber?: string | null;
  approvalReference?: string | null;
+ approvedOn?: string | null;
  publicUrl?: string;
  structuredContent?: NormStructuredContent | null;
  contentSha256?: string | null;
@@ -123,6 +124,8 @@ export interface NormVersionView {
  pairedContentSha256?: string | null;
  versionBindingKey?: string | null;
  approvalReference?: string | null;
+ approvalDateStatus?: 'INFORMED' | 'INDETERMINATE' | 'NOT_APPLICABLE' | null;
+ evidenceRecordedAt?: number | null;
  manifestationConfig?: NormManifestationConfig | null;
  officialDenomination?: string;
  editorialRevision: number;
