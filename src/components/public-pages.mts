@@ -659,12 +659,19 @@ export function renderPublicDocumentsHtml(
       ? `<div class="geapa-board-notice" role="status" data-document-pending-effective><strong>Atenção — atualização institucional já vigente (${esc(formatBrDate(found.pendingEffectiveUpdate.effectiveFrom))}):</strong> ${esc(found.pendingEffectiveUpdate.notice)}</div>`
       : '';
     const effectiveFormatted = found.effectiveFrom ? (formatDatePtBr(found.effectiveFrom, '') || formatBrDate(found.effectiveFrom)) : '';
+    const approvedFormatted = found.approvedOn ? (formatDatePtBr(found.approvedOn, '') || formatBrDate(found.approvedOn)) : '';
+    const publishedFormatted = found.publishedAt && found.publishedAt > 0 ? (formatDatePtBr(found.publishedAt, '') || '') : '';
+    const detailMeta = [
+      approvedFormatted ? `Deliberação: ${approvedFormatted}` : '',
+      publishedFormatted ? `Publicado em ${publishedFormatted}` : '',
+      effectiveFormatted ? `Vigência a partir de ${effectiveFormatted}` : ''
+    ].filter(Boolean);
     const versionDisplay = found.versionNumber ? `v${found.versionNumber}` : (found.officialDenomination || found.versionLabel || '');
     return `<article class="geapa-card-section geapa-public-doc-detail" data-public-doc-detail="${esc(found.id)}">
       <p><a href="#/documentos">← Todos os documentos públicos</a></p>
       <div class="geapa-timeline-badge">${statusBadge(statusLabel, detailTone)}<small>${esc(found.type)} · ${esc(found.year)}${versionDisplay ? ` · ${esc(versionDisplay)}` : ''}</small></div>
       <h3>${esc(found.title)}</h3>
-      ${effectiveFormatted ? `<p class="geapa-eyebrow">Vigência a partir de ${esc(effectiveFormatted)}</p>` : ''}
+      ${detailMeta.length ? `<p class="geapa-eyebrow">${esc(detailMeta.join(' · '))}</p>` : ''}
       ${pendingEffectiveHtml}
       ${found.summary ? `<p class="geapa-record-text">${esc(found.summary)}</p>` : ''}
       ${found.structuredContent ? renderStructuredContentHtml(found.structuredContent) : ''}
@@ -705,7 +712,7 @@ export function renderPublicDocumentsHtml(
     const effectiveFormatted = item.effectiveFrom ? (formatDatePtBr(item.effectiveFrom, '') || formatBrDate(item.effectiveFrom)) : '';
     const metaParts = [
       denom ? `${denom}${item.editorialRevision && item.editorialRevision > 1 ? ` (rev. documental ${item.editorialRevision})` : ''}` : '',
-      approvedFormatted ? `Aprovação: ${approvedFormatted}` : '',
+      approvedFormatted ? `Deliberação: ${approvedFormatted}` : '',
       effectiveFormatted ? `Vigência: ${effectiveFormatted}` : ''
     ].filter(Boolean);
     const pendingEffectiveHtml = item.pendingEffectiveUpdate
