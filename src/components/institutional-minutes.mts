@@ -468,7 +468,7 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   });
   document.dispatchEvent(new CustomEvent('portal:institutional-dialog-opened'));
  };
- const call=async(phase:string,payload:unknown)=>{const r=await (window as Host).PortalGeapaApi?.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase,payload})});if(!r?.ok)throw Error(r?.message||'Não foi possível confirmar a operação.');return r.data;};
+ const call=async(phase:string,payload:unknown)=>{const r=await (window as Host).PortalGeapaApi?.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase,payload})});if(!r?.ok)throw Object.assign(Error(r?.message||'Não foi possível confirmar a operação.'),{code:(r as {errorCode?:string})?.errorCode});return r.data;};
  const describeActionReceipt=(action:string,data:any):string=>{
   const ver=data.contentRevision??selected?.minutes.contentRevision;
   const when=stamp(typeof data.at==='number'?data.at:Date.now());
@@ -563,8 +563,10 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   }catch(e){
    prepared=undefined;
    const rawMsg=e instanceof Error?e.message:'Falha na operação.';
-   const friendly=/NO_EFFECTIVE_CHANGE/.test(rawMsg)?'Nenhuma alteração efetiva foi encontrada em relação à versão atual. Altere algum campo antes de criar nova versão.':/ACK_DEADLINE_EXPIRED/.test(rawMsg)?'O prazo operacional para registrar ciência nesta versão já foi encerrado. A ata aguarda arquivamento.':rawMsg;
-   const noRecover=/NO_EFFECTIVE_CHANGE|ACK_DEADLINE_EXPIRED/.test(rawMsg);
+   const rawCode=typeof (e as {code?:unknown})?.code==='string'?(e as {code:string}).code:'';
+   const codeKey=`${rawCode} ${rawMsg}`;
+   const friendly=/NO_EFFECTIVE_CHANGE/.test(codeKey)?'Nenhuma alteração efetiva foi encontrada em relação à versão atual. Altere algum campo antes de criar nova versão.':/ACK_DEADLINE_EXPIRED/.test(codeKey)?'O prazo operacional para registrar ciência nesta versão já foi encerrado. A ata aguarda arquivamento.':rawMsg;
+   const noRecover=/NO_EFFECTIVE_CHANGE|ACK_DEADLINE_EXPIRED/.test(codeKey);
    if(alive&&feedback)feedback.textContent=friendly+(noRecover?'':' Se a confirmação foi enviada, consulte o último envio antes de repetir.');
    if(alive&&feedback&&!noRecover)feedback.insertAdjacentHTML('beforeend',' <button type="button" data-minute-recover>Consultar último envio</button>');
   }finally{busy=false;opened?.removeAttribute('aria-busy');controls.forEach(({e,disabled})=>e.disabled=disabled);}
