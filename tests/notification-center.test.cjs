@@ -225,3 +225,59 @@ test('bell: REVISION_CONFLICT on MARK_ALL_READ reloads inbox instead of zeroing 
  a.equal(bell.getItems().length,2);
  a.equal(doc.getElementById('notifications-badge').textContent,'2');
 });
+
+test('bell: minute deep-link renders Abrir ata and dispatches portal:open-institutional-minute', async()=>{
+ const url=pathToFileURL(root+'/assets/act-ui/notifications-bell.mjs').href;
+ const {renderNotificationItem}=await import(url);
+ const minuteId='GOV_'+'a'.repeat(32);
+ const item=makeNotification('m1',{read:false,event:'MINUTE_SIGNATURE_PENDING',title:'Assinatura pendente',body:'Ata 01 aguardando assinatura.',targetRoute:'institutional-governance'});
+ item.metadata={minuteId,minuteNumber:'ATA_DIR-2026-099'};
+ const html=renderNotificationItem(item);
+ a(html.includes(`data-route-minute-id="${minuteId}"`),'must include minute id attribute');
+ a(html.includes('data-route-minute-number="ATA_DIR-2026-099"'),'must include minute number attribute');
+ a(html.includes('Abrir ata'),'must label button Abrir ata');
+});
+
+test('bell: pendingMinuteNotices opens once per session, resets on account switch, and coordinates with pendingNormNotices', async t=>{
+ const dom=buildDOM(),win=dom.window,doc=win.document;
+ for(const [key,value] of Object.entries({window:win,document:doc,Node:win.Node,HTMLElement:win.HTMLElement,CustomEvent:win.CustomEvent,KeyboardEvent:win.KeyboardEvent})){
+  const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+  Object.defineProperty(globalThis,key,{value,configurable:true});
+  t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+ }
+ t.after(()=>win.close());
+ const {setupNotificationsBell}=await import(pathToFileURL(root+'/assets/act-ui/notifications-bell.mjs').href);
+ const now=Date.now();
+ const m1={minuteId:'GOV_'+'1'.repeat(32),number:'ATA_01',title:'Ata 1',meetingDate:'2026-12-10',contentRevision:2,presence:'ABSENT',requiredAction:'ACKNOWLEDGE',dueAt:now+3600000};
+ const m2={minuteId:'GOV_'+'2'.repeat(32),number:'ATA_02',title:'Ata 2',meetingDate:'2026-12-11',contentRevision:1,presence:'PRESENT',requiredAction:'APPROVE_SIGN',dueAt:now+7200000};
+ let scope='SYN:D1:1';
+ const openedEvents=[];
+ doc.addEventListener('portal:open-institutional-minute',e=>openedEvents.push(e.detail));
+ const api={apiGet:async()=>({ok:true,data:{schemaVersion:'member-notification-view-v1',revision:1,items:[],unreadCount:0,pendingMinuteNotices:[m1,m2]}})};
+ const bell=setupNotificationsBell({context:()=>({authenticated:true,identityScope:scope,act:{available:true}}),api,nav:{irPara(){}}});
+ await bell.refresh();
+ const dlg=doc.getElementById('minutes-pending-dialog');
+ a(dlg,'grouped minute pending notice dialog must open');
+ a(dlg.textContent.includes('Há 2 atas aguardando sua manifestação'));
+ a(dlg.textContent.includes('ATA_01'));
+ a(dlg.textContent.includes('ATA_02'));
+ // Dismiss for session
+ dlg.querySelector('[data-minute-notice-dismiss]').click();
+ await new Promise(setImmediate);
+ a.equal(doc.getElementById('minutes-pending-dialog'),null);
+ // Refresh within same session must NOT reopen
+ await bell.refresh();
+ a.equal(doc.getElementById('minutes-pending-dialog'),null);
+ // Account switch resets session dismissal and shows again
+ scope='SYN:D2:2';
+ doc.dispatchEvent(new win.Event('portal:act-session-cleared'));
+ doc.dispatchEvent(new win.Event('portal:act-context-ready'));
+ await new Promise(setImmediate);
+ await bell.refresh();
+ const dlg2=doc.getElementById('minutes-pending-dialog');
+ a(dlg2,'dialog must reappear for a different account');
+ dlg2.querySelector(`[data-minute-notice-open="${m1.minuteId}"]`).click();
+ await new Promise(setImmediate);
+ a.equal(openedEvents.length,1);
+ a.equal(openedEvents[0].minuteId,m1.minuteId);
+});

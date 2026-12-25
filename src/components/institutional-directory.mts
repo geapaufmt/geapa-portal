@@ -48,11 +48,13 @@ function navigateParameters(tab:ParameterCategory){
 }
 let governanceSession=0;
 let governanceTab:GovernanceSection='procedures',archiveCollection:ArchiveCollection='completed';
+let pendingOpenMinute:{minuteId:string;number?:string}|null=null;
 const governanceFilters=new Map<string,GovernanceQuery>();
 const filterKey=()=>governanceTab==='archive'?'archive-'+archiveCollection:governanceTab;
 function governanceQuery(){return scopedQuery(governanceTab,archiveCollection,governanceFilters.get(filterKey())||emptyGovernanceQuery());}
 function resetGovernance(){governanceTab='procedures';archiveCollection='completed';governanceFilters.clear();}
 function restoreGovernanceNavigation(){
+ if(pendingOpenMinute){governanceTab='minutes';return;}
  const state=window.history?.state;
  const same=state?.governanceSession===governanceSession;
  governanceTab=same&&Object.hasOwn(governanceSections,state.governanceTab)?state.governanceTab:'procedures';
@@ -81,7 +83,19 @@ function paintGovernance(panel:HTMLElement,data:InstitutionalDirectory){
  const refreshAfterSave=async()=>{const expected=generation+1;await load();return generation===expected&&!!current;};
  const view=governanceView(v);
  if(q.section==='procedures')governanceCleanup=mountProcedures(rows,view,load,governanceTab==='archive');
- else if(q.section==='minutes')governanceCleanup=mountMinutes(rows,view,refreshAfterSave,'',receiptHost);
+ else if(q.section==='minutes'){
+  const openTarget=pendingOpenMinute;
+  const found=openTarget?view.records?.some((r:any)=>r?.id===openTarget.minuteId):false;
+  governanceCleanup=mountMinutes(rows,view,refreshAfterSave,'',receiptHost,found&&openTarget?openTarget.minuteId:'');
+  if(openTarget){
+   if(found)pendingOpenMinute=null;
+   else if(openTarget.number&&q.query!==openTarget.number){
+    pendingOpenMinute={minuteId:openTarget.minuteId};
+    governanceFilters.set('minutes',{...emptyGovernanceQuery(),query:openTarget.number,page:1});
+    void load();
+   }else pendingOpenMinute=null;
+  }
+ }
  else governanceCleanup=mountGovernance(rows,view,refreshAfterSave,'',receiptHost);
  if(v.pagination.total===0)rows.insertAdjacentHTML('beforeend','<p role="status">Nenhum registro encontrado nesta consulta autorizada.</p>');
 }
@@ -292,6 +306,18 @@ if(typeof document!=='undefined'){
   if(section()!=='governance')return;
   const state=window.history.state?.governanceSession===governanceSession?window.history.state:null;
   navigateGovernance(state?.governanceTab&&Object.hasOwn(governanceSections,state.governanceTab)?state.governanceTab:'procedures',state?.archiveCollection&&Object.hasOwn(archiveCollections,state.archiveCollection)?state.archiveCollection:'completed',false);
+ });
+ document.addEventListener('portal:open-institutional-minute',event=>{
+  const d=(event as CustomEvent<{minuteId?:string;number?:string}>).detail;
+  if(!d?.minuteId||!/^GOV_[a-f0-9]{32}$/.test(d.minuteId))return;
+  pendingOpenMinute={minuteId:d.minuteId,...(d.number?{number:d.number}:{})};
+  if(section()==='governance'){
+   if(governanceTab!=='minutes')navigateGovernance('minutes',archiveCollection);
+   else void load();
+  }else{
+   governanceTab='minutes';
+   governanceFilters.delete('minutes');
+  }
  });
  document.addEventListener('portal:navigationchange',()=>{clear();if(section()==='governance')restoreGovernanceNavigation();query='';kind='';instrument='';visibility='VISIBLE';page=1;if(section())void load();else{const el=document.getElementById('placeholder-content');if(el)el.hidden=false;}});
  if(typeof watchManifestationRestoration==='function')watchManifestationRestoration({container:()=>document.getElementById('placeholder-content'),isCurrent:()=>Boolean(section()),onRestore:()=>{if(section())void load();}});

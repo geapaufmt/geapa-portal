@@ -39,15 +39,89 @@ type TrackedReference=MinuteReference&{_refId:string};
 type Person={personId:string;name:string;functions:{id:string;roleKey:string;scopeKey:string;revision:number}[]};
 type MinuteImage={mime:string;base64:string;sha256:string;caption:string};
 type Manifestation={action:string;personId:string;at:number;contentRevision:number;reason:string;excerpt:string};
-export type Minute={documentaryState?:string;attachments?:DocumentFile[];documentaryEvidence?:DocumentaryEvidence;id:string;revision:number;title:string;meetingDate:string;body:string;sourceRecordId:string|null;references:MinuteReference[];actions:string[];pending:string[];versions:{contentRevision:number;record:Minute}[];minutes:{fullText?:string;documentLayoutVersion?:string;images?:MinuteImage[];number:string;meetingType:string;boardId:string;startTime:string;endTime:string;location:string;modality:string;agenda:string;decisions:string;outcomes:string;access:string;rectifiesId:string|null;state:string;contentRevision:number;writerPersonId:string;composition:{boardId:string;boardName:string;people:Person[]};attendance:{personId:string;presence:string}[];manifestations:Manifestation[];archive:{at:number;contentHash:string}|null}};
+export type MinuteAckDeadline={schemaVersion?:string;parameterId?:string;parameterRevision:number;hours:number;startedAt:number;dueAt:number;contentRevision:number;contentHash?:string;completedEarlyAt?:number|null;suspendedAt?:number|null;suspendedReason?:string|null};
+export type MinuteMyStatus={presence:string|null;requiredAction:string|null;state:string;needsMyAction:boolean;authUnavailable?:boolean;priorVersionManifested?:boolean;at?:number|null;dueAt?:number|null};
+export type MinuteBoardRow={personId:string;name:string;functions:{id?:string;roleKey:string;scopeKey?:string}[];presence:string|null;requiredAction:string|null;status:string;at:number|null;contentRevision:number};
+export type MinuteSummary={presentTotal:number;presentSigned:number;absentTotal:number;absentAcked:number;mandatoryTotal:number;mandatoryDone:number;pendingCount:number;hasOpenCorrection?:boolean;allPresentSigned?:boolean;allAbsentAcked?:boolean;deadlineState?:string;ackDeadline?:MinuteAckDeadline|null;archiveOrigin?:string|null};
+export type Minute={documentaryState?:string;attachments?:DocumentFile[];documentaryEvidence?:DocumentaryEvidence;id:string;revision:number;title:string;meetingDate:string;body:string;sourceRecordId:string|null;references:MinuteReference[];actions:string[];pending:string[];myStatus?:MinuteMyStatus;manifestationBoard?:MinuteBoardRow[];summary?:MinuteSummary;versions:{contentRevision:number;record:Minute}[];minutes:{fullText?:string;documentLayoutVersion?:string;images?:MinuteImage[];number:string;meetingType:string;boardId:string;startTime:string;endTime:string;location:string;modality:string;agenda:string;decisions:string;outcomes:string;access:string;rectifiesId:string|null;state:string;contentRevision:number;writerPersonId:string;composition:{boardId:string;boardName:string;people:Person[]};attendance:{personId:string;presence:string}[];manifestations:Manifestation[];ackDeadline?:MinuteAckDeadline|null;archive:{at:number;contentHash:string;origin?:string;deadlineApplied?:MinuteAckDeadline|null;unacknowledgedAbsent?:{personId:string;name:string;functions?:{roleKey:string}[]}[]}|null}};
 export type MinutesView={routineDraftSaveEnabled?:boolean;pagination?:{page:number;pages:number;total:number};documentFilesEnabled?:boolean;normativeVersions?:NormVersionOption[];revision:number;canCreateMinute?:boolean;boards?:{id:string;name:string}[];records:unknown[];history:unknown[]};
 type Host=Window&{PortalGeapaApi?:{apiPost:(route:string,params:{payload:string})=>Promise<{ok:boolean;data:any;message?:string}>}};
 const MAX_REFERENCES=10;
 const states:Record<string,string>={DRAFT:'Em redação',IN_REVIEW:'Em conferência',CORRECTIONS_REQUESTED:'Correções solicitadas',ARCHIVED:'Arquivada'};
-const actions:Record<string,string>={EDIT:'Revisar em nova versão',SUBMIT:'Encaminhar para conferência',REQUEST_CORRECTION:'Solicitar correção',APPROVE_SIGN:'Aprovar o texto e assinar',ACKNOWLEDGE:'Registrar ciência',OBSERVE:'Registrar observação',ARCHIVE:'Arquivar versão final'};
-const stamp=(n:number)=>new Date(n).toLocaleString('pt-BR',{timeZone:'America/Cuiaba'});
+const actions:Record<string,string>={EDIT:'Revisar em nova versão',SUBMIT:'Enviar para conferência',REQUEST_CORRECTION:'Solicitar correção',APPROVE_SIGN:'Aprovar e assinar',ACKNOWLEDGE:'Registrar ciência',OBSERVE:'Registrar observação',ARCHIVE:'Arquivar versão final'};
+const stamp=(n:number)=>new Date(n).toLocaleString('pt-BR',{timeZone:'America/Cuiaba',dateStyle:'short',timeStyle:'short',hour12:false});
+const roleLabels:Record<string,string>={PRESIDENTE:'Presidência',VICE_PRESIDENTE:'Vice-Presidência',DIRETOR_ADMINISTRATIVO:'Diretoria Administrativa',DIRETOR_RECURSOS_HUMANOS:'Diretoria de RH',DIRETOR_FINANCEIRO:'Diretoria Financeira',TESOUREIRO:'Tesouraria',DIRETOR_COMUNICACAO:'Diretoria de Comunicação',DIRETOR_EXTENSAO:'Diretoria de Extensão'};
+const roleLabel=(k:string)=>roleLabels[k]||k.replaceAll('_',' ');
 const prose=(s:string)=>'<p class="minute-prose">'+esc(s)+'</p>';
 const label=(s:string)=>actions[s]||s;
+function formatRemaining(dueAt:number):string{
+ const diff=dueAt-Date.now();
+ if(diff<=0)return 'prazo vencido';
+ const hrs=Math.floor(diff/3600000),mins=Math.floor((diff%3600000)/60000);
+ if(hrs>=24){const d=Math.floor(hrs/24),h=hrs%24;return `restam ${d}d${h?` ${h}h`:''}`;}
+ return hrs>0?`restam ${hrs}h ${mins}min`:`restam ${Math.max(1,mins)}min`;
+}
+function myStatusInfo(r:Minute):{text:string;tone:'pending'|'completed'|'info'|'neutral'}|null{
+ const ms=r.myStatus;
+ if(!ms)return null;
+ if(ms.authUnavailable)return {text:'Manifestação pendente, mas sua permissão de manifestação está indisponível ou expirada. Contate a Presidência ou Diretoria Administrativa.',tone:'pending'};
+ switch(ms.state){
+  case 'SIGNATURE_PENDING':return {text:'Sua assinatura está pendente',tone:'pending'};
+  case 'ACK_PENDING':return {text:'Sua ciência está pendente',tone:'pending'};
+  case 'NEW_VERSION_PENDING':return {text:'Nova versão aguardando sua conferência',tone:'pending'};
+  case 'SIGNED':return {text:'Você já assinou esta versão',tone:'completed'};
+  case 'ACKNOWLEDGED':return {text:'Você já registrou ciência',tone:'completed'};
+  case 'WAITING_OTHERS':return {text:'Aguardando manifestação dos demais diretores',tone:'info'};
+  case 'READY_TO_ARCHIVE':return {text:'Manifestações concluídas — pronta para arquivamento',tone:'completed'};
+  case 'NOT_REGISTERED_IN_TIME':return {text:'Ciência não registrada no prazo',tone:'neutral'};
+  default:return null;
+ }
+}
+function deadlineBadgeHtml(r:Minute):string{
+ const s=r.summary,dl=s?.ackDeadline||r.minutes.ackDeadline;
+ if(r.minutes.state==='DRAFT')return '';
+ if(r.minutes.state==='ARCHIVED'){
+  const orig=s?.archiveOrigin||r.minutes.archive?.origin||'MANUAL';
+  return orig==='AUTOMATIC_DEADLINE_EXPIRED'
+   ?statusBadge('Arquivamento automático','info')
+   :statusBadge('Arquivamento manual','completed');
+ }
+ const st=s?.deadlineState;
+ if(st==='RUNNING'&&dl)return statusBadge(`Prazo em andamento · vence ${stamp(dl.dueAt)} (${formatRemaining(dl.dueAt)})`,'info');
+ if(st==='EXPIRED'&&dl)return statusBadge('Prazo encerrado — aguardando arquivamento','pending');
+ if(st==='COMPLETED_EARLY')return statusBadge('Ciências concluídas antes do prazo','completed');
+ if(st==='SUSPENDED')return statusBadge('Prazo suspenso por correção','pending');
+ if(st==='NOT_STARTED'&&(s?.absentTotal||(r.minutes.attendance||[]).some(a=>a.presence==='ABSENT')))return statusBadge('Prazo de ciência ainda não iniciado','neutral');
+ return '';
+}
+function progressSummaryHtml(r:Minute):string{
+ if(r.minutes.state==='DRAFT')return '';
+ const s=r.summary;
+ const presentTotal=s?.presentTotal??(r.minutes.attendance||[]).filter(a=>a.presence==='PRESENT').length;
+ const absentTotal=s?.absentTotal??(r.minutes.attendance||[]).filter(a=>a.presence==='ABSENT').length;
+ const presentSigned=s?.presentSigned??(r.minutes.manifestations||[]).filter(x=>x.action==='APPROVE_SIGN'&&x.contentRevision===r.minutes.contentRevision).length;
+ const absentAcked=s?.absentAcked??(r.minutes.manifestations||[]).filter(x=>x.action==='ACKNOWLEDGE'&&x.contentRevision===r.minutes.contentRevision).length;
+ const dl=deadlineBadgeHtml(r);
+ return `<div class="minute-progress-row"><span>Assinaturas dos presentes: <strong>${presentSigned}/${presentTotal}</strong></span>${absentTotal?`<span>Ciências dos ausentes: <strong>${absentAcked}/${absentTotal}</strong></span>`:''}${dl}</div>`;
+}
+function renderManifestationBoard(r:Minute):string{
+ const board=r.manifestationBoard;
+ if(!board||!board.length)return '';
+ const statusMap:Record<string,[string,'completed'|'pending'|'info'|'neutral']>={
+  COMPLETED:['Concluída','completed'],
+  PENDING:['Pendente','pending'],
+  NOT_REGISTERED_IN_TIME:['Ciência não registrada no prazo','neutral'],
+  WAITING_REVISION:['Aguardando nova versão','pending'],
+  WAITING_SUBMISSION:['Aguardando encaminhamento','neutral']
+ };
+ return `<div class="minute-table-wrap"><table class="minute-manifest-table"><thead><tr><th>Diretor(a)</th><th>Participação</th><th>Manifestação exigida</th><th>Situação</th><th>Data e horário</th><th>Versão</th></tr></thead><tbody>${board.map(row=>{
+  const [stLabel,stTone]=statusMap[row.status]||[row.status,'neutral'];
+  const part=row.presence==='PRESENT'?'Presente':row.presence==='ABSENT'?'Ausente':'—';
+  const req=row.requiredAction==='APPROVE_SIGN'?'Assinar':row.requiredAction==='ACKNOWLEDGE'?'Ciência':'—';
+  const roles=row.functions?.map(f=>roleLabel(f.roleKey)).join(', ');
+  return `<tr><td><strong>${esc(row.name)}</strong>${roles?`<div class="minute-cell-sub">${esc(roles)}</div>`:''}</td><td>${esc(part)}</td><td>${esc(req)}</td><td>${statusBadge(stLabel,stTone)}</td><td>${row.at?esc(stamp(row.at)):'—'}</td><td>v. ${row.contentRevision}</td></tr>`;
+ }).join('')}</tbody></table></div>`;
+}
 function safeExternalUrl(raw:string):string{
  return normalizeDriveFolderUrl(raw)||normalizeDriveFileUrl(raw)||'';
 }
@@ -55,7 +129,11 @@ export function minuteRecords(v:MinutesView):Minute[]{return v.records.filter((x
 export function minutesCards(v:MinutesView,query='',state=''):string{
  const all=minuteRecords(v),rows=all.filter(r=>(!state||r.minutes.state===state)&&(!query||(r.title+' '+r.minutes.number).toLocaleLowerCase().includes(query.toLocaleLowerCase())));
  const minuteTone=(st:string)=>st==='ARCHIVED'?'completed':st==='IN_REVIEW'?'info':st==='CORRECTIONS_REQUESTED'?'pending':'neutral';
- return '<section class="norm-section" data-minutes-area><h2>Atas da Diretoria</h2><p>Registrar → Conferir → Aprovar e assinar → Arquivar. A aprovação do texto não equivale a voto nas deliberações. Confirmação eletrônica interna, sem certificação ICP-Brasil.</p><div class="minute-toolbar">'+(v.canCreateMinute?'<button type="button" class="primary-button" data-minute-new>Registrar ata</button>':'')+'<button type="button" class="secondary-button" data-minute-recover>Consultar último envio</button><label '+(v.pagination?'hidden':'')+'>Situação<select data-minute-state><option value="">Todas</option>'+Object.entries(states).map(([k,n])=>`<option value="${k}" ${state===k?'selected':''}>${n}</option>`).join('')+'</select></label></div><p class="geapa-results" role="status">'+rows.length+' ata(s) nesta página</p><div class="geapa-record-grid">'+rows.map(r=>`<article class="geapa-record" data-minute-card="${esc(r.id)}"><header class="geapa-record-head"><h3>${esc(r.title)}</h3>${statusBadge(states[r.minutes.state]||r.minutes.state,minuteTone(r.minutes.state))}</header><p>Ata ${esc(r.minutes.number)} · ${esc(formatDatePtBr(r.meetingDate,'Sem data'))} · versão ${r.minutes.contentRevision}</p><p>${esc(r.minutes.composition.boardName)}</p><p>${r.minutes.state==='ARCHIVED'?'Documento definitivo':esc(r.pending?.length?'Manifestações pendentes: '+r.pending.join(', '):'Sem manifestações obrigatórias pendentes')}</p><button type="button" class="secondary-button compact-button" data-minute-detail="${esc(r.id)}" aria-haspopup="dialog">Consultar ata</button></article>`).join('')+'</div><p data-minute-result role="status" aria-live="polite"></p></section>';
+ return '<section class="norm-section" data-minutes-area><h2>Atas da Diretoria</h2><p>Registrar → Enviar para conferência → Assinar / registrar ciência → Arquivar. A aprovação do texto não equivale a voto nas deliberações. Confirmação eletrônica interna, sem certificação ICP-Brasil.</p><div class="minute-toolbar">'+(v.canCreateMinute?'<button type="button" class="primary-button" data-minute-new>Registrar ata</button>':'')+'<button type="button" class="secondary-button" data-minute-recover>Consultar último envio</button><label '+(v.pagination?'hidden':'')+'>Situação<select data-minute-state><option value="">Todas</option>'+Object.entries(states).map(([k,n])=>`<option value="${k}" ${state===k?'selected':''}>${n}</option>`).join('')+'</select></label></div><p class="geapa-results" role="status">'+rows.length+' ata(s) nesta página</p><div class="geapa-record-grid">'+rows.map(r=>{
+  const ms=myStatusInfo(r);
+  const progress=progressSummaryHtml(r);
+  return `<article class="geapa-record" data-minute-card="${esc(r.id)}"><header class="geapa-record-head"><h3>${esc(r.title)}</h3>${statusBadge(states[r.minutes.state]||r.minutes.state,minuteTone(r.minutes.state))}</header><p>Ata ${esc(r.minutes.number)} · ${esc(formatDatePtBr(r.meetingDate,'Sem data'))} · versão ${r.minutes.contentRevision}</p><p>${esc(r.minutes.composition.boardName)}</p>${ms?`<p class="minute-my-status" data-tone="${ms.tone}">${statusBadge(ms.text,ms.tone)}</p>`:''}${progress}<p>${r.minutes.state==='ARCHIVED'?(r.minutes.archive?.origin==='AUTOMATIC_DEADLINE_EXPIRED'?'Arquivada automaticamente pelo sistema após o vencimento do prazo.':'Documento definitivo'):r.minutes.state==='DRAFT'?'Aguardando encaminhamento para conferência':esc(r.pending?.length?'Manifestações pendentes: '+r.pending.join(', '):'Sem manifestações obrigatórias pendentes')}</p><button type="button" class="secondary-button compact-button" data-minute-detail="${esc(r.id)}" aria-haspopup="dialog">Consultar ata</button></article>`;
+ }).join('')+'</div><p data-minute-result role="status" aria-live="polite"></p></section>';
 }
 function renderReferenceDetailCard(x:MinuteReference):string{
  const folder=isDriveFolderUrl(x.url);
@@ -154,10 +232,18 @@ function driveLinkComposer():string{
 }
 export function minuteDocument(r:Minute):string{
  const m=r.minutes,name=(id:string)=>m.composition.people.find(p=>p.personId===id)?.name||id;
+ const ms=myStatusInfo(r);
+ const boardTable=renderManifestationBoard(r);
  const attachmentsHtml=r.attachments?.length?filesDetail(r.attachments):'';
  const linksHtml=r.references?.length?`<div class="minute-attach-subhead"><h4>Links do Google Drive</h4><div class="minute-attach-list">${r.references.map(renderReferenceDetailCard).join('')}</div></div>`:'';
  const unifiedAttachments=detailSection('Anexos',(attachmentsHtml||linksHtml)?(attachmentsHtml+linksHtml):'<p>Nenhum anexo nesta ata.</p>');
+ const unacked=Array.isArray(m.archive?.unacknowledgedAbsent)?m.archive.unacknowledgedAbsent:[];
+ const archiveDl=m.archive?.deadlineApplied||m.ackDeadline;
+ const archiveFacts:[string,string][]=[['Data',m.archive?stamp(m.archive.at):''],['Origem',m.archive?.origin==='AUTOMATIC_DEADLINE_EXPIRED'?'Arquivamento automático pelo sistema (vencimento do prazo)':'Arquivamento manual']];
+ if(archiveDl)archiveFacts.push(['Prazo operacional aplicado',`${archiveDl.hours} horas corridas (parâmetro rev. ${archiveDl.parameterRevision})`],['Início do prazo',stamp(archiveDl.startedAt)],['Vencimento',stamp(archiveDl.dueAt)]);
  return '<h2>'+esc(r.title)+'</h2>'+
+  (ms?`<div class="minute-status-banner" data-tone="${ms.tone}">${statusBadge(ms.text,ms.tone)}${r.myStatus?.dueAt?` <span>Vence em ${esc(stamp(r.myStatus.dueAt))} (${esc(formatRemaining(r.myStatus.dueAt))}).</span>`:''}</div>`:'')+
+  progressSummaryHtml(r)+
   detailFacts([
    ['Identificação',m.number],
    ['Situação',states[m.state]||m.state],
@@ -174,22 +260,25 @@ export function minuteDocument(r:Minute):string{
   detailSection('Assuntos discutidos',prose(r.body))+
   detailSection('Decisões e resultados documentados',prose(m.decisions))+
   detailSection('Encaminhamentos',prose(m.outcomes))+
-  detailSection('Composição na data da reunião',m.composition.people.map(p=>prose(p.name+' · '+p.functions.map(f=>f.roleKey).join(', ')+' · '+(m.attendance.find(a=>a.personId===p.personId)?.presence==='PRESENT'?'Presente':'Ausente'))).join(''))+
-  detailSection('Assinaturas dos presentes',m.manifestations.filter(x=>x.action==='APPROVE_SIGN').map(x=>prose(name(x.personId)+' · '+stamp(x.at)+' · versão '+x.contentRevision)).join('')||'<p>Nenhuma registrada nesta versão.</p>')+
-  detailSection('Ciências dos ausentes',m.manifestations.filter(x=>x.action==='ACKNOWLEDGE').map(x=>prose(name(x.personId)+' · '+stamp(x.at)+' · versão '+x.contentRevision)).join('')||'<p>Nenhuma registrada nesta versão.</p>')+
-  detailSection('Observações e correções',m.manifestations.filter(x=>!['APPROVE_SIGN','ACKNOWLEDGE'].includes(x.action)).map(x=>prose(label(x.action)+' · '+name(x.personId)+' · '+stamp(x.at)+'\n'+x.excerpt+'\n'+x.reason)).join('')||'<p>Sem observações.</p>')+
+  (boardTable?detailSection('Quadro consolidado de manifestações',boardTable):detailSection('Composição na data da reunião',m.composition.people.map(p=>prose(p.name+' · '+p.functions.map(f=>roleLabel(f.roleKey)).join(', ')+' · '+(m.attendance.find(a=>a.personId===p.personId)?.presence==='PRESENT'?'Presente':'Ausente'))).join('')))+
+  (unacked.length?detailSection('Ciências não registradas no prazo',unacked.map(u=>prose(u.name+' · '+(u.functions||[]).map(f=>roleLabel(f.roleKey)).join(', ')+' (não registrada até o encerramento do prazo)')).join('')):'')+
+  detailSection('Assinaturas dos presentes',m.manifestations.filter(x=>x.action==='APPROVE_SIGN'&&x.contentRevision===m.contentRevision).map(x=>prose(name(x.personId)+' · '+stamp(x.at)+' · versão '+x.contentRevision)).join('')||'<p>Nenhuma registrada nesta versão.</p>')+
+  detailSection('Ciências dos ausentes',m.manifestations.filter(x=>x.action==='ACKNOWLEDGE'&&x.contentRevision===m.contentRevision).map(x=>prose(name(x.personId)+' · '+stamp(x.at)+' · versão '+x.contentRevision)).join('')||'<p>Nenhuma registrada nesta versão.</p>')+
+  detailSection('Observações e correções',m.manifestations.filter(x=>!['APPROVE_SIGN','ACKNOWLEDGE'].includes(x.action)).map(x=>prose(label(x.action)+' · '+name(x.personId)+' · '+stamp(x.at)+(x.excerpt?'\n'+x.excerpt:'')+(x.reason?'\n'+x.reason:''))).join('')||'<p>Sem observações.</p>')+
   unifiedAttachments+
   documentaryDetails(r.documentaryEvidence)+
-  (m.archive?detailSection('Arquivamento',detailFacts([['Data',stamp(m.archive.at)]])+techDetails('Detalhes técnicos',[['Hash da versão final',m.archive.contentHash],['Identificador',r.id]])):'')+
+  (m.archive?detailSection('Arquivamento',detailFacts(archiveFacts)+(m.archive.origin==='AUTOMATIC_DEADLINE_EXPIRED'?'<p class="minute-inline-hint">Arquivamento automático efetuado pelo sistema sem criação de ciência fictícia.</p>':'')+techDetails('Detalhes técnicos',[['Hash da versão final',m.archive.contentHash],['Identificador',r.id]])):'')+
   '<p class="minute-inline-hint">Assinatura eletrônica interna, não qualificada ICP-Brasil. Aprovação do texto não equivale a voto favorável às deliberações. Publicação pública fechada.</p>';
 }
 const field=(name:string,title:string,value='',type='text',max=240)=>`<label>${title}<input name="${name}" type="${type}" required maxlength="${max}" value="${esc(value)}"></label>`;
 const textfield=(name:string,title:string,value='',max=8000)=>`<label>${title}<textarea name="${name}" required maxlength="${max}" ${name==='reason'?'minlength="10"':''}>${esc(value)}</textarea></label>`;
 export function minuteForm(v:MinutesView,r?:Minute,rectifies?:Minute):string{
  const m=r?.minutes,routine=v.routineDraftSaveEnabled===true&&!r?.sourceRecordId&&!rectifies&&!m?.rectifiesId&&(!r||r.documentaryState==='DRAFT'&&m?.state==='DRAFT');
+ const canSubmitFromForm=routine&&v.canCreateMinute!==false;
+ const wasSubmitted=Boolean(r&&['IN_REVIEW','CORRECTIONS_REQUESTED'].includes(r.minutes.state));
  const hasExistingAttachments=Boolean(r?.attachments?.length);
  return `<form data-minute-form>
-  <p class="minute-inline-hint">O registro da ata é documental. Revisões preservam o texto anterior e exigem novas manifestações.</p>
+  <p class="minute-inline-hint">${wasSubmitted?'<strong>Atenção:</strong> esta ata já foi encaminhada para conferência. Salvar uma nova versão com alterações exigirá novas manifestações dos diretores.':'O registro da ata é documental. Revisões preservam o texto anterior e exigem novas manifestações.'}</p>
   <div class="minute-grid">
    ${field('number','Número da ata',m?.number||'','text',64)}
    ${field('title','Título',r?.title||'')}
@@ -202,9 +291,9 @@ export function minuteForm(v:MinutesView,r?:Minute,rectifies?:Minute):string{
    <label>Modalidade<select name="modality">${[['PRESENTIAL','Presencial'],['REMOTE','Remota'],['HYBRID','Híbrida']].map(([id,n])=>`<option value="${id}" ${m?.modality===id?'selected':''}>${n}</option>`).join('')}</select></label>
    <label>Quem pode consultar<select name="access"><option value="BOARD">Diretoria da gestão</option><option value="COMPOSITION" ${m?.access==='COMPOSITION'?'selected':''}>Somente composição da reunião</option></select></label>
   </div>
-  <p class="minute-inline-hint">A redação será identificada automaticamente pela conta autenticada.</p>
+  <p class="minute-inline-hint">A redação será identificada automaticamente pela conta autenticada. A composição é consultada automaticamente ao informar data e gestão válidas.</p>
   <div class="minute-actions-row">
-   <button type="button" class="secondary-button" data-minute-composition>Consultar Diretoria na data da reunião</button>
+   <button type="button" class="secondary-button" data-minute-composition>Atualizar composição da Diretoria</button>
   </div>
   <div data-minute-roster></div>
   ${textfield('agenda','Pauta',m?.agenda)}
@@ -242,13 +331,20 @@ export function minuteForm(v:MinutesView,r?:Minute,rectifies?:Minute):string{
   ${rectifies?'<p class="minute-inline-hint">Retificação vinculada à ata '+esc(rectifies.minutes.number)+'. A ata original permanece imutável.</p>':''}
   ${routine?'<label>Observação sobre o rascunho (opcional)<textarea name="reason" minlength="10" maxlength="1000"></textarea></label>':textfield('reason','Motivo administrativo','',1000)}
   <p data-minute-feedback role="status" aria-live="polite"></p>
-  <button type="submit" class="primary-button">${routine?'Salvar rascunho':'Revisar salvamento'}</button>
+  <div class="minute-actions-row">
+   <button type="submit" class="${canSubmitFromForm?'secondary-button':'primary-button'}" data-minute-save-mode="draft">${routine?'Salvar rascunho':'Salvar nova versão'}</button>
+   ${canSubmitFromForm?'<button type="button" class="primary-button" data-minute-submit-direct>Enviar para conferência</button>':''}
+  </div>
  </form>`;
 }
-export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<void|boolean>,query='',receiptHost=host):()=>void{
+export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<void|boolean>,query='',receiptHost=host,initialMinuteId=''):()=>void{
  const area=document.createElement('div');area.dataset.minutesMount='';
  const anchor=host.querySelector('[data-institutional-search]');if(anchor)anchor.after(area);else host.append(area);
  let alive=true,busy=false,dialog:HTMLElement|undefined,selected:Minute|undefined,rectifies:Minute|undefined,prepared:any,roster:Person[]=[],rosterKey='',filter='',images:MinuteImage[]=[];
+ let dialogKind:'detail'|'form'|'action'|'version'|''='';
+ let compositionTimer:ReturnType<typeof setTimeout>|undefined;
+ let compositionToken=0;
+ let lastRecoveryContext:{recordId:string;action?:string}|null=null;
  let referencesState:TrackedReference[]=[];
  let nextRefSeq=0;
  const trackRef=(r:MinuteReference):TrackedReference=>({
@@ -325,6 +421,8 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
  };
  const close=()=>{
   remember();
+  clearTimeout(compositionTimer);compositionTimer=undefined;
+  compositionToken++;
   composerHashToken++;
   composerHashing=false;
   composerCanonicalFileUrl=null;
@@ -336,7 +434,7 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   fileEditor?.dispose();fileEditor=undefined;
   docEditor?.dispose();docEditor=undefined;
   disposeDownloads?.();disposeDownloads=undefined;
-  const opened=dialog;dialog=undefined;
+  const opened=dialog;dialog=undefined;dialogKind='';
   if(opened){closeDetailDialog(opened,true);opened.remove();}
   prepared=undefined;
   editingRefId=null;
@@ -372,41 +470,107 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   document.dispatchEvent(new CustomEvent('portal:institutional-dialog-opened'));
  };
  const call=async(phase:string,payload:unknown)=>{const r=await (window as Host).PortalGeapaApi?.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase,payload})});if(!r?.ok)throw Error(r?.message||'Não foi possível confirmar a operação.');return r.data;};
- const perform=async(phase:string,payload:unknown,composition=false,direct=false)=>{
+ const describeActionReceipt=(action:string,data:any):string=>{
+  const ver=data.contentRevision??selected?.minutes.contentRevision;
+  const when=stamp(typeof data.at==='number'?data.at:Date.now());
+  const rec=data.operationId?` Recibo: ${data.operationId}.`:'';
+  if(action==='APPROVE_SIGN')return `Assinatura registrada com sucesso na versão ${ver} em ${when} (Cuiabá).${rec}`;
+  if(action==='ACKNOWLEDGE')return `Ciência registrada com sucesso na versão ${ver} em ${when} (Cuiabá).${rec}`;
+  if(action==='ARCHIVE')return `Ata arquivada com sucesso (versão ${ver}) em ${when} (Cuiabá).${rec}`;
+  if(action==='MINUTE_SAVE_AND_SUBMIT'||action==='SUBMIT')return `Ata enviada para conferência (versão ${ver}) em ${when} (Cuiabá).${rec}`;
+  if(action==='REQUEST_CORRECTION')return `Solicitação de correção registrada em ${when} (Cuiabá).${rec}`;
+  if(action==='OBSERVE')return `Observação registrada em ${when} (Cuiabá).${rec}`;
+  return `Operação confirmada.${rec}`;
+ };
+ const formatStatusReceipt=(data:any):string=>{
+  if(!data||data.state==='NOT_ADMITTED')return 'Nenhum envio anterior confirmado encontrado nesta aba.';
+  if(data.state!=='COMPLETED')return `Resultado ainda não confirmado (${data.state||'desconhecido'}). Aguarde antes de repetir.`;
+  const matchesTarget=!lastRecoveryContext||(!data.recordId||data.recordId===lastRecoveryContext.recordId);
+  if(data.recordId&&!matchesTarget){
+   return `O último envio confirmado (${data.operationId}) pertence a outro registro (${data.recordId}${data.action?' · '+label(data.action):''}). Ele não confirma a operação atual.`;
+  }
+  if(lastRecoveryContext?.action&&data.action&&data.action!==lastRecoveryContext.action){
+   return `O último envio confirmado (${data.operationId}) refere-se à ação “${label(data.action)}”, diferente da ação solicitada (${label(lastRecoveryContext.action)}).`;
+  }
+  return `Último envio confirmado${data.recordId?' ('+data.recordId+')':''}${data.action?' · '+label(data.action):''}${data.contentRevision?' · versão '+data.contentRevision:''}. Recibo: ${data.operationId}.`;
+ };
+ const renderRoster=(people:Person[],preserve:Map<string,string>=new Map())=>{
+  const node=dialog?.querySelector('[data-minute-roster]');
+  if(!node)return;
+  node.innerHTML='<fieldset><legend>Diretoria na data da reunião</legend>'+people.map(p=>{
+   const prev=preserve.get(p.personId)||selected?.minutes.attendance.find(x=>x.personId===p.personId)?.presence||'';
+   return `<label>${esc(p.name)}<select data-minute-person="${esc(p.personId)}"><option value="">Informe a participação</option><option value="PRESENT" ${prev==='PRESENT'?'selected':''}>Presente</option><option value="ABSENT" ${prev==='ABSENT'?'selected':''}>Ausente</option></select></label>`;
+  }).join('')+'</fieldset>';
+ };
+ const perform=async(phase:string,payload:unknown,composition=false,direct=false,ctxAction='')=>{
   if(busy)return;busy=true;
+  const opToken=composition?++compositionToken:0;
   const opened=dialog,feedback=opened?.querySelector<HTMLElement>('[data-minute-feedback]')||area.querySelector<HTMLElement>('[data-minute-result]'),controls=[...(opened?.querySelectorAll<HTMLInputElement>('button,input,select,textarea')||[])].map(e=>({e,disabled:e.disabled}));
-  opened?.setAttribute('aria-busy','true');controls.forEach(({e})=>e.disabled=true);
-  if(feedback)feedback.textContent=composition?'Consultando a composição…':direct?'Salvando rascunho…':phase==='execute'?'Registrando operação…':'Conferindo dados…';
+  if(!composition){opened?.setAttribute('aria-busy','true');controls.forEach(({e})=>e.disabled=true);}
+  if(feedback)feedback.textContent=composition?'Consultando a composição…':direct?'Registrando operação…':phase==='execute'?'Registrando operação…':'Conferindo dados…';
   try{
    let data=await call(phase,payload);if(!alive||opened!==dialog)return;
+   if(composition&&opToken!==compositionToken)return;
    if(phase==='preview'&&direct){if(opened?.dataset.geapaSuspended==='true')throw Error('Acesso em revalidação. Seu rascunho está preservado.');prepared=data.request;data=await call('execute',prepared);phase='execute';if(!alive||opened!==dialog)return;}
    if(composition){
+    const prevSel=new Map<string,string>();
+    opened?.querySelectorAll<HTMLSelectElement>('[data-minute-person]').forEach(el=>{if(el.dataset.minutePerson&&el.value)prevSel.set(el.dataset.minutePerson,el.value);});
     roster=data.preview.composition.people;
     const f=opened?.querySelector<HTMLFormElement>('form');
     rosterKey=(f?.querySelector<HTMLInputElement>('[name=meetingDate]')?.value||'')+'|'+(f?.querySelector<HTMLSelectElement>('[name=boardId]')?.value||'');
-    const node=opened?.querySelector('[data-minute-roster]');
-    if(node)node.innerHTML='<fieldset><legend>Diretoria na data da reunião</legend>'+roster.map(p=>`<label>${esc(p.name)}<select data-minute-person="${esc(p.personId)}"><option value="">Informe a participação</option><option value="PRESENT" ${selected?.minutes.attendance.some(x=>x.personId===p.personId&&x.presence==='PRESENT')?'selected':''}>Presente</option><option value="ABSENT" ${selected?.minutes.attendance.some(x=>x.personId===p.personId&&x.presence==='ABSENT')?'selected':''}>Ausente</option></select></label>`).join('')+'</fieldset>';
+    renderRoster(roster,prevSel);
     if(feedback)feedback.textContent='Composição conferida. Informe quem esteve presente ou ausente.';
+   }else if(phase==='status'){
+    if(feedback)feedback.textContent=formatStatusReceipt(data);
    }else if(phase==='preview'){
     prepared=data.request;
     if(feedback)feedback.innerHTML='<strong>Confira antes de confirmar</strong>'+prose(data.preview.value)+'<p>Esta operação não publica a ata nem executa deliberações.</p><button type="button" data-minute-confirm>Confirmar operação</button>';
    }else if(data.state==='COMPLETED'){
+    lastRecoveryContext={recordId:data.recordId||selected?.id||'',action:data.action||ctxAction};
     minuteDrafts.remove(draftScope(),draftKey);draftKey='';close();
-    if(await reload()===false)return;
-    const p=document.createElement('p');p.setAttribute('role','status');p.textContent='Operação confirmada. Recibo: '+data.operationId+'.';receiptHost.prepend(p);
+    document.dispatchEvent(new CustomEvent('portal:notifications-refresh'));
+    const msg=describeActionReceipt(data.action||ctxAction,data);
+    let reloadedOk=true;
+    try{if(await reload()===false)reloadedOk=false;}catch{reloadedOk=false;}
+    const p=document.createElement('p');p.setAttribute('role','status');
+    p.textContent=reloadedOk?msg:`${msg} Atenção: a operação foi concluída no Core, mas não foi possível atualizar a listagem automaticamente. Atualize a página.`;
+    receiptHost.prepend(p);
    }else if(feedback){
     feedback.textContent='Resultado ainda não confirmado ('+(data.state||'desconhecido')+'). Seu texto está preservado. Consulte o último envio antes de repetir.';
-    feedback.insertAdjacentHTML('beforeend','<button type="button" data-minute-recover>Consultar último envio</button>');
+    feedback.insertAdjacentHTML('beforeend',' <button type="button" data-minute-recover>Consultar último envio</button>');
    }
   }catch(e){
    prepared=undefined;
-   if(alive&&feedback)feedback.textContent=(e instanceof Error?e.message:'Falha na operação.')+' Se a confirmação foi enviada, consulte o último envio antes de repetir.';
-   if(alive&&feedback)feedback.insertAdjacentHTML('beforeend','<button type="button" data-minute-recover>Consultar último envio</button>');
-  }finally{busy=false;opened?.removeAttribute('aria-busy');controls.forEach(({e,disabled})=>e.disabled=disabled);}
+   const rawMsg=e instanceof Error?e.message:'Falha na operação.';
+   const friendly=/NO_EFFECTIVE_CHANGE/.test(rawMsg)?'Nenhuma alteração efetiva foi encontrada em relação à versão atual. Altere algum campo antes de criar nova versão.':rawMsg;
+   if(alive&&feedback)feedback.textContent=friendly+(/NO_EFFECTIVE_CHANGE/.test(rawMsg)?'':' Se a confirmação foi enviada, consulte o último envio antes de repetir.');
+   if(alive&&feedback&&!/NO_EFFECTIVE_CHANGE/.test(rawMsg))feedback.insertAdjacentHTML('beforeend',' <button type="button" data-minute-recover>Consultar último envio</button>');
+  }finally{busy=false;if(!composition){opened?.removeAttribute('aria-busy');controls.forEach(({e,disabled})=>e.disabled=disabled);}}
  };
+ const scheduleAutoComposition=()=>{
+  clearTimeout(compositionTimer);
+  const f=dialog?.querySelector<HTMLFormElement>('[data-minute-form]');
+  if(!f)return;
+  const date=f.querySelector<HTMLInputElement>('[name=meetingDate]')?.value||'';
+  const board=f.querySelector<HTMLSelectElement>('[name=boardId]')?.value||'';
+  const key=date+'|'+board;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!board||key===rosterKey)return;
+  const today=new Date(Date.now()-4*3600000).toISOString().slice(0,10);
+  if(date>today)return;
+  compositionTimer=setTimeout(()=>{
+   if(!alive||busy||!dialog?.contains(f))return;
+   void perform('preview',{action:'COMPOSITION',boardId:board,meetingDate:date},true);
+  },350);
+ };
+ const renderDetailContent=(r:Minute)=>minuteDocument(r)+
+  (r.minutes.state==='IN_REVIEW'?detailSection('Manifestações obrigatórias pendentes',prose(r.pending?.join(', ')||'Nenhuma')):'')+
+  (r.myStatus?.authUnavailable?'<p class="minute-inline-error" role="alert">Sua manifestação está pendente, mas sua autorização de escrita para atas está indisponível ou expirada. Solicite renovação à Presidência ou Diretoria Administrativa.</p>':'')+
+  '<div class="minute-toolbar">'+r.actions.map(a=>`<button type="button" class="${['APPROVE_SIGN','ACKNOWLEDGE','SUBMIT','ARCHIVE'].includes(a)?'primary-button':'secondary-button'}" data-minute-action="${a}">${esc(label(a))}</button>`).join('')+(r.minutes.state==='ARCHIVED'?'<button type="button" class="secondary-button" data-minute-print>Baixar PDF institucional</button>'+(v.canCreateMinute?'<button type="button" class="secondary-button" data-minute-rectify>Registrar retificação</button>':''):'')+'</div><details><summary>Histórico das versões anteriores</summary>'+(r.versions||[]).map((x,i)=>`<button type="button" class="secondary-button compact-button" data-minute-version="${i}">Consultar versão ${x.contentRevision}</button>`).join('')+'</details>';
  const show=(r:Minute)=>{
   selected=r;
-  open('Ata '+r.minutes.number,minuteDocument(r)+(r.minutes.state!=='ARCHIVED'?detailSection('Manifestações obrigatórias pendentes',prose(r.pending?.join(', ')||'Nenhuma')):'')+'<div class="minute-toolbar">'+r.actions.map(a=>`<button type="button" data-minute-action="${a}">${esc(label(a))}</button>`).join('')+(r.minutes.state==='ARCHIVED'?'<button type="button" data-minute-print>Baixar PDF institucional</button>'+(v.canCreateMinute?'<button type="button" data-minute-rectify>Registrar retificação</button>':''):'')+'</div><details><summary>Histórico das versões anteriores</summary>'+(r.versions||[]).map((x,i)=>`<button type="button" data-minute-version="${i}">Consultar versão ${x.contentRevision}</button>`).join('')+'</details>');
+  lastRecoveryContext={recordId:r.id};
+  open('Ata '+r.minutes.number,renderDetailContent(r));
+  dialogKind='detail';
   if(dialog)disposeDownloads=mountFileDownloads(dialog,r,call);
  };
  const renderImages=()=>{
@@ -620,6 +784,7 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   referencesState=(r?.references||[]).map(trackRef);
   editingRefId=null;
   open(r?'Revisar ata em nova versão':origin?'Registrar retificação':'Registrar ata',minuteForm(v,r,origin),true);
+  dialogKind='form';
   renderImages();
   if(dialog){
    const onMutation=()=>{syncAttachSummary();dialog?.setAttribute('data-geapa-dirty','true');prepared=undefined;remember();};
@@ -648,14 +813,29 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
    const feedback=f.querySelector('[data-minute-feedback]');
    if(feedback)feedback.textContent='Rascunho recuperado nesta aba. Confira composição, anexos e revisão antes de enviar.';
   }
+  scheduleAutoComposition();
  };
  const renewed=(event:Event)=>{
   const fresh=(event as CustomEvent).detail?.governance as MinutesView|undefined;
   if(!fresh||!alive)return;
   Object.assign(v,fresh);render();
   fileEditor?.setEnabled(Boolean(fresh.documentFilesEnabled));
-  const f=dialog?.querySelector('[data-minute-form]');if(!f)return;
   const record=selected?minuteRecords(fresh).find(r=>r.id===selected?.id):undefined;
+  if(dialogKind==='detail'&&dialog&&record&&selected){
+   const changed=JSON.stringify(record)!==JSON.stringify(selected);
+   selected=record;
+   if(changed){
+    const panel=dialog.querySelector<HTMLElement>('.modal-panel');
+    if(panel){
+     disposeDownloads?.();disposeDownloads=undefined;
+     const topbar=panel.querySelector('.modal-topbar')?.outerHTML||'';
+     panel.innerHTML=topbar+renderDetailContent(record);
+     disposeDownloads=mountFileDownloads(dialog,record,call);
+    }
+   }
+   return;
+  }
+  const f=dialog?.querySelector('[data-minute-form]');if(!f)return;
   if(selected?(!record||!record.actions.includes('EDIT')):fresh.canCreateMinute!==true)suspendProtectedDialogs(true,'A permissão de edição não foi confirmada nesta atualização. Seu texto permanece nesta aba.');
   else if(record&&selected&&record.revision!==selected.revision){prepared=undefined;const fb=dialog?.querySelector('[data-minute-feedback]');if(fb)fb.textContent='Esta ata mudou desde a abertura. Seu texto está preservado; reabra a edição para comparar com a versão atual antes de salvar.';}
  };
@@ -752,6 +932,31 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
    }
    return;
   }
+  if(t.closest('[data-minute-submit-direct]')){
+   const f=dialog.querySelector<HTMLFormElement>('[data-minute-form]');
+   if(!f)return;
+   if(!f.reportValidity())return;
+   const val=(n:string)=>(f.querySelector<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>('[name="'+n+'"]')?.value||'').trim();
+   const attendance=[...f.querySelectorAll<HTMLSelectElement>('[data-minute-person]')].map(x=>x.value);
+   const presentCount=attendance.filter(x=>x==='PRESENT').length;
+   const absentCount=attendance.filter(x=>x==='ABSENT').length;
+   if(rosterKey!==val('meetingDate')+'|'+val('boardId')||!roster.length||attendance.some(x=>!x)){
+    f.querySelector('[data-minute-feedback]')!.textContent='Consulte a Diretoria na data da reunião e informe quem esteve presente ou ausente.';
+    return;
+   }
+   const rev=(selected?.minutes.contentRevision||0)+1;
+   const dateBr=formatDatePtBr(val('meetingDate'),'Sem data');
+   void confirmAdministrative({
+    title:'Enviar ata para conferência?',
+    message:`Ata ${val('number')} · ${dateBr} · versão ${rev}\n${presentCount} presente(s) · ${absentCount} ausente(s).\nFuturas alterações no texto gerarão nova versão e exigirão novas manifestações.`,
+    confirmLabel:'Enviar para conferência',
+    cancelLabel:'Continuar editando',
+    parent:dialog
+   }).then(ok=>{
+    if(ok&&alive&&dialog?.contains(f))submitForm(f,true);
+   });
+   return;
+  }
   if(t.closest('[data-minute-confirm]')&&prepared){void perform('execute',prepared);return;}
   if(t.closest('[data-minute-rectify]')&&selected&&v.canCreateMinute){form(undefined,selected);return;}
   const version=t.closest<HTMLElement>('[data-minute-version]');
@@ -763,13 +968,35 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   const a=t.closest<HTMLElement>('[data-minute-action]')?.dataset.minuteAction;
   if(!a||!selected?.actions.includes(a))return;
   if(a==='EDIT'){form(selected);return;}
-  open(label(a),'<p>'+esc(selected.title)+' · versão '+selected.minutes.contentRevision+'</p>'+(a==='APPROVE_SIGN'?'<p>Confirmo minha participação e a fidelidade do texto. Esta assinatura interna não é certificação ICP-Brasil nem voto favorável a todas as decisões.</p>':a==='ACKNOWLEDGE'?'<p>Registro ciência como ausente, sem assinatura de presença ou voto retroativo.</p>':'')+`<form data-minute-action-form data-action="${a}">`+(a==='REQUEST_CORRECTION'?textfield('excerpt','Trecho que exige correção','',1500):'<input type="hidden" name="excerpt" value="">')+textfield('reason','Justificativa / observação','',1500)+'<p data-minute-feedback role="status" aria-live="polite"></p><button type="submit" class="primary-button">Revisar operação</button></form>',true);
+  lastRecoveryContext={recordId:selected.id,action:a};
+  if(a==='APPROVE_SIGN'){
+   open('Aprovar e assinar ata',`<p><strong>Ata ${esc(selected.minutes.number)}</strong> — ${esc(selected.title)} · versão ${selected.minutes.contentRevision}</p><p>Declaro que participei da reunião e conferi a fidelidade do texto desta ata.</p><p class="minute-inline-hint">Esta assinatura eletrônica interna não equivale a voto favorável em todas as deliberações e não constitui certificação ICP-Brasil.</p><form data-minute-action-form data-action="APPROVE_SIGN"><input type="hidden" name="excerpt" value=""><input type="hidden" name="reason" value=""><p data-minute-feedback role="status" aria-live="polite"></p><div class="minute-actions-row"><button type="button" class="secondary-button" data-admin-modal-close>Cancelar</button><button type="submit" class="primary-button">Assinar ata</button></div></form>`,false);
+   dialogKind='action';
+   return;
+  }
+  if(a==='ACKNOWLEDGE'){
+   open('Registrar ciência',`<p><strong>Ata ${esc(selected.minutes.number)}</strong> — ${esc(selected.title)} · versão ${selected.minutes.contentRevision}</p><p>Declaro ter tomado conhecimento do conteúdo desta ata na condição de diretor(a) ausente.</p><p class="minute-inline-hint">Este registro não altera sua ausência, não registra presença e não representa voto retroativo nas deliberações.</p><form data-minute-action-form data-action="ACKNOWLEDGE"><input type="hidden" name="excerpt" value=""><input type="hidden" name="reason" value=""><p data-minute-feedback role="status" aria-live="polite"></p><div class="minute-actions-row"><button type="button" class="secondary-button" data-admin-modal-close>Cancelar</button><button type="submit" class="primary-button">Confirmar ciência</button></div></form>`,false);
+   dialogKind='action';
+   return;
+  }
+  if(a==='ARCHIVE'){
+   const unacked=selected.summary?selected.summary.absentTotal-selected.summary.absentAcked:0;
+   open('Arquivar ata',`<p><strong>Ata ${esc(selected.minutes.number)}</strong> — ${esc(selected.title)} · versão ${selected.minutes.contentRevision}</p><p>${unacked>0?`O prazo de ciência encerrou com ${unacked} ausência(s) sem ciência registrada; nenhuma ciência fictícia será criada.`:'Todas as manifestações obrigatórias desta versão foram concluídas.'}</p><p class="minute-inline-hint">Após o arquivamento, esta ata torna-se imutável e qualquer ajuste futuro exigirá retificação em documento separado.</p><form data-minute-action-form data-action="ARCHIVE"><input type="hidden" name="excerpt" value=""><input type="hidden" name="reason" value=""><p data-minute-feedback role="status" aria-live="polite"></p><div class="minute-actions-row"><button type="button" class="secondary-button" data-admin-modal-close>Cancelar</button><button type="submit" class="primary-button">Arquivar ata</button></div></form>`,false);
+   dialogKind='action';
+   return;
+  }
+  if(a==='SUBMIT'){
+   const presentCount=selected.minutes.attendance.filter(x=>x.presence==='PRESENT').length;
+   const absentCount=selected.minutes.attendance.filter(x=>x.presence==='ABSENT').length;
+   open('Enviar para conferência',`<p><strong>Ata ${esc(selected.minutes.number)}</strong> · ${esc(formatDatePtBr(selected.meetingDate,'Sem data'))} · versão ${selected.minutes.contentRevision}</p><p>${presentCount} presente(s) · ${absentCount} ausente(s).</p><p class="minute-inline-hint">Após o envio, alterações futuras no texto criarão uma nova versão e exigirão novas manifestações de todos os integrantes.</p><form data-minute-action-form data-action="SUBMIT"><input type="hidden" name="excerpt" value=""><input type="hidden" name="reason" value=""><p data-minute-feedback role="status" aria-live="polite"></p><div class="minute-actions-row"><button type="button" class="secondary-button" data-admin-modal-close>Cancelar</button><button type="submit" class="primary-button">Enviar para conferência</button></div></form>`,false);
+   dialogKind='action';
+   return;
+  }
+  open(label(a),'<p><strong>Ata '+esc(selected.minutes.number)+'</strong> — '+esc(selected.title)+' · versão '+selected.minutes.contentRevision+'</p>'+`<form data-minute-action-form data-action="${a}">`+(a==='REQUEST_CORRECTION'?textfield('excerpt','Trecho que exige correção','',1500):'<input type="hidden" name="excerpt" value="">')+textfield('reason',a==='REQUEST_CORRECTION'?'Motivo da correção':'Observação','',1500)+'<p data-minute-feedback role="status" aria-live="polite"></p><div class="minute-actions-row"><button type="button" class="secondary-button" data-admin-modal-close>Cancelar</button><button type="submit" class="primary-button">'+(a==='REQUEST_CORRECTION'?'Solicitar correção':'Registrar observação')+'</button></div></form>',true);
+  dialogKind='action';
  };
- const submit=(e:SubmitEvent)=>{
-  if(!alive||busy||!(e.target instanceof HTMLFormElement)||!e.target.matches('[data-minute-form],[data-minute-action-form]'))return;
-  e.preventDefault();
-  const f=e.target,value=(n:string)=>(f.querySelector<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>('[name="'+n+'"]')?.value||'').trim();
-  if(f.matches('[data-minute-action-form]')){if(selected)void perform('preview',{action:f.dataset.action,id:selected.id,expectedRevision:v.revision,expectedRecordRevision:selected.revision,reason:value('reason'),excerpt:value('excerpt')});return;}
+ const submitForm=(f:HTMLFormElement,submitAfterSave=false)=>{
+  const value=(n:string)=>(f.querySelector<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>('[name="'+n+'"]')?.value||'').trim();
   const comp=f.querySelector<HTMLElement>('[data-minute-drive-composer]');
   if(comp&&!comp.hidden){
    if(composerHasPendingChanges()){
@@ -792,9 +1019,11 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   if(!omitDoc){
    try{documentaryEvidence=documentaryInput(f,v.normativeVersions||[],selected?.documentaryEvidence);}catch(err){f.querySelector('[data-minute-feedback]')!.textContent=(err as Error).message;return;}
   }
+  const routine=v.routineDraftSaveEnabled===true&&!selected?.sourceRecordId&&!rectifies&&!selected?.minutes.rectifiesId&&(!selected||selected.documentaryState==='DRAFT'&&selected.minutes.state==='DRAFT');
   const payload:Record<string,unknown>={
    attachments,
    ...(omitDoc?{}:{documentaryEvidence}),
+   ...(submitAfterSave?{submitAfterSave:true}:{}),
    id:selected?.id||'',
    expectedRevision:v.revision,
    expectedRecordRevision:selected?.revision||0,
@@ -824,7 +1053,22 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
     rectifiesId:selected?.minutes.rectifiesId||rectifies?.id||null
    }
   };
-  void perform('preview',payload,false,v.routineDraftSaveEnabled===true&&!selected?.sourceRecordId&&!rectifies&&!selected?.minutes.rectifiesId&&(!selected||selected.documentaryState==='DRAFT'&&selected.minutes.state==='DRAFT'));
+  lastRecoveryContext={recordId:selected?.id||'',action:submitAfterSave?'MINUTE_SAVE_AND_SUBMIT':'MINUTE_SAVE'};
+  void perform('preview',payload,false,routine||submitAfterSave,submitAfterSave?'MINUTE_SAVE_AND_SUBMIT':'MINUTE_SAVE');
+ };
+ const submit=(e:SubmitEvent)=>{
+  if(!alive||busy||!(e.target instanceof HTMLFormElement)||!e.target.matches('[data-minute-form],[data-minute-action-form]'))return;
+  e.preventDefault();
+  const f=e.target,value=(n:string)=>(f.querySelector<HTMLInputElement|HTMLTextAreaElement|HTMLSelectElement>('[name="'+n+'"]')?.value||'').trim();
+  if(f.matches('[data-minute-action-form]')){
+   if(selected){
+    const act=f.dataset.action||'';
+    lastRecoveryContext={recordId:selected.id,action:act};
+    void perform('preview',{action:act,id:selected.id,expectedRevision:v.revision,expectedRecordRevision:selected.revision,reason:value('reason'),excerpt:value('excerpt')},false,true,act);
+   }
+   return;
+  }
+  submitForm(f,false);
  };
  const fileHashChange=async(e:Event)=>{
   if(!(e.target instanceof HTMLInputElement))return;
@@ -906,6 +1150,7 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
     const title=dialog?.querySelector<HTMLInputElement>('[name=title]'),number=(e.target as HTMLInputElement).value.trim();
     if(title&&number&&(!title.value||title.value===title.dataset.suggestedTitle)){title.value='Ata '+number+' da Diretoria';title.dataset.suggestedTitle=title.value;}
    }
+   if(e.target.matches('[name=meetingDate],[name=boardId]'))scheduleAutoComposition();
    remember();
    prepared=undefined;
    dialog?.querySelector('[data-minute-feedback]')?.replaceChildren();
@@ -916,6 +1161,10 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
  document.addEventListener('submit',submit);
  document.addEventListener('input',change);
  document.addEventListener('change',change);
+ if(initialMinuteId){
+  const target=minuteRecords(v).find(r=>r.id===initialMinuteId);
+  if(target)show(target);
+ }
  return ()=>{
   remember();
   savingDraft=true;alive=false;close();savingDraft=false;
