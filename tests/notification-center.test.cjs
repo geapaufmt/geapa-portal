@@ -296,3 +296,49 @@ test('bell: pendingMinuteNotices opens once per session, resets on account switc
  a.equal(openedEvents.length,2);
  a.equal(openedEvents[1].mode,'mine');
 });
+
+test('bell: ACKNOWLEDGE_NORM transitions to pending minutes; MARK_READ/MARK_ALL_READ preserve pendingMinuteNotices even if omitted; historical minute appears without mark-read button', async t=>{
+ const dom=buildDOM(),win=dom.window,doc=win.document;
+ for(const [key,value] of Object.entries({window:win,document:doc,Node:win.Node,Element:win.Element,HTMLElement:win.HTMLElement,CustomEvent:win.CustomEvent,KeyboardEvent:win.KeyboardEvent})){
+  const previous=Object.getOwnPropertyDescriptor(globalThis,key);
+  Object.defineProperty(globalThis,key,{value,configurable:true});
+  t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
+ }
+ t.after(()=>win.close());
+ const {setupNotificationsBell}=await import(pathToFileURL(root+'/assets/act-ui/notifications-bell.mjs').href);
+ const histId='GOV_'+'9'.repeat(32);
+ const histMinute={minuteId:histId,number:'ATA_HIST-01',title:'Ata Histórica',meetingDate:'2026-11-10',contentRevision:2,presence:'ABSENT',requiredAction:'ACKNOWLEDGE',dueAt:null};
+ const normNotice={noticeId:'NNOT_1',instrumentId:'REG',instrumentTitle:'Regimento',versionId:'V3',versionLabel:'V3',summary:'Atualização',approvedOn:'2026-11-26',effectiveFrom:'2026-11-26',publishedAt:Date.now()-1000,disclaimer:'Não é renúncia.'};
+ const unreadItem=makeNotification('d'.repeat(32),{read:false,title:'Aviso geral',targetRoute:'minha-situacao'});
+ const api={
+  apiGet:async()=>({ok:true,data:{schemaVersion:'member-notification-view-v1',revision:1,items:[unreadItem],unreadCount:1,pendingNormNotices:[normNotice],pendingMinuteNotices:[histMinute]}}),
+  apiPost:async(_route,params)=>{
+   if(params.action==='ACKNOWLEDGE_NORM'){
+    // Simulate response OMITTING pendingMinuteNotices to verify Portal preserves them too!
+    return {ok:true,data:{schemaVersion:'member-notification-view-v1',revision:1,items:[unreadItem],unreadCount:1}};
+   }
+   // MARK_READ / MARK_ALL_READ omitting pendingMinuteNotices
+   return {ok:true,data:{schemaVersion:'member-notification-view-v1',revision:2,items:[{...unreadItem,read:true,readAt:Date.now()}],unreadCount:0}};
+  }
+ };
+ const bell=setupNotificationsBell({context:()=>({authenticated:true,identityScope:'SYN:H1:1',act:{available:true}}),api,nav:{irPara(){}}});
+ await bell.refresh();
+ // Badge shows 1 unread + 1 historical minute = 2
+ a.equal(doc.getElementById('notifications-badge').textContent,'2');
+ a.equal(bell.getUnreadCount(),1);
+ // Initially norm dialog shows first
+ a(doc.getElementById('norm-awareness-dialog')||doc.querySelector('[data-norm-acknowledge="NNOT_1"]'),'norm dialog must open first');
+ // Acknowledge norm -> minute dialog opens right after
+ doc.querySelector('[data-norm-acknowledge="NNOT_1"]').click();
+ await new Promise(r=>setTimeout(r,20));
+ a(doc.getElementById('minutes-pending-dialog'),'minute dialog must open after norm acknowledgment');
+ // Mark all read -> unread becomes 0, badge remains 1 for historical minute, bell panel still lists historical minute without mark-read
+ await bell.markAllRead();
+ a.equal(bell.getUnreadCount(),0);
+ a.equal(doc.getElementById('notifications-badge').textContent,'1');
+ a.equal(doc.getElementById('notifications-mark-all').disabled,true);
+ const histCard=doc.querySelector(`[data-pending-minute-id="${histId}"]`);
+ a(histCard,'historical minute card must appear in bell');
+ a(histCard.textContent.includes('Abrir ata'));
+ a(!histCard.querySelector('[data-mark-read]'),'derived pending minute must NOT have mark-read button');
+});

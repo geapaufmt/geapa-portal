@@ -47,6 +47,9 @@
 
 .minute-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .minute-toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; }
+.minute-pdf-result { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; margin: 14px 0 18px; padding: 12px 14px; border: 1px solid var(--geapa-border-subtle); border-radius: var(--geapa-radius-md); background: var(--geapa-surface-subtle); }
+.minute-pdf-result p { margin: 0; font-size: 0.9rem; color: var(--geapa-text-secondary); }
+.minute-pdf-result a.primary-button { display: inline-flex; align-items: center; min-height: 44px; text-decoration: none; }
 [data-minutes-dialog] form > label, [data-minute-roster] label, .minute-grid label { display: grid; gap: 5px; margin: 10px 0; }
 [data-minutes-dialog] textarea { min-height: 96px; width: 100%; box-sizing: border-box; }
 [data-minutes-dialog] input, [data-minutes-dialog] select { min-height: 44px; max-width: 100%; box-sizing: border-box; }

@@ -422,10 +422,20 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
 
   const updateBadge = (count: number) => {
     unreadCount = Math.max(0, count);
-    if (unreadCount > 0) {
+    const coveredUnreadMinuteIds = new Set(
+      items
+        .filter(i => !i.read && typeof i.metadata?.minuteId === 'string' && /^GOV_[a-f0-9]{32}$/.test(i.metadata.minuteId))
+        .map(i => i.metadata!.minuteId as string)
+    );
+    const extraHistorical = pendingMinutes.filter(m => !coveredUnreadMinuteIds.has(m.minuteId)).length;
+    const totalBadge = unreadCount + extraHistorical;
+    if (totalBadge > 0) {
       badge.hidden = false;
-      badge.textContent = String(unreadCount);
-      button.setAttribute('aria-label', `Notificações (${unreadCount} não lidas)`);
+      badge.textContent = String(totalBadge);
+      const parts: string[] = [];
+      if (unreadCount > 0) parts.push(`${unreadCount} não lidas`);
+      if (extraHistorical > 0) parts.push(`${extraHistorical} ${extraHistorical === 1 ? 'ata pendente' : 'atas pendentes'}`);
+      button.setAttribute('aria-label', `Notificações (${parts.join(', ')})`);
     } else {
       badge.hidden = true;
       badge.textContent = '0';
@@ -433,20 +443,47 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     }
   };
 
+  const renderPendingMinutesSection = (): string => {
+    if (!pendingMinutes.length) return '';
+    return `<section class="notifications-pending-minutes" aria-label="Manifestações pendentes em atas">` +
+      `<div class="notifications-pending-header">Manifestações pendentes em atas</div>` +
+      pendingMinutes.map(m => {
+        const dateBr = formatCivilDateBr(m.meetingDate) || 'Sem data';
+        const act = m.requiredAction === 'APPROVE_SIGN' ? 'Assinar ata' : 'Registrar ciência';
+        const rem = m.requiredAction === 'ACKNOWLEDGE' && m.dueAt
+          ? ` · ${formatMinuteRemaining(m.dueAt)} (${formatNotificationDate(m.dueAt)})`
+          : '';
+        const authNote = m.authUnavailable ? `<p class="notification-item-warning">Permissão indisponível ou expirada</p>` : '';
+        return `<article role="listitem" class="notification-item notification-pending-minute" data-pending-minute-id="${esc(m.minuteId)}">` +
+          `<div class="notification-item-header">` +
+            `<strong class="notification-item-title">Ata ${esc(m.number)}</strong>` +
+            `<span class="notification-item-date">${esc(dateBr)}</span>` +
+          `</div>` +
+          `<p class="notification-item-body">${esc(act)}${esc(rem)}</p>` +
+          authNote +
+          `<div class="notification-item-actions">` +
+            `<button type="button" class="notification-item-route" data-route-target="institutional-governance" data-route-minute-id="${esc(m.minuteId)}" data-route-minute-number="${esc(m.number)}">Abrir ata</button>` +
+          `</div>` +
+        `</article>`;
+      }).join('') +
+    `</section>`;
+  };
+
   const renderList = () => {
     feedback.textContent = warning;
     feedback.hidden = !warning;
-    if (loading && items.length === 0) {
+    const pendingHtml = renderPendingMinutesSection();
+    if (loading && items.length === 0 && !pendingHtml) {
       list.innerHTML = warning ? '' : '<p class="notifications-empty">Carregando notificações…</p>';
       if (markAllBtn) markAllBtn.disabled = true;
       return;
     }
-    if (items.length === 0) {
+    if (items.length === 0 && !pendingHtml) {
       list.innerHTML = warning ? '' : '<p class="notifications-empty">Nenhuma notificação no momento.</p>';
       if (markAllBtn) markAllBtn.disabled = true;
       return;
     }
-    list.innerHTML = items.map(renderNotificationItem).join('');
+    list.innerHTML = pendingHtml + items.map(renderNotificationItem).join('');
     if (markAllBtn) markAllBtn.disabled = writing || unreadCount === 0;
   };
 
@@ -454,7 +491,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   const getApi = () => options.api || (window as unknown as { PortalGeapaApi?: typeof options.api }).PortalGeapaApi;
 
   const valid = (ticket: number) => ticket === version && !!scope && scope === currentScope();
-  const apply = (res: {ok: boolean; data?: unknown} | undefined) => {
+  const apply = (res: {ok: boolean; data?: unknown} | undefined, preservePendingMinutes = false) => {
     const data = res?.data as Partial<NotificationsData> | undefined;
     if (!res?.ok || data?.schemaVersion !== 'member-notification-view-v1' || !Array.isArray(data.items) ||
         typeof data.revision !== 'number' || !Number.isSafeInteger(data.revision) || data.revision < 0 ||
@@ -464,7 +501,9 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
     revision = data.revision;
     items = data.items;
     pendingNotices = Array.isArray(data.pendingNormNotices) ? data.pendingNormNotices : [];
-    pendingMinutes = Array.isArray(data.pendingMinuteNotices) ? data.pendingMinuteNotices : [];
+    pendingMinutes = Array.isArray(data.pendingMinuteNotices)
+      ? data.pendingMinuteNotices
+      : (preservePendingMinutes ? pendingMinutes : []);
     warning = '';
     loading = false;
     updateBadge(data.unreadCount);
@@ -513,7 +552,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
         if (!res?.ok && (res?.errorCode === 'REVISION_CONFLICT' || res?.errorCode === 'STALE_REVISION')) {
           reloadAfter = true;
         } else {
-          apply(res);
+          apply(res, true);
         }
       }
     } catch {
@@ -548,7 +587,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
       } else if (res?.ok) {
         writing = false;
         setNoticeDialogBusy(false);
-        apply(res);
+        apply(res, true);
       } else {
         setNoticeDialogBusy(false, res?.message || 'Não foi possível confirmar o registro de ciência. O aviso permanece pendente; tente novamente ou selecione “Ver depois”.', true);
       }

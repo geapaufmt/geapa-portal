@@ -302,3 +302,39 @@ test('NO_EFFECTIVE_CHANGE and ACK_DEADLINE_EXPIRED show friendly copy without re
   dispose();w.close();
  }
 });
+
+test('archived minute PDF download renders inside dedicated container without overlapping details or duplicating on repeated clicks',async()=>{
+ const {JSDOM}=require('jsdom');
+ const dom=new JSDOM('<main id="host"></main>',{url:'http://localhost',runScripts:'outside-only'}),w=dom.window,d=w.document;
+ w.HTMLElement.prototype.getClientRects=()=>[{}];
+ Object.defineProperty(w,'crypto',{value:require('node:crypto').webcrypto,configurable:true});
+ w.URL.createObjectURL=()=>'blob:mock-pdf';
+ w.URL.revokeObjectURL=()=>{};
+ w.eval(fs.readFileSync(p.resolve(__dirname,'../dist/dev/assets/act-ui/design-system.mjs'),'utf8').replace(/^export /gm,''));
+ Object.assign(w,w.PortalDesign,{
+  esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),
+  MAX_DOCUMENT_FILES:6,formatFileSize:b=>Math.ceil((b||0)/1024)+' KiB',
+  computeFileSha256:async()=>'a'.repeat(64),
+  normalizeDriveFileUrl:u=>u,normalizeDriveFolderUrl:()=>null,isDriveFolderUrl:()=>false,
+  fileFields:()=>'',documentaryFields:()=>'',documentaryInput:()=>null,filesDetail:()=>'',documentaryDetails:()=>'',
+  mountDocumentaryFields:()=>({syncAttachedFiles(){},snapshot:()=>null,restore(){},dispose(){}}),
+  shouldOmitDocumentaryEvidence:()=>true,
+  mountFileFields:()=>({input:()=>[],snapshot:()=>[],getRows:()=>[],getPendingBytes:()=>0,setEnabled(){},dispose(){},restore(){}}),
+  mountFileDownloads:()=>()=>{},minuteDrafts:{get(){},set(){},remove(){}},draftScope:()=>'synthetic'
+ });
+ const pdfBytes=Buffer.from('%PDF-1.4\n1 0 obj<<>>endobj\ntrailer<<>>\n%%EOF\n','utf8');
+ const pdfHash=require('node:crypto').createHash('sha256').update(pdfBytes).digest('hex');
+ const rec={id:'GOV_'+'b'.repeat(32),revision:3,title:'Ata Arquivada',meetingDate:'2026-12-01',body:'Corpo',sourceRecordId:null,references:[],actions:[],pending:[],versions:[],minutes:{number:'ATA-PDF',meetingType:'Ordinária',boardId:'B1',startTime:'19:00',endTime:'20:00',location:'Sala',modality:'REMOTE',agenda:'Pauta',decisions:'Decisão',outcomes:'Encaminhamento',access:'BOARD',rectifiesId:null,state:'ARCHIVED',contentRevision:1,writerPersonId:'PES-1',composition:{boardId:'B1',boardName:'B',people:[{personId:'PES-1',name:'Admin',functions:[{id:'F1',roleKey:'DIRETOR_ADMINISTRATIVO',scopeKey:'ADMINISTRACAO',revision:1}]}]},attendance:[{personId:'PES-1',presence:'PRESENT'}],manifestations:[],archive:{at:Date.now(),contentHash:'c'.repeat(64),origin:'MANUAL'}}};
+ w.PortalGeapaApi={apiPost:async()=>({ok:true,data:{name:'ata.pdf',mime:'application/pdf',size:pdfBytes.length,sha256:pdfHash,contentBase64:pdfBytes.toString('base64'),legacy:false}})};
+ w.eval(fs.readFileSync(p.resolve(__dirname,'../dist/dev/assets/act-ui/institutional-minutes.mjs'),'utf8').replace(/^import .*;$/gm,'').replace(/^export /gm,''));
+ const dispose=w.mountMinutes(d.querySelector('#host'),{revision:1,canCreateMinute:false,boards:[{id:'B1',name:'B'}],records:[rec],history:[]},async()=>true,'',d.querySelector('#host'),rec.id);
+ d.querySelector('[data-minute-print]').click();
+ await new Promise(r=>setTimeout(r,30));
+ d.querySelector('[data-minute-print]').click();
+ await new Promise(r=>setTimeout(r,30));
+ const box=d.querySelector('[data-minute-pdf-result]');
+ a(box&&!box.hidden,'dedicated PDF result box must become visible');
+ a.equal(box.querySelectorAll('a.primary-button').length,1,'must not duplicate download link on repeated clicks');
+ a.equal(d.querySelectorAll('[data-minutes-dialog] a.primary-button').length,1,'download link must live only in dedicated box');
+ dispose();w.close();
+});
