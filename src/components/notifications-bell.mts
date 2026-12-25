@@ -150,11 +150,13 @@ function formatMinuteRemaining(dueAt: number | null | undefined): string {
 function buildMinuteNoticeDialogOptions(notices: PendingMinuteNotice[]): PriorityNoticeDialogOptions {
   const summaryLines = notices.map(n => {
     const dateBr = formatCivilDateBr(n.meetingDate) || 'sem data';
-    const act = n.requiredAction === 'APPROVE_SIGN' ? 'Assinatura pendente' : 'Ciência pendente';
-    const ver = n.priorVersionManifested ? `v. ${n.contentRevision} (nova versão)` : `v. ${n.contentRevision}`;
-    const rem = n.dueAt ? ` · ${formatMinuteRemaining(n.dueAt)} (${formatNotificationDate(n.dueAt)})` : '';
-    const authNote = n.authUnavailable ? ' · Permissão de manifestação indisponível' : '';
-    return `Ata ${n.number} (${dateBr}) · ${ver} · ${act}${rem}${authNote}`;
+    const act = n.requiredAction === 'APPROVE_SIGN' ? 'Assinar ata' : 'Registrar ciência';
+    // Absent-acknowledgment deadline applies ONLY to ACKNOWLEDGE, never to present directors' signatures.
+    const rem = n.requiredAction === 'ACKNOWLEDGE' && n.dueAt
+      ? ` · prazo ${formatMinuteRemaining(n.dueAt)} (${formatNotificationDate(n.dueAt)})`
+      : '';
+    const authNote = n.authUnavailable ? ' · permissão expirada ou indisponível' : '';
+    return `Ata ${n.number} (${dateBr}) · ${act}${rem}${authNote}`;
   });
   const first = notices[0]!;
   return {
@@ -163,19 +165,12 @@ function buildMinuteNoticeDialogOptions(notices: PendingMinuteNotice[]): Priorit
     noticeId: notices.map(n => `${n.minuteId}:v${n.contentRevision}`).join('|'),
     eyebrow: 'Atas da Diretoria',
     title: notices.length === 1
-      ? `Há 1 ata aguardando sua manifestação`
-      : `Há ${notices.length} atas aguardando sua manifestação`,
-    subtitle: 'Pendências priorizadas pelos prazos mais próximos.',
-    badges: [
-      {label: `${notices.length} pendência${notices.length > 1 ? 's' : ''}`},
-      ...(notices.some(n => n.priorVersionManifested) ? [{label: 'Nova versão', secondary: true}] : [])
-    ],
-    facts: [
-      ['Mais urgente', `Ata ${first.number} · v. ${first.contentRevision}`],
-      ...(first.dueAt ? [['Vencimento mais próximo', `${formatNotificationDate(first.dueAt)} (${formatMinuteRemaining(first.dueAt)})`] as [string, string]] : [])
-    ],
+      ? `1 ata aguardando sua manifestação`
+      : `${notices.length} atas aguardando sua manifestação`,
+    badges: [],
+    facts: [],
     summary: summaryLines.join('\n'),
-    disclaimer: 'Dispensar este aviso não registra assinatura nem ciência. A abertura da ata nunca produz manifestação automática.',
+    disclaimer: 'Dispensar este aviso não registra assinatura nem ciência.',
     primaryAction: {label: notices.length === 1 ? 'Abrir ata' : 'Ver atas pendentes', dataAttr: ['data-minute-notice-open', notices.length === 1 ? first.minuteId : '__LIST__']},
     deferAction: {label: 'Ver depois', dataAttr: ['data-minute-notice-dismiss', 'all']}
   };
@@ -364,8 +359,8 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
         bodyHost.innerHTML = `<div class="minute-notice-list">${pendingMinutes.map(n => {
           const dateBr = formatCivilDateBr(n.meetingDate) || 'Sem data';
           const act = n.requiredAction === 'APPROVE_SIGN' ? 'Assinar ata' : 'Registrar ciência';
-          const rem = n.dueAt ? formatMinuteRemaining(n.dueAt) : 'Prazo não iniciado';
-          return `<div class="minute-notice-item"><div><strong>Ata ${esc(n.number)}</strong> · ${esc(dateBr)} · v. ${n.contentRevision}${n.priorVersionManifested ? ' (nova versão)' : ''}<div class="minute-notice-meta">${esc(act)} · ${esc(rem)}${n.authUnavailable ? ' · Permissão indisponível' : ''}</div></div><button type="button" class="secondary-button compact-button" data-minute-notice-open="${esc(n.minuteId)}" data-minute-notice-number="${esc(n.number)}">Abrir ata</button></div>`;
+          const dlPart = n.requiredAction === 'ACKNOWLEDGE' && n.dueAt ? ` · ${formatMinuteRemaining(n.dueAt)}` : '';
+          return `<div class="minute-notice-item"><div><strong>Ata ${esc(n.number)}</strong> · ${esc(dateBr)}<div class="minute-notice-meta">${esc(act)}${esc(dlPart)}${n.authUnavailable ? ' · Permissão indisponível' : ''}</div></div><button type="button" class="secondary-button compact-button" data-minute-notice-open="${esc(n.minuteId)}" data-minute-notice-number="${esc(n.number)}">Abrir ata</button></div>`;
         }).join('')}</div>`;
       }
       dialogEl.addEventListener('click', (e) => {
@@ -378,7 +373,9 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
           const minNum = openBtn.dataset.minuteNoticeNumber || (pendingMinutes.find(x => x.minuteId === minId)?.number || '');
           dismissedMinutesForScope = scope || dismissedScope;
           closeDetailDialog(dialogEl, true);
-          if (minId && minId !== '__LIST__') {
+          if (minId === '__LIST__') {
+            document.dispatchEvent(new CustomEvent('portal:open-institutional-minute', {detail: {mode: 'mine'}}));
+          } else if (minId) {
             document.dispatchEvent(new CustomEvent('portal:open-institutional-minute', {detail: {minuteId: minId, number: minNum}}));
           }
           options.nav?.irPara?.('institutional-governance');

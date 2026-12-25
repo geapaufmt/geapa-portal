@@ -240,7 +240,7 @@ test('bell: minute deep-link renders Abrir ata and dispatches portal:open-instit
 
 test('bell: pendingMinuteNotices opens once per session, resets on account switch, and coordinates with pendingNormNotices', async t=>{
  const dom=buildDOM(),win=dom.window,doc=win.document;
- for(const [key,value] of Object.entries({window:win,document:doc,Node:win.Node,HTMLElement:win.HTMLElement,CustomEvent:win.CustomEvent,KeyboardEvent:win.KeyboardEvent})){
+ for(const [key,value] of Object.entries({window:win,document:doc,Node:win.Node,Element:win.Element,HTMLElement:win.HTMLElement,CustomEvent:win.CustomEvent,KeyboardEvent:win.KeyboardEvent})){
   const previous=Object.getOwnPropertyDescriptor(globalThis,key);
   Object.defineProperty(globalThis,key,{value,configurable:true});
   t.after(()=>previous?Object.defineProperty(globalThis,key,previous):delete globalThis[key]);
@@ -258,7 +258,7 @@ test('bell: pendingMinuteNotices opens once per session, resets on account switc
  await bell.refresh();
  const dlg=doc.getElementById('minutes-pending-dialog');
  a(dlg,'grouped minute pending notice dialog must open');
- a(dlg.textContent.includes('Há 2 atas aguardando sua manifestação'));
+ a(dlg.textContent.includes('2 atas aguardando sua manifestação'));
  a(dlg.textContent.includes('ATA_01'));
  a(dlg.textContent.includes('ATA_02'));
  // Dismiss for session
@@ -280,4 +280,19 @@ test('bell: pendingMinuteNotices opens once per session, resets on account switc
  await new Promise(setImmediate);
  a.equal(openedEvents.length,1);
  a.equal(openedEvents[0].minuteId,m1.minuteId);
+ // Present director notice must NOT show absent-ack deadline as signing deadline
+ const dlgText=dlg.textContent;
+ a(dlgText.includes('ATA_01'));
+ a(!dlgText.includes('Vencimento mais próximo'));
+ a(dlgText.includes('Dispensar este aviso não registra assinatura nem ciência.'));
+ // "Ver atas pendentes" (__LIST__) dispatches { mode: 'mine' }
+ doc.dispatchEvent(new win.Event('portal:act-session-cleared'));
+ scope='SYN:D3:3';
+ doc.dispatchEvent(new win.Event('portal:act-context-ready'));
+ await new Promise(setImmediate);
+ await bell.refresh();
+ doc.getElementById('minutes-pending-dialog').querySelector('[data-minute-notice-open="__LIST__"]').click();
+ await new Promise(setImmediate);
+ a.equal(openedEvents.length,2);
+ a.equal(openedEvents[1].mode,'mine');
 });

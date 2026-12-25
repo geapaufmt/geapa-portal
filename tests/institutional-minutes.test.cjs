@@ -105,17 +105,27 @@ test('1-step confirmation dialogs, myStatus/authUnavailable, deadline badges, ma
    manifestations:[{action:'APPROVE_SIGN',personId:'P1',at:now-3600000,contentRevision:1,reason:'',excerpt:''}]
   }
  };
- const cardHtml=m.minutesCards({revision:1,records:[rInReview],history:[],canCreateMinute:false});
- a(cardHtml.includes('Assinaturas dos presentes: <strong>1/1</strong>'));
- a(cardHtml.includes('Ciências dos ausentes: <strong>0/1</strong>'));
- a(cardHtml.includes('Prazo em andamento'));
- a(cardHtml.includes('permissão de manifestação está indisponível ou expirada'));
+ const sIn=m.minutesCards({revision:1,records:[rInReview],history:[],canCreateMinute:false});
+ a(sIn.includes('Assinaturas dos presentes: <strong>1/1</strong>'));
+ a(sIn.includes('Ciências dos ausentes: <strong>0/1</strong>'));
+ a(sIn.includes('Prazo de ciência em andamento'));
+ a(sIn.includes('permissão de manifestação está indisponível ou expirada'));
+ a(!sIn.includes('não equivale a voto nas deliberações'));
+ // Must NOT display "Prazo de ciência em andamento" while present signatures are incomplete
+ const rIncompletePresent={...rInReview,summary:{...rInReview.summary,presentTotal:2,presentSigned:1}};
+ a(!m.minutesCards({revision:1,records:[rIncompletePresent],history:[]}).includes('Prazo de ciência em andamento'));
+ // Expired absent during IN_REVIEW shows waiting-for-archive copy
+ const rExpInReview={...rInReview,myStatus:{...rInReview.myStatus,state:'NOT_REGISTERED_IN_TIME',needsMyAction:false,authUnavailable:false}};
+ a(m.minutesCards({revision:1,records:[rExpInReview],history:[]}).includes('Prazo de ciência encerrado — aguardando arquivamento'));
  const docHtml=m.minuteDocument(rInReview);
  a(docHtml.includes('Quadro consolidado de manifestações'));
  a(docHtml.includes('Pessoa A'));
  a(docHtml.includes('Pessoa B'));
  a(docHtml.includes('Concluída'));
  a(docHtml.includes('Pendente'));
+ // Consolidated board eliminates duplicated separate signature/ack lists
+ a(!docHtml.includes('<h3>Assinaturas dos presentes</h3>'));
+ a(!docHtml.includes('<h3>Ciências dos ausentes</h3>'));
 
  // Check deadline badges across all states
  for(const [st,expected] of [['EXPIRED','Prazo encerrado'],['COMPLETED_EARLY','Ciências concluídas antes do prazo'],['SUSPENDED','Prazo suspenso por correção'],['NOT_STARTED','Prazo de ciência ainda não iniciado']]){
@@ -214,4 +224,45 @@ test('1-step confirmation dialogs, myStatus/authUnavailable, deadline badges, ma
 
  dispose();
  w.close();
+});
+
+test('stale auto-composition response is discarded when board or date changes in flight',async()=>{
+ const {JSDOM}=require('jsdom');
+ const dom=new JSDOM('<main id="host"></main>',{url:'http://localhost',runScripts:'outside-only'}),w=dom.window,d=w.document;
+ w.HTMLElement.prototype.getClientRects=()=>[{}];
+ w.eval(fs.readFileSync(p.resolve(__dirname,'../dist/dev/assets/act-ui/design-system.mjs'),'utf8').replace(/^export /gm,''));
+ Object.assign(w,w.PortalDesign,{
+  esc:v=>String(v??'').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;'),
+  MAX_DOCUMENT_FILES:6,formatFileSize:b=>Math.ceil((b||0)/1024)+' KiB',
+  computeFileSha256:async()=>'a'.repeat(64),
+  normalizeDriveFileUrl:u=>u,normalizeDriveFolderUrl:()=>null,isDriveFolderUrl:()=>false,
+  fileFields:()=>'',documentaryFields:()=>'',documentaryInput:()=>null,filesDetail:()=>'',documentaryDetails:()=>'',
+  mountDocumentaryFields:()=>({syncAttachedFiles(){},snapshot:()=>null,restore(){},dispose(){}}),
+  shouldOmitDocumentaryEvidence:()=>true,
+  mountFileFields:()=>({input:()=>[],snapshot:()=>[],getRows:()=>[],getPendingBytes:()=>0,setEnabled(){},dispose(){},restore(){}}),
+  mountFileDownloads:()=>()=>{},minuteDrafts:{get(){},set(){},remove(){}},draftScope:()=>'synthetic'
+ });
+ let resolveA,resolveB;
+ w.PortalGeapaApi={apiPost:async(_route,args)=>{
+  const q=JSON.parse(args.payload);
+  if(q.payload?.boardId==='B1')return new Promise(r=>{resolveA=()=>r({ok:true,data:{preview:{composition:{people:[{personId:'OLD',name:'Diretor Antigo'}]}}}});});
+  return new Promise(r=>{resolveB=()=>r({ok:true,data:{preview:{composition:{people:[{personId:'NEW',name:'Diretor Novo'}]}}}});});
+ }};
+ w.eval(fs.readFileSync(p.resolve(__dirname,'../dist/dev/assets/act-ui/institutional-minutes.mjs'),'utf8').replace(/^import .*;$/gm,'').replace(/^export /gm,''));
+ const dispose=w.mountMinutes(d.querySelector('#host'),{routineDraftSaveEnabled:true,revision:1,canEdit:true,canCreateMinute:true,boards:[{id:'B1',name:'Gestão A'},{id:'B2',name:'Gestão B'}],records:[],history:[]},async()=>true);
+ d.querySelector('[data-minute-new]').click();
+ const f=d.querySelector('[data-minute-form]');
+ f.elements.boardId.value='B1';f.elements.meetingDate.value='2026-11-04';
+ d.querySelector('[data-minute-composition]').click();
+ // Change selection BEFORE slow B1 returns
+ f.elements.boardId.value='B2';
+ f.elements.boardId.dispatchEvent(new w.Event('change',{bubbles:true}));
+ d.querySelector('[data-minute-composition]').click();
+ // Resolve B2 first, then stale B1 arrives late!
+ resolveB();await new Promise(r=>setImmediate(r));
+ resolveA();await new Promise(r=>setImmediate(r));
+ const rosterHtml=d.querySelector('[data-minute-roster]').innerHTML;
+ a(rosterHtml.includes('Diretor Novo'),'must render latest board roster');
+ a(!rosterHtml.includes('Diretor Antigo'),'must discard stale board roster');
+ dispose();w.close();
 });

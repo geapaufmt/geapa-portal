@@ -49,11 +49,13 @@ function navigateParameters(tab:ParameterCategory){
 let governanceSession=0;
 let governanceTab:GovernanceSection='procedures',archiveCollection:ArchiveCollection='completed';
 let pendingOpenMinute:{minuteId:string;number?:string}|null=null;
+let pendingOpenMinutesMine=false;
 const governanceFilters=new Map<string,GovernanceQuery>();
 const filterKey=()=>governanceTab==='archive'?'archive-'+archiveCollection:governanceTab;
 function governanceQuery(){return scopedQuery(governanceTab,archiveCollection,governanceFilters.get(filterKey())||emptyGovernanceQuery());}
-function resetGovernance(){governanceTab='procedures';archiveCollection='completed';governanceFilters.clear();}
+function resetGovernance(){governanceTab='procedures';archiveCollection='completed';pendingOpenMinute=null;pendingOpenMinutesMine=false;governanceFilters.clear();}
 function restoreGovernanceNavigation(){
+ if(pendingOpenMinutesMine){governanceTab='minutes';governanceFilters.set('minutes',{...emptyGovernanceQuery(),bucket:'mine',page:1});pendingOpenMinutesMine=false;return;}
  if(pendingOpenMinute){governanceTab='minutes';return;}
  const state=window.history?.state;
  const same=state?.governanceSession===governanceSession;
@@ -308,8 +310,22 @@ if(typeof document!=='undefined'){
   navigateGovernance(state?.governanceTab&&Object.hasOwn(governanceSections,state.governanceTab)?state.governanceTab:'procedures',state?.archiveCollection&&Object.hasOwn(archiveCollections,state.archiveCollection)?state.archiveCollection:'completed',false);
  });
  document.addEventListener('portal:open-institutional-minute',event=>{
-  const d=(event as CustomEvent<{minuteId?:string;number?:string}>).detail;
+  const d=(event as CustomEvent<{minuteId?:string;number?:string;mode?:string}>).detail;
+  if(d?.mode==='mine'){
+   pendingOpenMinute=null;
+   governanceFilters.set('minutes',{...emptyGovernanceQuery(),bucket:'mine',page:1});
+   if(section()==='governance'){
+    pendingOpenMinutesMine=false;
+    if(governanceTab!=='minutes')navigateGovernance('minutes',archiveCollection);
+    else void load();
+   }else{
+    pendingOpenMinutesMine=true;
+    governanceTab='minutes';
+   }
+   return;
+  }
   if(!d?.minuteId||!/^GOV_[a-f0-9]{32}$/.test(d.minuteId))return;
+  pendingOpenMinutesMine=false;
   pendingOpenMinute={minuteId:d.minuteId,...(d.number?{number:d.number}:{})};
   if(section()==='governance'){
    if(governanceTab!=='minutes')navigateGovernance('minutes',archiveCollection);

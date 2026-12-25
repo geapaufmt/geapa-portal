@@ -48,6 +48,11 @@ test('governance route isolates readers, pagination, components, history and key
  assert.ok(mineBtn);mineBtn.click();await tick();
  assert.equal(calls.at(-1).bucket,'mine');
  await select('records');assert.ok(d.querySelector('[data-governance-card]'));assert.equal(d.querySelector('[data-minute-card]'),null);
+ d.dispatchEvent(new w.CustomEvent('portal:open-institutional-minute',{detail:{mode:'mine'}}));await tick();
+ assert.equal(tab('minutes').getAttribute('aria-selected'),'true');
+ assert.equal(calls.at(-1).section,'minutes');
+ assert.equal(calls.at(-1).bucket,'mine');
+ await select('records');assert.ok(d.querySelector('[data-governance-card]'));
  await select('archive');assert.equal(calls.at(-1).bucket,'completed');assert.equal(d.querySelector('[data-procedure-action]'),null);
  const choice=d.querySelector('[data-governance-collection]');choice.value='minutes';choice.dispatchEvent(new w.Event('change',{bubbles:true}));await tick();
  assert.equal(calls.at(-1).bucket,'archived');assert.ok(d.querySelector('[data-minute-card]'));assert.equal(d.querySelector('[data-minute-new]'),null);
