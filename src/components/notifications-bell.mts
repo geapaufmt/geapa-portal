@@ -719,6 +719,7 @@ export function setupNotificationsBell(options: NotificationsBellOptions = {}) {
   document.addEventListener('portal:act-context-ready', update);
   document.addEventListener('portal:notifications-refresh', () => { if (scope && !document.hidden) void refresh(); });
   document.addEventListener('portal:document-manifestations-updated', () => { if (scope && !document.hidden) syncNormNoticeDialog(); });
+  document.addEventListener('portal:document-manifestations-dialog-closed', () => { if (scope && !document.hidden) syncNormNoticeDialog(); });
   const refreshVisible = () => { if (!document.hidden) void refresh(); };
   document.addEventListener('visibilitychange', refreshVisible);
   window.setInterval(refreshVisible, 300000);

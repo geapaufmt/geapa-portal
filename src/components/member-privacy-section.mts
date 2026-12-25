@@ -513,6 +513,7 @@ export function mountMemberPrivacySection(
   const headingText = options.heading || 'Privacidade e Meus Dados';
   const isCurrent = options.isCurrent || (() => true);
   const startGen = privacyCacheGeneration;
+  let liveGen = startGen;
   let active = true;
   let loading = false;
   let latestData: PrivacySelfSummary | null = null;
@@ -527,7 +528,7 @@ export function mountMemberPrivacySection(
   section.innerHTML = `${titleHtml}<p class="section-note">Carregando controles…</p>`;
   target.append(section);
 
-  const valid = () => active && startGen === privacyCacheGeneration && isCurrent() && target.contains(section);
+  const valid = () => active && liveGen === privacyCacheGeneration && isCurrent() && target.contains(section);
   const host = globalThis as unknown as {
     PortalDevContext?: { identityScope?: string | null };
     PortalGeapaConfig?: { firebase?: { projectId?: string } };
@@ -709,8 +710,19 @@ export function mountMemberPrivacySection(
           confirmPhoneBtn.disabled = false;
           return;
         }
+        const feedbackText = answer.reconciledPrior ? 'Confirmação pendente reconciliada.' : 'Telefone confirmado pelo titular.';
+        latestData = {
+          ...data,
+          subject: { ...data.subject, phoneConfirmationStatus: 'CONFIRMED' },
+          communicationPreferences: { ...data.communicationPreferences, canUsePhoneWhatsapp: true }
+        };
+        section.innerHTML = renderMemberPrivacyHtml(latestData, focusPending ? 'privacidade' : '', latestRequestsState, { scope, showHeader, heading: headingText });
+        bindHandlers();
+        setFeedback(feedbackText);
+        clearPrivacySelfCache();
+        liveGen = privacyCacheGeneration;
         document.dispatchEvent(new CustomEvent('portal:privacy-self-updated', { detail: { scope: 'phone', data: answer.data } }));
-        await load(answer.reconciledPrior ? 'Confirmação pendente reconciliada.' : 'Telefone confirmado pelo titular.', true);
+        await load(feedbackText, true);
         await options.onProfileSync?.();
       } catch {
         if (valid()) {
@@ -905,13 +917,10 @@ export function mountMemberPrivacySection(
   const onRefreshEvent = () => {
     clearPrivacySelfCache();
     if (active && isCurrent() && target.contains(section)) {
-      // Refresh on the new generation so cache stays clean after profile/document updates.
-      const prevGen = privacyCacheGeneration;
-      if (startGen === prevGen) void load('', true);
-      else void mountRefresh();
+      liveGen = privacyCacheGeneration;
+      void mountRefresh();
     }
   };
-  let liveGen = startGen;
   const isLiveValid = () => active && liveGen === privacyCacheGeneration && isCurrent() && target.contains(section);
   async function mountRefresh() {
     liveGen = privacyCacheGeneration;

@@ -592,7 +592,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
         sessao.portalAtivo !== false && hasAnyProfile(sessao, route.perfisPermitidos) && routeFeatureEnabled(route) &&
         ['UNCHECKED', 'CHECKING', 'UNAVAILABLE', 'SESSION_EXPIRED'].indexOf(editorial.getAccessStatus()) >= 0 &&
         !routes.some(function(item) { return item.id === route.id; })) routes.push(route);
-    if(global.PortalAdminNavigation)routes=global.PortalAdminNavigation.sideRoutes(routes,ROTAS_PORTAL,r=>routeFeatureEnabled(r)&&resolveRouteAccess(sessao,r).ok,global.PortalAdminNavigation.isDirector());
+    if(global.PortalAdminNavigation)routes=global.PortalAdminNavigation.sideRoutes(routes,ROTAS_PORTAL,r=>routeFeatureEnabled(r)&&resolveRouteAccess(sessao,r).ok&&(!r.id.startsWith('institutional-')||!!global.PortalDevContext?.act?.board||!!global.PortalDevContext?.act?.institutionalOnly||(global.PortalDevContext?.act?.navigation?.validUntil>Date.now()&&global.PortalDevContext?.act?.navigation?.routes?.[r.id]===true)),global.PortalAdminNavigation.isDirector());
     return routes.sort(ordenarRotas);
   }
 

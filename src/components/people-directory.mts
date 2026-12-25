@@ -205,7 +205,9 @@ export function peopleDetail(p:DirectoryPerson):string {
     ['Curso',academic.course?.name||academic.course?.shortName||'Não informado'],
     ...(academic.course?.academicUnit?[['Unidade acadêmica',academic.course.academicUnit] as [string,string]]:[]),
     ['Semestre de ingresso na instituição',academic.institutionEntrySemester||'Não informado'],
-    ['Período acadêmico atual',academic.currentAcademicPeriod?.label||'Não disponível']
+    ['Semestre letivo de referência',academic.currentAcademicPeriod?.referenceSemester||'Não disponível'],
+    ['Período estimado desde o ingresso',academic.currentAcademicPeriod?.label||'Não disponível'],
+    ...(p.entryDate?[['Data de entrada no GEAPA',date(p.entryDate)] as [string,string]]:[])
    ])+(p.rgaConsultationAvailable===true?`<div data-person-rga-root>${renderRgaPanel({status:'idle'})}</div>`:''))
   :(p.rgaConsultationAvailable===true?detailSection('Consulta controlada de RGA',`<div data-person-rga-root>${renderRgaPanel({status:'idle'})}</div>`):'');
 

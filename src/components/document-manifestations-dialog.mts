@@ -117,7 +117,7 @@ export function modeBadgeMeta(mode: ManifestationDocView['mode']): { label: stri
 function safeDocUrl(raw: string | undefined): string {
   const s = String(raw || '').trim();
   if (!s) return '';
-  if (/^https:\/\/[^\s]+$/i.test(s) || /^#\/[A-Za-z0-9/_-]+$/.test(s)) return s;
+  if (/^https:\/\/[^\s]+$/i.test(s) || /^#\/[A-Za-z0-9/_-]+$/.test(s) || /^\/documentos\/[A-Za-z0-9._-]+\.pdf$/i.test(s)) return s;
   return '';
 }
 
@@ -331,6 +331,9 @@ export function createDocumentManifestationController({
         detail: { status: lastStatus, blocked: false }
       }));
     }
+    document.dispatchEvent(new CustomEvent('portal:document-manifestations-dialog-closed', {
+      detail: { status: lastStatus }
+    }));
   }
 
   function closeModal() {
