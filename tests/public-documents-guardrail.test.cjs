@@ -117,3 +117,22 @@ test('Visitor #/configuracoes hides #estado-acesso BLOCKED banner and #personal-
   a.ok(css.includes('#portal-app[data-route-id="configuracoes"][data-route-public="true"] #estado-acesso[data-state="BLOCKED"]'));
   a.match(css, /#personal-toggle\s*\{[^}]*--geapa-border-control/);
 });
+
+test('Both public-pages normalization layers preserve same-origin /documentos/*.pdf URLs', () => {
+  const svcSrc = fs.readFileSync(path.join(ROOT, 'src/services/public-pages.mjs'), 'utf8');
+  const cmpSrc = fs.readFileSync(path.join(ROOT, 'src/components/public-pages.mts'), 'utf8');
+  a.ok(svcSrc.includes('function isPublicDocUrl('));
+  a.ok(!svcSrc.includes("candidateUrl.startsWith('https://')"));
+  a.ok(cmpSrc.includes('function isPublicDocUrl('));
+  a.ok(!cmpSrc.includes("candidateUrl.startsWith('https://')"));
+  a.ok(cmpSrc.includes('^\\/documentos\\/[a-z0-9._-]+\\.pdf$'));
+});
+
+test('notifications-bell defers dialog sync via setTimeout and member-privacy-section keeps reqGen + queuedRefresh', () => {
+  const bellSrc = fs.readFileSync(path.join(ROOT, 'src/components/notifications-bell.mts'), 'utf8');
+  a.match(bellSrc, /portal:document-manifestations-dialog-closed[\s\S]{0,120}setTimeout/);
+  const privSrc = fs.readFileSync(path.join(ROOT, 'src/components/member-privacy-section.mts'), 'utf8');
+  a.ok(privSrc.includes('let queuedRefresh = false;'));
+  a.ok(privSrc.includes('const reqGen = privacyCacheGeneration;'));
+  a.ok(privSrc.includes('const isReqValid = () => active && reqGen === privacyCacheGeneration'));
+});

@@ -876,6 +876,8 @@ export function mountMemberPrivacySection(
     }
   }
 
+  let queuedRefresh = false;
+
   async function load(statusMessage = '', forceRefresh = false): Promise<void> {
     if (loading || !valid()) return;
     if (!host.PortalGeapaApi?.apiGet) {
@@ -883,10 +885,12 @@ export function mountMemberPrivacySection(
       return;
     }
     loading = true;
+    const reqGen = privacyCacheGeneration;
+    const isReqValid = () => active && reqGen === privacyCacheGeneration && isCurrent() && target!.contains(section);
     const sessionKey = currentSessionKey();
     try {
       const { summaryAnswer: answer, requestsState } = await fetchPayload(sessionKey, forceRefresh);
-      if (!valid()) return;
+      if (!isReqValid()) return;
       if (!answer?.ok || !answer.data) {
         if (answer?.errorCode === 'PILOT_DISABLED') {
           section.innerHTML = `${titleHtml}${callout({ tone: statusToneFor('OPEN', 'common'), title: 'Autogestão de privacidade desativada neste ambiente', message: 'Os controles autônomos de privacidade ainda não estão habilitados neste ambiente. Para solicitações de direitos do titular (LGPD, art. 18), entre em contato pelo canal oficial secretaria.geapaufmt@gmail.com.' })}`;
@@ -906,29 +910,41 @@ export function mountMemberPrivacySection(
         targetEl.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
       }
     } catch {
-      if (valid()) {
+      if (isReqValid()) {
         section.innerHTML = `${titleHtml}<p class="section-note">Consulta aos controles de privacidade temporariamente indisponível.</p>`;
       }
     } finally {
       loading = false;
+      if (queuedRefresh && active && isCurrent() && target!.contains(section)) {
+        queuedRefresh = false;
+        void mountRefresh();
+      }
     }
   }
 
   const onRefreshEvent = () => {
     clearPrivacySelfCache();
-    if (active && isCurrent() && target.contains(section)) {
-      liveGen = privacyCacheGeneration;
-      void mountRefresh();
-    }
-  };
-  const isLiveValid = () => active && liveGen === privacyCacheGeneration && isCurrent() && target.contains(section);
-  async function mountRefresh() {
+    if (!active || !isCurrent() || !target!.contains(section)) return;
     liveGen = privacyCacheGeneration;
-    if (!isLiveValid() || loading || !host.PortalGeapaApi?.apiGet) return;
+    if (loading) {
+      queuedRefresh = true;
+      return;
+    }
+    void mountRefresh();
+  };
+  async function mountRefresh() {
+    if (!active || !isCurrent() || !target!.contains(section) || !host.PortalGeapaApi?.apiGet) return;
+    if (loading) {
+      queuedRefresh = true;
+      return;
+    }
     loading = true;
+    const reqGen = privacyCacheGeneration;
+    liveGen = reqGen;
+    const isReqValid = () => active && reqGen === privacyCacheGeneration && isCurrent() && target!.contains(section);
     try {
       const { summaryAnswer: answer, requestsState } = await fetchPayload(currentSessionKey(), true);
-      if (!isLiveValid()) return;
+      if (!isReqValid()) return;
       if (answer?.ok && answer.data) {
         latestData = answer.data as PrivacySelfSummary;
         latestRequestsState = requestsState;
@@ -937,6 +953,10 @@ export function mountMemberPrivacySection(
       }
     } finally {
       loading = false;
+      if (queuedRefresh && active && isCurrent() && target!.contains(section)) {
+        queuedRefresh = false;
+        void mountRefresh();
+      }
     }
   }
   document.addEventListener('portal:document-manifestations-updated', onRefreshEvent);

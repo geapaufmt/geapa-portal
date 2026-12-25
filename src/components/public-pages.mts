@@ -245,6 +245,7 @@ function sanitizeUrl(v: unknown, imageOnly = false): string {
   const u = String(v ?? '').trim();
   if (/[\u0000-\u0020\u007f<>"'\\]/.test(u)) return '';
   if (!imageOnly && /^#\/[a-z0-9/-]+(?:\?[a-z0-9=&_-]+)?$/i.test(u)) return u;
+  if (!imageOnly && /^\/documentos\/[a-z0-9._-]+\.pdf$/i.test(u)) return u;
   if (imageOnly) {
     return /^https:\/\/firebasestorage\.googleapis\.com(?::443)?(?:[/?#]|$)/i.test(u) && !/^https:\/\/[^/]*@/i.test(u)
       ? u.slice(0, 2000)
@@ -398,12 +399,16 @@ function parseStructuredContent(raw: unknown): PublicDocumentStructuredContent |
   });
 }
 
+function isPublicDocUrl(u: string): boolean {
+  return u.startsWith('https://') || /^\/documentos\/[a-z0-9._-]+\.pdf$/i.test(u);
+}
+
 function parsePublicDocumentVersion(raw: unknown, category = 'NORMATIVE'): PublicDocumentVersion | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
   const record = raw as Record<string, unknown>;
   const versionId = sanitizeText(record['versionId'], 80);
   const candidateUrl = sanitizeUrl(record['publicUrl'], false);
-  const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
+  const publicUrl = isPublicDocUrl(candidateUrl) ? candidateUrl : '';
   const structuredContent = category !== 'NORMATIVE' ? parseStructuredContent(record['structuredContent']) : null;
   if (!versionId || (!publicUrl && !(category !== 'NORMATIVE' && structuredContent))) return null;
   const sha = /^[a-f0-9]{64}$/.test(String(record['officialSha256'] || '')) ? String(record['officialSha256']) : '';
@@ -449,7 +454,7 @@ export function parsePublicDocument(raw: unknown): PublicDocumentItem | null {
   const documentCategory = ['NORMATIVE', 'POLICY', 'GUIDANCE', 'REFERENCE'].includes(rawCat) ? rawCat : 'NORMATIVE';
   const structuredContent = documentCategory !== 'NORMATIVE' ? parseStructuredContent(record['structuredContent']) : null;
   const candidateUrl = sanitizeUrl(record['publicUrl'], false);
-  const publicUrl = candidateUrl.startsWith('https://') ? candidateUrl : '';
+  const publicUrl = isPublicDocUrl(candidateUrl) ? candidateUrl : '';
   if (!id || (!publicUrl && !(documentCategory !== 'NORMATIVE' && structuredContent))) return null;
   const year = Number(record['year']);
   if (!Number.isInteger(year) || year < 1900 || year > 2200) return null;
