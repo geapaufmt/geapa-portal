@@ -1,5 +1,4 @@
-import {bindCorrections} from './profile-corrections.mjs';
-import {DEFAULT_ACADEMIC_ID_LABEL,SEMESTER_REVIEW_STATUS_LABELS,resolveAcademicIdLabel} from '../services/profile-fields.mjs';
+import {bindCorrections,DEFAULT_ACADEMIC_ID_LABEL,SEMESTER_REVIEW_STATUS_LABELS,resolveAcademicIdLabel} from './profile-corrections.mjs';
 // Preserve the existing Meu perfil sections and Editar perfil / Salvar alterações
 // interaction. Only the DTO and writer behind that flow are canonical.
 const escape=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

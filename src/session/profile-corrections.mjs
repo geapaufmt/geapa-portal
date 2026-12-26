@@ -1,6 +1,27 @@
 // Reuse the existing profile-correction dialog; commands never accept a person
 // selector for SELF. The server supplies the fields, state and shown revisions.
-import {CONTESTATION_EVIDENCE_OPTIONS,DEFAULT_ACADEMIC_ID_LABEL,resolveAcademicIdLabel} from '../services/profile-fields.mjs';
+export const DEFAULT_ACADEMIC_ID_LABEL='Código de identificação acadêmica';
+export const CONTESTATION_EVIDENCE_OPTIONS=Object.freeze([
+ {value:'ACADEMIC_DECLARATION',label:'Declaração acadêmica / comprovante de matrícula'},
+ {value:'ACADEMIC_TRANSCRIPT',label:'Histórico escolar'},
+ {value:'LEAVE_OR_RETURN_PROOF',label:'Comprovante de trancamento ou retorno'},
+ {value:'EQUIVALENT_ACADEMIC_PROOF',label:'Outro comprovante acadêmico equivalente'}
+]);
+export const SEMESTER_REVIEW_STATUS_LABELS=Object.freeze({
+ NONE:'Sem contestação',
+ PENDING_CONTESTATION:'Contestação pendente',
+ APPROVED_OVERRIDE:'Corrigido por contestação deferida',
+ REJECTED:'Contestação indeferida'
+});
+export function resolveAcademicIdLabel(source){
+ if(typeof source==='string'&&source.trim())return source.trim();
+ if(source&&typeof source==='object'){
+  if(typeof source.academicIdLabel==='string'&&source.academicIdLabel.trim())return source.academicIdLabel.trim();
+  if(source.academicIdMeta&&typeof source.academicIdMeta.label==='string'&&source.academicIdMeta.label.trim())return source.academicIdMeta.label.trim();
+  if(typeof source.label==='string'&&source.label.trim())return source.label.trim();
+ }
+ return DEFAULT_ACADEMIC_ID_LABEL;
+}
 const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 export const correctionLabels={displayName:'Nome completo',givenNames:'Nome(s)',familyNames:'Sobrenome(s)',cpf:'CPF',rga:DEFAULT_ACADEMIC_ID_LABEL,birthDate:'Data de nascimento',countryCode:'País de origem',courseId:'Curso',entrySemester:'Semestre de ingresso acadêmico',academicSemester:'Semestre acadêmico'};
 const evidenceLabelMap=Object.fromEntries(CONTESTATION_EVIDENCE_OPTIONS.map(o=>[o.value,o.label]));

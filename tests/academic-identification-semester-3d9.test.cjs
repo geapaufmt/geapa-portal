@@ -206,3 +206,19 @@ test('Portal Decision 09: profile corrections labels & formatting, admin self-de
     assert.ok(!/#[0-9a-fA-F]{6}\b/.test(content), `Raw hex color found in ${rel}`);
   }
 });
+
+test('Portal built-bundle guardrail: dist/prod profile.mjs and profile-corrections.mjs resolve cleanly without ../services/ imports', async () => {
+  const pf = await loadEsm('src/services/profile-fields.mjs');
+  const builtCorr = await loadEsm('dist/prod/assets/physical-560120e5c1fbb33e/profile-corrections.mjs');
+  const builtProf = await loadEsm('dist/prod/assets/physical-560120e5c1fbb33e/profile.mjs');
+  assert.equal(typeof builtCorr.renderCorrections, 'function');
+  assert.equal(typeof builtProf.renderProfile, 'function');
+  assert.equal(builtCorr.DEFAULT_ACADEMIC_ID_LABEL, pf.DEFAULT_ACADEMIC_ID_LABEL);
+  assert.deepEqual(builtCorr.CONTESTATION_EVIDENCE_OPTIONS, pf.CONTESTATION_EVIDENCE_OPTIONS);
+  assert.deepEqual(builtCorr.SEMESTER_REVIEW_STATUS_LABELS, pf.SEMESTER_REVIEW_STATUS_LABELS);
+  assert.equal(builtCorr.resolveAcademicIdLabel(null), pf.resolveAcademicIdLabel(null));
+  const distProfSrc = fs.readFileSync(path.join(PORTAL, 'dist/prod/assets/physical-560120e5c1fbb33e/profile.mjs'), 'utf8');
+  const distCorrSrc = fs.readFileSync(path.join(PORTAL, 'dist/prod/assets/physical-560120e5c1fbb33e/profile-corrections.mjs'), 'utf8');
+  assert.ok(!distProfSrc.includes('../services/profile-fields.mjs'));
+  assert.ok(!distCorrSrc.includes('../services/profile-fields.mjs'));
+});
