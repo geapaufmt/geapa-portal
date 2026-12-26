@@ -12,7 +12,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
-const PORTAL = 'C:\\GEAPA-NOVO\\repos\\geapa-portal-p7-revisao-vigencia';
+const PORTAL = path.resolve(__dirname, '..');
 
 async function loadEsm(relPath) {
   return import(pathToFileURL(path.join(PORTAL, relPath)).href);
