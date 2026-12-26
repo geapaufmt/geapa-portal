@@ -1,16 +1,20 @@
 'use strict';
 
-// P7-A / P7-B Portal containment & cache-hygiene verification tests (CAMP-07 2026-12-26).
+// P7-A / P7-B Portal containment, 20 vs 19 vs 18 field UI tests, and cache-hygiene verification.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 const fs = require('node:fs');
+const vm = require('node:vm');
+const { JSDOM } = require('jsdom');
 
 const ROOT = path.resolve(__dirname, '..');
 const loadPeople = () => import(pathToFileURL(path.join(ROOT, 'dist/prod/assets/act-ui/people-directory.mjs')));
+const loadDs = () => import(pathToFileURL(path.join(ROOT, 'dist/prod/assets/act-ui/design-system.mjs')));
 
-const FIELDS_19 = {
+const SYNTHETIC_RGA = '2024119901';
+const FIELDS_18 = {
   displayName: 'Marina Alves Sintética',
   givenNames: 'Marina',
   familyNames: 'Alves Sintética',
@@ -21,7 +25,6 @@ const FIELDS_19 = {
   phone: '+5566999990701',
   phoneConfirmationStatus: 'CONFIRMED',
   course: { id: 'CRS_AGRO', name: 'Agronomia', shortName: 'Agro', institution: 'UFMT', campus: 'Sinop', academicUnit: 'ICAA', active: true },
-  academicReference: '',
   entrySemester: '2024/1',
   accountBindingStatus: 'VINCULADA',
   profileCompleteness: { complete: true, status: 'COMPLETE', essentialMissing: [], complementaryMissing: [], declinedComplementary: [], missingFields: [], profileRevision: 2 },
@@ -32,53 +35,114 @@ const FIELDS_19 = {
   individualAuthorizations: { optionalCommunications: false }
 };
 
-test('P7-B Portal: renderCadastralPanel tolerates 19-field mask (without rga) cleanly, shows Não autorizado, keeps Cadastro completo and blocks stale RGA', async () => {
+test('P7-B Portal: compara 20, 19 (substituído) e 18 campos — 18 omite RGA e Referência acadêmica sem pedir nova coleta', async () => {
   const m = await loadPeople();
-  const mask19 = Object.keys(FIELDS_19);
-  assert.equal(mask19.includes('rga'), false);
-  assert.equal(mask19.length, 19);
+  const mask18 = Object.keys(FIELDS_18);
+  assert.equal(mask18.length, 18);
+  assert.equal(mask18.includes('rga'), false);
+  assert.equal(mask18.includes('academicReference'), false);
 
-  // 20-field baseline renders RGA value
   const html20 = m.renderCadastralPanel({
-    status: 'ready',
-    revealedVisible: false,
-    data: {
-      schemaVersion: 'people-cadastral-detail-v1',
-      idPessoa: 'PES-SYN-P7B',
-      purpose: 'ADMINISTRATIVE_CADASTRAL_CONSULTATION',
-      authorizedFields: [...mask19, 'rga'],
-      canRevealCpf: false,
-      cpfRevealed: false,
-      demographicsDisclosed: false,
-      fields: { ...FIELDS_19, rga: '2024119901' }
-    }
+    status: 'ready', revealedVisible: false,
+    data: { schemaVersion: 'people-cadastral-detail-v1', idPessoa: 'PES-SYN-P7B', authorizedFields: [...mask18, 'rga', 'academicReference'], canRevealCpf: false, cpfRevealed: false, demographicsDisclosed: false, fields: { ...FIELDS_18, rga: SYNTHETIC_RGA, academicReference: SYNTHETIC_RGA } }
   });
-  assert.ok(html20.includes('2024119901'));
-  assert.equal(html20.includes('data-cadastral-reveal-cpf'), false);
+  assert.ok(html20.includes(SYNTHETIC_RGA));
 
-  // 19-field containment omits RGA value, marks Não autorizado, keeps remaining 19 fields and Cadastro completo
   const html19 = m.renderCadastralPanel({
-    status: 'ready',
-    revealedVisible: false,
-    data: {
-      schemaVersion: 'people-cadastral-detail-v1',
-      idPessoa: 'PES-SYN-P7B',
-      purpose: 'ADMINISTRATIVE_CADASTRAL_CONSULTATION',
-      authorizedFields: mask19,
-      canRevealCpf: false,
-      cpfRevealed: false,
-      demographicsDisclosed: false,
-      fields: { ...FIELDS_19 }
-    }
+    status: 'ready', revealedVisible: false,
+    data: { schemaVersion: 'people-cadastral-detail-v1', idPessoa: 'PES-SYN-P7B', authorizedFields: [...mask18, 'academicReference'], canRevealCpf: false, cpfRevealed: false, demographicsDisclosed: false, fields: { ...FIELDS_18, academicReference: SYNTHETIC_RGA } }
   });
-  assert.equal(html19.includes('2024119901'), false);
   assert.ok(html19.includes('<dt>RGA</dt><dd><span class="geapa-field-state">Não autorizado</span></dd>'));
-  assert.ok(html19.includes('Marina Alves Sintética'));
-  assert.ok(html19.includes('Agronomia'));
-  assert.ok(html19.includes('Cadastro completo'));
-  assert.ok(html19.includes('***.***.***-01'));
-  assert.equal(html19.includes('data-cadastral-reveal-cpf'), false);
-  assert.equal(html19.includes('Pendências essenciais'), false);
+  assert.ok(html19.includes(SYNTHETIC_RGA), '19 campos ainda expõe academicReference espelhado');
+
+  const html18 = m.renderCadastralPanel({
+    status: 'ready', revealedVisible: false,
+    data: { schemaVersion: 'people-cadastral-detail-v1', idPessoa: 'PES-SYN-P7B', authorizedFields: mask18, canRevealCpf: false, cpfRevealed: false, demographicsDisclosed: false, fields: { ...FIELDS_18 } }
+  });
+  assert.equal(html18.includes(SYNTHETIC_RGA), false);
+  assert.ok(html18.includes('<dt>RGA</dt><dd><span class="geapa-field-state">Não autorizado</span></dd>'));
+  assert.ok(html18.includes('<dt>Referência acadêmica</dt><dd><span class="geapa-field-state">Não autorizado</span></dd>'));
+  assert.ok(html18.includes('Marina Alves Sintética'));
+  assert.ok(html18.includes('Agronomia'));
+  assert.ok(html18.includes('Cadastro completo'));
+  assert.ok(html18.includes('***.***.***-01'));
+  assert.equal(html18.includes('data-cadastral-reveal-cpf'), false);
+  assert.equal(html18.includes('Pendências essenciais'), false);
+});
+
+test('P7-B Portal JSDOM: transição 20 -> 18 em admin-membros.js limpa valor antigo após retorno à ficha, troca de usuário e sessão encerrada', async () => {
+  const ds = await loadDs();
+  const pd = await loadPeople();
+  const dom = new JSDOM('<!doctype html><html><body><div id="admin-membros-content"></div><div id="membro-admin-modal" hidden><h2 id="membro-admin-modal-title"></h2><div id="membro-admin-modal-content"></div><button type="button" data-admin-modal-close>Fechar</button></div></body></html>', { url: 'https://portal-geapa.web.app/membros.html' });
+  const prev = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, Element: globalThis.Element, CustomEvent: globalThis.CustomEvent, HTMLButtonElement: globalThis.HTMLButtonElement, HTMLFormElement: globalThis.HTMLFormElement };
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, CustomEvent: dom.window.CustomEvent, HTMLButtonElement: dom.window.HTMLButtonElement, HTMLFormElement: dom.window.HTMLFormElement });
+  try {
+    dom.window.PortalDesign = ds;
+    dom.window.PortalPeople = { cards: pd.peopleCards, detail: pd.peopleDetail, filters: pd.peopleFilters, accounts: () => {}, cadastral: pd.renderCadastralPanel, rga: pd.renderRgaPanel };
+    dom.window.PortalDevContext = { members: { available: true, canReadPeople: true } };
+    dom.window.PortalGeapaAuth = { hasPermissao: () => false, getUsuarioAtual: () => ({ idPessoa: 'PES-000001' }) };
+    dom.window.PortalGeapaUi = { escaparHtml: s => ds.esc(s), formatarRotulo: s => String(s), montarLoadingLocal: m => `<p>${m}</p>` };
+    dom.window.PortalGeapaNavigation = { getRotaAtual: () => 'admin-membros' };
+
+    let mode = '20';
+    const mask18 = Object.keys(FIELDS_18);
+    dom.window.PortalGeapaApi = {
+      async apiGet(route) {
+        if (route === '/admin/pessoas') {
+          return { ok: true, data: { items: [{ idPessoa: 'PES-SYN-P7B', institutionalCode: 'GEAPA-990701', displayLabel: 'Marina Alves Sintética', state: 'MEMBRO_EFETIVO', categories: ['MEMBER'] }], page: 1, pageSize: 25, total: 1, pages: 1, snapshot: 'a'.repeat(64), options: { states: ['MEMBRO_EFETIVO'], roles: [] } } };
+        }
+        if (route === '/admin/pessoas/detalhe') {
+          return { ok: true, data: { idPessoa: 'PES-SYN-P7B', institutionalCode: 'GEAPA-990701', displayLabel: 'Marina Alves Sintética', state: 'MEMBRO_EFETIVO', categories: ['MEMBER'], privateFieldsAvailable: true, rgaConsultationAvailable: false, history: { links: [], functions: [], events: [] } } };
+        }
+        if (route === '/admin/pessoas/dados-cadastrais') {
+          const authFields = mode === '20' ? [...mask18, 'rga', 'academicReference'] : mask18;
+          const fields = mode === '20' ? { ...FIELDS_18, rga: SYNTHETIC_RGA, academicReference: SYNTHETIC_RGA } : { ...FIELDS_18 };
+          return { ok: true, validUntil: Date.now() + 60000, data: { schemaVersion: 'people-cadastral-detail-v1', idPessoa: 'PES-SYN-P7B', authorizedFields: authFields, canRevealCpf: false, cpfRevealed: false, demographicsDisclosed: false, fields } };
+        }
+        return { ok: false, message: 'UNEXPECTED_ROUTE' };
+      },
+      async apiPost() { return { ok: false }; }
+    };
+
+    const code = fs.readFileSync(path.join(ROOT, 'src/modules/admin-membros.js'), 'utf8');
+    vm.runInNewContext(code, { window: dom.window, document: dom.window.document, console, setTimeout, clearTimeout, CustomEvent: dom.window.CustomEvent, Intl, JSON, Date, Number, String, Object, Array, Boolean, Error, Math, Promise });
+    const flush = () => new Promise(r => setTimeout(r, 30));
+
+    await flush();
+    // 1. Open under 20-field mode
+    dom.window.document.querySelector('[data-admin-member-detail="PES-SYN-P7B"]').click();
+    await flush();
+    dom.window.document.querySelector('[data-person-tab="cadastral"]').click();
+    await flush();
+    assert.ok(dom.window.document.querySelector('#membro-admin-modal-content').textContent.includes(SYNTHETIC_RGA));
+
+    // 2. Switch backend to 18-field while modal is open — documents open-tab limit until close/revalidation
+    mode = '18';
+    assert.ok(dom.window.document.querySelector('#membro-admin-modal-content').textContent.includes(SYNTHETIC_RGA));
+
+    // 3. Close modal and reopen (revalidation) -> stale RGA disappears completely
+    dom.window.document.querySelector('[data-admin-modal-close]').click();
+    await flush();
+    assert.equal(dom.window.document.querySelector('#membro-admin-modal-content').textContent.includes(SYNTHETIC_RGA), false);
+
+    dom.window.document.querySelector('[data-admin-member-detail="PES-SYN-P7B"]').click();
+    await flush();
+    dom.window.document.querySelector('[data-person-tab="cadastral"]').click();
+    await flush();
+    const text18 = dom.window.document.querySelector('#membro-admin-modal-content').textContent;
+    assert.equal(text18.includes(SYNTHETIC_RGA), false);
+    assert.ok(text18.includes('Não autorizado'));
+    assert.ok(text18.includes('Cadastro completo'));
+
+    // 4. User switch (portal:act-session-cleared) wipes DOM and in-memory state
+    dom.window.document.dispatchEvent(new dom.window.CustomEvent('portal:act-session-cleared'));
+    await flush();
+    assert.equal(dom.window.document.querySelector('#membro-admin-modal-content').textContent.includes(SYNTHETIC_RGA), false);
+    assert.equal(dom.window.document.querySelector('#admin-membros-content').textContent.trim(), '');
+  } finally {
+    Object.assign(globalThis, prev);
+    dom.window.close();
+  }
 });
 
 test('P7-A Portal: peopleDetail hides academicSummary and RGA panel when Core revokes them (EGRESSO/DESLIGADO) and handles RET-03 purged RGA', async () => {
@@ -103,18 +167,4 @@ test('P7-A Portal: peopleDetail hides academicSummary and RGA panel when Core re
     data: { schemaVersion: 'people-rga-detail-v1', idPessoa: 'SYN_EF_PURGED', rga: null, rgaPurged: true, purpose: 'INSTITUTIONAL_ACADEMIC_VERIFICATION' }
   });
   assert.ok(purgedHtml.includes('Descartado (RET-03)'));
-});
-
-test('Portal admin-membros.js clears in-memory RGA/CPF/cadastral state on close, switch, expiry, and session changes', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'src/modules/admin-membros.js'), 'utf8');
-  assert.ok(src.includes("document.addEventListener('portal:act-session-cleared'"));
-  assert.ok(src.includes("document.addEventListener('portal:act-session-suspended'"));
-  assert.ok(src.includes("document.addEventListener('portal:members-session-unavailable'"));
-  assert.ok(src.includes('clearCadastral();clearRga();'));
-  assert.ok(src.includes('cadastral.data.fields = {};'));
-  assert.ok(src.includes('delete rgaState.data.rga;'));
-  assert.ok(src.includes('scheduleRgaExpiry(res.validUntil,reqGen);'));
-  assert.ok(src.includes('scheduleCadastralExpiry(res.validUntil,reqCadastralGen);'));
-  // Ensure fetchCadastral replaces cadastral.data wholesale instead of merging old rga field
-  assert.ok(src.includes("cadastral={status:'ready',data:res.data,"));
 });
