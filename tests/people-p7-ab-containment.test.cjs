@@ -52,7 +52,8 @@ test('P7-B Portal: compara 20, 19 (substituído) e 18 campos — 18 omite RGA e 
     status: 'ready', revealedVisible: false,
     data: { schemaVersion: 'people-cadastral-detail-v1', idPessoa: 'PES-SYN-P7B', authorizedFields: [...mask18, 'academicReference'], canRevealCpf: false, cpfRevealed: false, demographicsDisclosed: false, fields: { ...FIELDS_18, academicReference: SYNTHETIC_RGA } }
   });
-  assert.ok(html19.includes('<dt>RGA</dt><dd><span class="geapa-field-state">Não autorizado</span></dd>'));
+  assert.ok(html19.includes('<dt>Código de identificação acadêmica</dt><dd><span class="geapa-field-state">Não incluído nesta ficha</span></dd>'));
+  assert.equal(html19.includes('Não autorizado'), false);
   assert.ok(html19.includes(SYNTHETIC_RGA), '19 campos ainda expõe academicReference espelhado');
 
   const html18 = m.renderCadastralPanel({
@@ -60,14 +61,33 @@ test('P7-B Portal: compara 20, 19 (substituído) e 18 campos — 18 omite RGA e 
     data: { schemaVersion: 'people-cadastral-detail-v1', idPessoa: 'PES-SYN-P7B', authorizedFields: mask18, canRevealCpf: false, cpfRevealed: false, demographicsDisclosed: false, fields: { ...FIELDS_18 } }
   });
   assert.equal(html18.includes(SYNTHETIC_RGA), false);
-  assert.ok(html18.includes('<dt>RGA</dt><dd><span class="geapa-field-state">Não autorizado</span></dd>'));
-  assert.ok(html18.includes('<dt>Referência acadêmica</dt><dd><span class="geapa-field-state">Não autorizado</span></dd>'));
+  assert.equal(html18.includes('Não autorizado'), false);
+  assert.ok(html18.includes('<dt>Código de identificação acadêmica</dt><dd><span class="geapa-field-state">Não incluído nesta ficha</span></dd>'));
+  assert.equal(html18.includes('Referência acadêmica'), false);
   assert.ok(html18.includes('Marina Alves Sintética'));
   assert.ok(html18.includes('Agronomia'));
   assert.ok(html18.includes('Cadastro completo'));
   assert.ok(html18.includes('***.***.***-01'));
   assert.equal(html18.includes('data-cadastral-reveal-cpf'), false);
   assert.equal(html18.includes('Pendências essenciais'), false);
+
+  const html18Avail = m.renderCadastralPanel({
+    status: 'ready', revealedVisible: false, rgaConsultationAvailable: true, rgaConsultationStatus: 'AVAILABLE', academicIdLabel: 'Código de identificação acadêmica (RGA)',
+    data: { schemaVersion: 'people-cadastral-detail-v1', idPessoa: 'PES-SYN-P7B', authorizedFields: mask18, canRevealCpf: false, cpfRevealed: false, demographicsDisclosed: false, fields: { ...FIELDS_18 } }
+  });
+  assert.ok(html18Avail.includes('Código de identificação acadêmica (RGA)'));
+  assert.ok(html18Avail.includes('Disponível mediante consulta específica'));
+  assert.ok(html18Avail.includes('data-cadastral-goto-rga'));
+  assert.ok(html18Avail.includes('Consultar código acadêmico'));
+  assert.equal(html18Avail.includes('Referência acadêmica'), false);
+
+  const html18Disabled = m.renderCadastralPanel({
+    status: 'ready', revealedVisible: false, rgaConsultationAvailable: false, rgaConsultationStatus: 'DISABLED', academicIdLabel: 'Código de identificação acadêmica (RGA)',
+    data: { schemaVersion: 'people-cadastral-detail-v1', idPessoa: 'PES-SYN-P7B', authorizedFields: mask18, canRevealCpf: false, cpfRevealed: false, demographicsDisclosed: false, fields: { ...FIELDS_18 } }
+  });
+  assert.ok(html18Disabled.includes('Consulta ao código acadêmico ainda indisponível'));
+  assert.equal(html18Disabled.includes('data-cadastral-goto-rga'), false);
+  assert.equal(html18Disabled.includes('Não autorizado'), false);
 });
 
 test('P7-B Portal JSDOM: transição 20 -> 18 em admin-membros.js limpa valor antigo após retorno à ficha, troca de usuário e sessão encerrada', async () => {
@@ -131,7 +151,8 @@ test('P7-B Portal JSDOM: transição 20 -> 18 em admin-membros.js limpa valor an
     await flush();
     const text18 = dom.window.document.querySelector('#membro-admin-modal-content').textContent;
     assert.equal(text18.includes(SYNTHETIC_RGA), false);
-    assert.ok(text18.includes('Não autorizado'));
+    assert.equal(text18.includes('Não autorizado'), false);
+    assert.ok(text18.includes('Não incluído nesta ficha'));
     assert.ok(text18.includes('Cadastro completo'));
 
     // 4. User switch (portal:act-session-cleared) wipes DOM and in-memory state
@@ -167,4 +188,105 @@ test('P7-A Portal: peopleDetail hides academicSummary and RGA panel when Core re
     data: { schemaVersion: 'people-rga-detail-v1', idPessoa: 'SYN_EF_PURGED', rga: null, rgaPurged: true, purpose: 'INSTITUTIONAL_ACADEMIC_VERIFICATION' }
   });
   assert.ok(purgedHtml.includes('Descartado (RET-03)'));
+
+  const disabledDetail = m.peopleDetail({
+    idPessoa: 'SYN_EF_IN',
+    displayLabel: 'Membro Ativo Sintético',
+    state: 'MEMBRO_EFETIVO',
+    categories: ['MEMBER'],
+    rgaConsultationAvailable: false,
+    rgaConsultationStatus: 'DISABLED',
+    privateFieldsAvailable: true,
+    academicSummary: { course: { name: 'Agronomia', academicIdLabel: 'Código de identificação acadêmica (RGA)' }, institutionEntrySemester: '2024/1', academicIdLabel: 'Código de identificação acadêmica (RGA)' },
+    history: { links: [], functions: [], events: [] }
+  });
+  assert.ok(disabledDetail.includes('Consulta ao código acadêmico ainda indisponível.'));
+  assert.equal(disabledDetail.includes('data-rga-consult'), false);
+  assert.equal(disabledDetail.includes('data-person-rga-root'), false);
+
+  const errTransient = m.renderRgaPanel({ status: 'error', errorKind: 'transient', message: 'Sem resposta do servidor.' });
+  assert.ok(errTransient.includes('Falha temporária na consulta'));
+  const errDenied = m.renderRgaPanel({ status: 'error', errorKind: 'denied', message: 'Acesso revogado.' });
+  assert.ok(errDenied.includes('Consulta não autorizada'));
+  assert.equal(m.personLabel('DIRETOR_FINANCEIRO'), 'Diretoria Financeira');
+  assert.equal(m.personLabel('TESOUREIRO'), 'Diretoria Financeira');
+});
+
+test('RGA UX Portal JSDOM: Dados cadastrais -> Consultar código acadêmico alterna para Visão geral com foco acessível e limpa valor ao ocultar/encerrar', async () => {
+  const ds = await loadDs();
+  const pd = await loadPeople();
+  const dom = new JSDOM('<!doctype html><html><body><div id="admin-membros-content"></div><div id="membro-admin-modal" hidden><h2 id="membro-admin-modal-title"></h2><div id="membro-admin-modal-content"></div><button type="button" data-admin-modal-close>Fechar</button></div></body></html>', { url: 'https://portal-geapa.web.app/membros.html' });
+  const prev = { window: globalThis.window, document: globalThis.document, HTMLElement: globalThis.HTMLElement, Element: globalThis.Element, CustomEvent: globalThis.CustomEvent, HTMLButtonElement: globalThis.HTMLButtonElement, HTMLFormElement: globalThis.HTMLFormElement };
+  Object.assign(globalThis, { window: dom.window, document: dom.window.document, HTMLElement: dom.window.HTMLElement, Element: dom.window.Element, CustomEvent: dom.window.CustomEvent, HTMLButtonElement: dom.window.HTMLButtonElement, HTMLFormElement: dom.window.HTMLFormElement });
+  try {
+    dom.window.PortalDesign = ds;
+    dom.window.PortalPeople = { cards: pd.peopleCards, detail: pd.peopleDetail, filters: pd.peopleFilters, accounts: () => {}, cadastral: pd.renderCadastralPanel, rga: pd.renderRgaPanel };
+    dom.window.PortalDevContext = { members: { available: true, canReadPeople: true } };
+    dom.window.PortalGeapaAuth = { hasPermissao: () => false, getUsuarioAtual: () => ({ idPessoa: 'PES-000001' }) };
+    dom.window.PortalGeapaUi = { escaparHtml: s => ds.esc(s), formatarRotulo: s => String(s), montarLoadingLocal: m => `<p>${m}</p>` };
+    dom.window.PortalGeapaNavigation = { getRotaAtual: () => 'admin-membros' };
+    const mask18 = Object.keys(FIELDS_18);
+    let rgaMode = 'ok';
+    dom.window.PortalGeapaApi = {
+      async apiGet(route) {
+        if (route === '/admin/pessoas') {
+          return { ok: true, data: { items: [{ idPessoa: 'PES-SYN-RGA', institutionalCode: 'GEAPA-990702', displayLabel: 'Lucas Sintético', state: 'MEMBRO_EFETIVO', categories: ['MEMBER'] }], page: 1, pageSize: 25, total: 1, pages: 1, snapshot: 'b'.repeat(64), options: { states: ['MEMBRO_EFETIVO'], roles: [] } } };
+        }
+        if (route === '/admin/pessoas/detalhe') {
+          return { ok: true, data: { idPessoa: 'PES-SYN-RGA', institutionalCode: 'GEAPA-990702', displayLabel: 'Lucas Sintético', state: 'MEMBRO_EFETIVO', categories: ['MEMBER'], privateFieldsAvailable: true, rgaConsultationAvailable: true, rgaConsultationStatus: 'AVAILABLE', academicSummary: { academicIdLabel: 'Código de identificação acadêmica (RGA)', course: { name: 'Agronomia', academicIdLabel: 'Código de identificação acadêmica (RGA)' } }, history: { links: [], functions: [], events: [] } } };
+        }
+        if (route === '/admin/pessoas/dados-cadastrais') {
+          return { ok: true, validUntil: Date.now() + 60000, data: { schemaVersion: 'people-cadastral-detail-v1', idPessoa: 'PES-SYN-RGA', authorizedFields: mask18, canRevealCpf: false, cpfRevealed: false, demographicsDisclosed: false, fields: { ...FIELDS_18 } } };
+        }
+        if (route === '/admin/pessoas/rga') {
+          if (rgaMode === 'denied') return { ok: false, errorCode: 'ACCESS_REVOKED', message: 'Acesso revogado.' };
+          if (rgaMode === 'transient') throw Object.assign(new Error('Falha de rede.'), { code: 'UNAVAILABLE' });
+          return { ok: true, validUntil: Date.now() + 60000, data: { schemaVersion: 'people-rga-detail-v1', idPessoa: 'PES-SYN-RGA', rga: SYNTHETIC_RGA, rgaPurged: false, academicIdLabel: 'Código de identificação acadêmica (RGA)', purpose: 'ADMINISTRATIVE_OR_HR_DUTY' } };
+        }
+        return { ok: false, message: 'UNEXPECTED_ROUTE' };
+      },
+      async apiPost() { return { ok: false }; }
+    };
+    const code = fs.readFileSync(path.join(ROOT, 'src/modules/admin-membros.js'), 'utf8');
+    vm.runInNewContext(code, { window: dom.window, document: dom.window.document, console, setTimeout, clearTimeout, CustomEvent: dom.window.CustomEvent, Intl, JSON, Date, Number, String, Object, Array, Boolean, Error, Math, Promise });
+    const flush = () => new Promise(r => setTimeout(r, 30));
+
+    await flush();
+    dom.window.document.querySelector('[data-admin-member-detail="PES-SYN-RGA"]').click();
+    await flush();
+    dom.window.document.querySelector('[data-person-tab="cadastral"]').click();
+    await flush();
+    const gotoBtn = dom.window.document.querySelector('[data-cadastral-goto-rga]');
+    assert.ok(gotoBtn, 'Botão Consultar código acadêmico deve existir em Dados cadastrais');
+    assert.equal(dom.window.document.querySelector('#membro-admin-modal-content').textContent.includes('Referência acadêmica'), false);
+    assert.equal(dom.window.document.querySelector('#membro-admin-modal-content').textContent.includes('Não autorizado'), false);
+
+    gotoBtn.click();
+    await flush();
+    assert.equal(dom.window.document.querySelector('[data-person-tab="overview"]').getAttribute('aria-selected'), 'true');
+    assert.equal(dom.window.document.activeElement?.getAttribute('data-rga-purpose'), '');
+
+    dom.window.document.querySelector('[data-rga-justification]').value = 'Conferência institucional sintética';
+    dom.window.document.querySelector('[data-rga-consult]').click();
+    await flush();
+    assert.ok(dom.window.document.querySelector('#membro-admin-modal-content').textContent.includes(SYNTHETIC_RGA));
+
+    dom.window.document.querySelector('[data-rga-hide]').click();
+    assert.equal(dom.window.document.querySelector('#membro-admin-modal-content').textContent.includes(SYNTHETIC_RGA), false);
+
+    rgaMode = 'transient';
+    dom.window.document.querySelector('[data-rga-justification]').value = 'Teste de falha temporária sintética';
+    dom.window.document.querySelector('[data-rga-consult]').click();
+    await flush();
+    assert.ok(dom.window.document.querySelector('#membro-admin-modal-content').textContent.includes('Falha temporária na consulta'));
+
+    rgaMode = 'denied';
+    dom.window.document.querySelector('[data-rga-justification]').value = 'Teste de recusa efetiva sintética';
+    dom.window.document.querySelector('[data-rga-consult]').click();
+    await flush();
+    assert.ok(dom.window.document.querySelector('#membro-admin-modal-content').textContent.includes('Consulta não autorizada'));
+  } finally {
+    Object.assign(globalThis, prev);
+    dom.window.close();
+  }
 });
