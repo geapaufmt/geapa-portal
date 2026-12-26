@@ -1,5 +1,5 @@
 import {esc,statusBadge,statusToneFor,formatDatePtBr,detailFacts,detailSection} from './design-system.mjs';
-export type TenureSegment={idVigencia:string;idTermo:string;startDate:string;endDate:string|null;status:string};
+export type TenureSegment={idVigencia:string;idTermo:string|null;startDate:string;endDate:string|null;status:string};
 export type Tenure={id:string;sourceKind?:string;idVinculo?:string;roleKey:string;group:string;idDiretoria:string;boardName:string;boardStartDate:string;boardEndDate:string;startDate:string;endDate:string|null;status:string;responsibleDirectorName?:string|null;segments:TenureSegment[]};
 export type InstitutionalLink={id:string;type:string;startDate:string;endDate:string|null;status:string;state?:string|null};
 export type TenurePresentation={schemaVersion:'member-tenure-presentation-v1';asOf:string;links?:InstitutionalLink[];tenures:Tenure[]};
@@ -9,7 +9,7 @@ export const tenureStatus=(v:string)=>({CURRENT:'Em exercício',FUTURE:'Previsto
 export function tenureSegments(t:Tenure,options:TenureRenderOptions={}):string {
  const hideIds=options.hideTechnicalIds===true;
  const note=hideIds?'':(t.sourceKind==='CANONICAL_OCCUPATION'?'<p class="geapa-detail-note">Ocupação contínua: '+esc(t.id)+'. Os semestres abaixo organizam o mesmo exercício.</p>':'');
- return note+'<details class="geapa-tenure-segments"><summary>Segmentos de exercício ('+t.segments.length+')</summary>'+t.segments.map(s=>'<div class="geapa-tenure-segment">'+detailFacts([['Semestre de Diretoria',s.idTermo],['Início',institutionalDate(s.startDate)],['Término',institutionalDate(s.endDate)],['Situação temporal',tenureStatus(s.status)]])+(hideIds?'':'<small class="geapa-record-subid">Vigência: '+esc(s.idVigencia)+'</small>')+'</div>').join('')+'</details>';
+ return note+'<details class="geapa-tenure-segments"><summary>Segmentos de exercício ('+t.segments.length+')</summary>'+t.segments.map(s=>'<div class="geapa-tenure-segment">'+detailFacts([['Semestre de Diretoria',s.idTermo??'Não vinculado a termo semestral'],['Início',institutionalDate(s.startDate)],['Término',institutionalDate(s.endDate)],['Situação temporal',tenureStatus(s.status)]])+(hideIds?'':'<small class="geapa-record-subid">Vigência: '+esc(s.idVigencia)+'</small>')+'</div>').join('')+'</details>';
 }
 export function tenureCard(t:Tenure,label:(v:string)=>string,options:TenureRenderOptions={}):string {
  const statusTxt=tenureStatus(t.status);
