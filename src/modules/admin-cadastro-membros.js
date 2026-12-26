@@ -404,7 +404,8 @@
       if(!field||field.dataset.action!==action){if(field)field.parentElement.remove();modal().setAttribute('data-geapa-protect-draft','');var label=document.createElement('label');label.innerHTML='<span>Motivo ou correção cadastral</span><input type="text" maxlength="500" required data-invitation-cancel-reason>';if(action==='AMEND'){
         var hasStruct=Object.hasOwn(v,'givenNames')||Boolean(v.registration&&Object.hasOwn(v.registration,'givenNames'));
         var nameOpts=hasStruct?'<option value="givenNames">Nome(s)</option><option value="familyNames">Sobrenome(s) (vazio se monônimo)</option>':'<option value="fullName">Nome completo</option>';
-        label.insertAdjacentHTML('afterbegin','<span>Campo a corrigir</span><select data-amend-field>'+nameOpts+'<option value="phone">Telefone</option><option value="rga">RGA</option>'+(v.status==='ACCEPTED'?'':'<option value="email">E-mail</option>')+'</select><span>Valor correto</span><input data-amend-value maxlength="180" required>');
+        var amendAcadLbl = (v && (v.academicIdLabel || (v.rgaIdentification && v.rgaIdentification.academicIdLabel))) || 'Código de identificação acadêmica';
+        label.insertAdjacentHTML('afterbegin','<span>Campo a corrigir</span><select data-amend-field>'+nameOpts+'<option value="phone">Telefone</option><option value="rga">'+esc(amendAcadLbl)+'</option>'+(v.status==='ACCEPTED'?'':'<option value="email">E-mail</option>')+'</select><span>Valor correto</span><input data-amend-value maxlength="180" required>');
         var amendSel=label.querySelector('[data-amend-field]'),amendVal=label.querySelector('[data-amend-value]');
         if(amendSel&&amendVal)amendSel.addEventListener('change',function(){amendVal.required=amendSel.value!=='familyNames';amendVal.maxLength=['givenNames','familyNames'].includes(amendSel.value)?120:180;});
       }card.appendChild(label);button.textContent='Confirmar registro';label.querySelector('[data-invitation-cancel-reason]').dataset.action=action;label.querySelector('input,select').focus();return;}
@@ -523,7 +524,7 @@
       '<label><span>Nome completo (preenchido automaticamente)</span><input name="nomeCompleto" type="text" readonly' + (vals.nomeCompleto ? ' value="' + esc(vals.nomeCompleto) + '"' : '') + '></label>',
       field('emailPrincipal', 'E-mail principal', 'email', true, '', vals.emailPrincipal),
       field('telefone', 'Telefone/WhatsApp', 'tel', true, '', vals.telefone),
-      field('rga', 'RGA', 'text', true, '', vals.rga),
+      field('rga', 'Código de identificação acadêmica', 'text', true, '', vals.rga),
       '<input type="hidden" name="instituicaoAcademica" value="">',
       '<input type="hidden" name="campusAcademico" value="">',
       '<input type="hidden" name="metodoIdentificacaoCurso" value="">',
@@ -551,7 +552,9 @@
       var rgaBox = form.querySelector('[data-rga-inspection-root]');
       if (!rgaBox || !api || typeof api.apiGet !== 'function') return;
       var rgaVal = String(form.elements.rga && form.elements.rga.value || '').trim();
+      var rgaLabelEl = form.elements.rga && form.elements.rga.closest('label') ? form.elements.rga.closest('label').querySelector('span') : null;
       if (!rgaVal || rgaVal.replace(/[^A-Za-z0-9]/g, '').length < 5) {
+        if (rgaLabelEl) rgaLabelEl.textContent = 'Código de identificação acadêmica';
         rgaBox.innerHTML = '';
         return;
       }
@@ -567,8 +570,10 @@
         if (reqId !== rgaReqGen || !rgaBox.isConnected) return;
         if (!res || !res.ok || !res.data) { rgaBox.innerHTML = ''; return; }
         var d = res.data;
+        var resolvedAcadLbl = d.academicIdLabel || (d.academicIdMeta && d.academicIdMeta.label) || 'Código de identificação acadêmica';
+        if (rgaLabelEl) rgaLabelEl.textContent = resolvedAcadLbl;
         if (d.classification === 'AMBIGUOUS_COURSE' && Array.isArray(d.matchedCourses) && d.matchedCourses.length) {
-          rgaBox.innerHTML = '<div class="geapa-rga-preview-box"><strong>Mais de um curso corresponde a este RGA. Selecione a instituição/campus:</strong><select data-rga-disambiguate><option value="">Selecione para desambiguar</option>' +
+          rgaBox.innerHTML = '<div class="geapa-rga-preview-box"><strong>Mais de um curso corresponde a este ' + esc(resolvedAcadLbl.toLowerCase()) + '. Selecione a instituição/campus:</strong><select data-rga-disambiguate><option value="">Selecione para desambiguar</option>' +
             d.matchedCourses.map(function(c, i) {
               return '<option value="' + i + '" data-inst="' + esc(c.university || c.institution || '') + '" data-camp="' + esc(c.campus || '') + '">' + esc([c.name || c.id, c.university || c.institution, c.campus].filter(Boolean).join(' · ')) + '</option>';
             }).join('') + '</select></div>';
@@ -585,7 +590,7 @@
         }
         if (d.classification === 'KNOWN_NOT_ELIGIBLE' || d.classification === 'INVALID_FORMAT' || d.classification === 'UNKNOWN_COURSE') {
           var blockedName = d.course && (d.course.name || d.course.id) ? ' (' + d.course.name + ')' : '';
-          var blockedMsg = d.message || (d.classification === 'KNOWN_NOT_ELIGIBLE' ? 'O curso correspondente' + blockedName + ' não está elegível para novos ingressos no catálogo.' : 'O RGA informado não corresponde ao formato cadastrado para o curso.');
+          var blockedMsg = d.message || (d.classification === 'KNOWN_NOT_ELIGIBLE' ? 'O curso correspondente' + blockedName + ' não está elegível para novos ingressos no catálogo.' : 'O ' + resolvedAcadLbl.toLowerCase() + ' informado não corresponde ao formato cadastrado para o curso.');
           rgaBox.innerHTML = '<div class="geapa-rga-preview-box"><span>' + esc(blockedMsg) + '</span></div>';
           return;
         }

@@ -4,9 +4,10 @@ import {type TenurePresentation,tenureCard,institutionalLinks} from './instituti
 export type PersonRelation={id:string;type:string;label:string;startDate:string|null;endDate:string|null};
 export type PersonFunction={id?:string;roleKey:string;group?:string;boardId?:string;boardName?:string;startDate:string;endDate:string|null;responsibleDirectorName?:string|null};
 export type PersonEvent={id:string;type:string;effectiveDate:string;endDate?:string|null;linkId?:string};
-export type AcademicSummary={course?:{id?:string;name?:string|null;shortName?:string|null;institution?:string|null;campus?:string|null;academicUnit?:string|null}|null;institutionEntrySemester?:string|null;currentAcademicPeriod?:{periodNumber:number;label:string;referenceSemester:string}|null};
-export type RgaDetail={schemaVersion:'people-rga-detail-v1';idPessoa:string;institutionalCode?:string|null;rga:string|null;rgaPurged?:boolean;purpose:string;allowedPurposes?:string[];legalBasis?:string;notice?:string};
-export type RgaPanelState={status:'idle'|'loading'|'ready'|'error';message?:string;data?:RgaDetail;purpose?:string;justification?:string};
+export type AcademicPeriodEvaluation={schemaVersion:'academic-semester-evaluation-v1';personId:string;referenceDate:string;referencePeriod:string|null;referenceSemesterId:string|null;applicableSemester:number|null;applicableSemesterLabel:string|null;origin:string;originLabel:string;entrySemester:string|null;entrySemesterSource:string|null;reviewStatus:string;hasPendingContestation:boolean;decisionReference:string|null;electoralHoldRecommended:boolean;needsAdministrativeVerification:boolean;isRegularEnrollmentProof:false;electoralSufficiencyNote:string};
+export type AcademicSummary={course?:{id?:string;name?:string|null;shortName?:string|null;institution?:string|null;institutionId?:string|null;academicIdLabel?:string|null;campus?:string|null;academicUnit?:string|null}|null;institutionEntrySemester?:string|null;academicIdLabel?:string|null;currentAcademicPeriod?:{periodNumber:number;label:string;referenceSemester:string;referenceDate?:string;origin?:string;originLabel?:string;reviewStatus?:string;hasPendingContestation?:boolean;decisionReference?:string|null;needsAdministrativeVerification?:boolean;isRegularEnrollmentProof?:false}|null;academicPeriodEvaluation?:AcademicPeriodEvaluation|null};
+export type RgaDetail={schemaVersion:'people-rga-detail-v1';idPessoa:string;institutionalCode?:string|null;rga:string|null;rgaPurged?:boolean;academicIdLabel?:string|null;purpose:string;allowedPurposes?:string[];legalBasis?:string;notice?:string};
+export type RgaPanelState={status:'idle'|'loading'|'ready'|'error';message?:string;data?:RgaDetail;purpose?:string;justification?:string;academicIdLabel?:string};
 export type DirectoryPerson={idPessoa:string;displayLabel:string;givenNames?:string;familyNames?:string|null;everydayName?:string;nickname?:string;institutionalCode?:string;preferredName?:string;entryDate?:string|null;state?:string;categories?:string[];functions?:PersonFunction[];relations?:PersonRelation[];history?:{links:{id:string;type:string;startDate:string;endDate:string|null}[];functions:PersonFunction[];events?:PersonEvent[]};presentation?:TenurePresentation;academicSummary?:AcademicSummary|null;rgaConsultationAvailable?:boolean;privateFieldsAvailable?:boolean};
 export type DemographicsAccessView={disclosed?:boolean;requiresAdministrativePurpose?:boolean;hasBirthDate?:boolean;hasNaturalness?:boolean;hasSex?:boolean;declinedComplementary?:string[];notice?:string};
 export type CadastralDetail={schemaVersion:'people-cadastral-detail-v1';idPessoa:string;institutionalCode?:string|null;purpose?:string;legalBasis?:string;authorizedFields:string[];allowedRevealPurposes?:string[];canRevealCpf:boolean;cpfRevealed:boolean;demographicsDisclosed?:boolean;demographicsAccess?:DemographicsAccessView;fields:Record<string,unknown>};
@@ -22,16 +23,19 @@ const date=(v:string|null|undefined)=>formatDatePtBr(v??null,'Não informado');
 export function peopleCards(items:DirectoryPerson[]):string {
  return '<div class="geapa-record-grid">'+items.map(p=>card({id:p.idPessoa,displayId:p.institutionalCode||'Código em regularização',title:p.displayLabel,titleAttribute:'data-admin-member-detail',headHtml:p.state?statusBadge(personLabel(p.state),statusToneFor(p.state,'tenure')):'',factsHtml:fact('Relações',(p.categories||[]).map(personLabel).join(' · ')||'Não classificadas')+(p.functions?.length?fact('Funções',p.functions.map(f=>personLabel(f.roleKey)).join(' · ')):''),footerHtml:'<button type="button" class="secondary-button compact-button" data-admin-member-detail="'+esc(p.idPessoa)+'">Ver pessoa</button>'})).join('')+'</div>';
 }
+const DEFAULT_ACAD_LABEL='Código de identificação acadêmica';
+const REVIEW_LABELS:Record<string,string>={NONE:'Sem contestação',PENDING_CONTESTATION:'Contestação pendente',APPROVED_OVERRIDE:'Corrigido por contestação deferida',REJECTED:'Contestação indeferida'};
 export function renderRgaPanel(state:RgaPanelState):string {
+ const acadLabel=state?.data?.academicIdLabel||state?.academicIdLabel||DEFAULT_ACAD_LABEL;
  const purpose=state?.purpose||'ACADEMIC_ACTIVITY_REGISTRATION';
  const justification=state?.justification||'';
- const form=`<div class="geapa-cadastral-cpf-row"><label>Finalidade institucional<select name="rgaPurpose" data-rga-purpose>${RGA_PURPOSES.map(([k,l])=>`<option value="${esc(k)}"${k===purpose?' selected':''}>${esc(l)}</option>`).join('')}</select></label><label>Justificativa objetiva (mín. 10 caracteres, sem CPF)<input type="text" name="rgaJustification" data-rga-justification minlength="10" maxlength="240" value="${esc(justification)}" placeholder="Ex.: Emissão de certificado de extensão"></label><button type="button" class="secondary-button compact-button" data-rga-consult${state?.status==='loading'?' disabled':''}>${icon('key',16)} ${state?.status==='loading'?'Consultando…':'Consultar RGA'}</button></div>`;
+ const form=`<div class="geapa-cadastral-cpf-row"><label>Finalidade institucional<select name="rgaPurpose" data-rga-purpose>${RGA_PURPOSES.map(([k,l])=>`<option value="${esc(k)}"${k===purpose?' selected':''}>${esc(l)}</option>`).join('')}</select></label><label>Justificativa objetiva (mín. 10 caracteres, sem CPF)<input type="text" name="rgaJustification" data-rga-justification minlength="10" maxlength="240" value="${esc(justification)}" placeholder="Ex.: Emissão de certificado de extensão"></label><button type="button" class="secondary-button compact-button" data-rga-consult${state?.status==='loading'?' disabled':''}>${icon('key',16)} ${state?.status==='loading'?'Consultando…':'Consultar '+esc(acadLabel)}</button></div>`;
  if(state?.status==='ready'&&state.data){
   const display=state.data.rgaPurged?'Descartado (RET-03)':(state.data.rga||'Não cadastrado');
-  return detailFacts([['RGA (consulta auditada)',display]])+`<div class="geapa-cadastral-cpf-row"><button type="button" class="secondary-button compact-button" data-rga-hide>${icon('lock',16)} Ocultar RGA</button></div><p class="geapa-detail-note">${icon('shield',15)} ${esc(state.data.notice||'Consulta pontual registrada em auditoria sem retenção local no navegador.')}</p>`;
+  return detailFacts([[acadLabel+' (consulta auditada)',display]])+`<div class="geapa-cadastral-cpf-row"><button type="button" class="secondary-button compact-button" data-rga-hide>${icon('lock',16)} Ocultar código</button></div><p class="geapa-detail-note">${icon('shield',15)} ${esc(state.data.notice||'Consulta pontual registrada em auditoria sem retenção local no navegador.')}</p>`;
  }
- const err=state?.status==='error'?callout({tone:'unavailable',title:'Consulta de RGA recusada ou indisponível',message:state.message||'Não foi possível consultar o RGA.',role:'alert'}):'';
- return `<p class="geapa-detail-note">${icon('shield',15)} O RGA permanece oculto por padrão no Diretório Interno (Política Interna v2.2, Art. 10, § 3º). Informe finalidade e justificativa para consulta pontual auditada.</p>${err}${form}`;
+ const err=state?.status==='error'?callout({tone:'unavailable',title:'Consulta recusada ou indisponível',message:state.message||'Não foi possível consultar o código acadêmico.',role:'alert'}):'';
+ return `<p class="geapa-detail-note">${icon('shield',15)} ${esc(acadLabel)} permanece oculto por padrão no Diretório Interno (Política Interna v2.2, Art. 10, § 3º). Informe finalidade e justificativa para consulta pontual auditada.</p>${err}${form}`;
 }
 export function renderCadastralPanel(state:CadastralPanelState):string {
  if(!state||state.status==='idle')return '<p class="geapa-detail-note">Selecione esta aba para consultar os dados cadastrais autorizados.</p>';
@@ -198,6 +202,9 @@ export function peopleDetail(p:DirectoryPerson):string {
   :'';
 
  const academic=p.academicSummary;
+ const acadEval=academic?.academicPeriodEvaluation||null;
+ const acadLabel=academic?.academicIdLabel||academic?.course?.academicIdLabel||DEFAULT_ACAD_LABEL;
+ const reviewStatus=acadEval?.reviewStatus||academic?.currentAcademicPeriod?.reviewStatus||'NONE';
  const academicHtml=academic
   ?detailSection('Informações acadêmicas (Diretório Interno)',detailFacts([
     ['Instituição de ensino',academic.course?.institution||'Não informado'],
@@ -205,11 +212,13 @@ export function peopleDetail(p:DirectoryPerson):string {
     ['Curso',academic.course?.name||academic.course?.shortName||'Não informado'],
     ...(academic.course?.academicUnit?[['Unidade acadêmica',academic.course.academicUnit] as [string,string]]:[]),
     ['Semestre de ingresso na instituição',academic.institutionEntrySemester||'Não informado'],
-    ['Semestre letivo de referência',academic.currentAcademicPeriod?.referenceSemester||'Não disponível'],
-    ['Período estimado desde o ingresso',academic.currentAcademicPeriod?.label||'Não disponível'],
+    ['Semestre letivo de referência',academic.currentAcademicPeriod?.referenceSemester||acadEval?.referencePeriod||'Não disponível'],
+    ['Semestre aplicável',academic.currentAcademicPeriod?.label||acadEval?.applicableSemesterLabel||'Base insuficiente — conferência recomendada'],
+    ...(acadEval?.originLabel||academic.currentAcademicPeriod?.originLabel?[['Origem do cálculo',acadEval?.originLabel||academic.currentAcademicPeriod?.originLabel||'Não disponível'] as [string,string]]:[]),
+    ...(reviewStatus!=='NONE'?[['Situação da revisão',REVIEW_LABELS[reviewStatus]||reviewStatus] as [string,string]]:[]),
     ...(p.entryDate?[['Data de entrada no GEAPA',date(p.entryDate)] as [string,string]]:[])
-   ])+(p.rgaConsultationAvailable===true?`<div data-person-rga-root>${renderRgaPanel({status:'idle'})}</div>`:''))
-  :(p.rgaConsultationAvailable===true?detailSection('Consulta controlada de RGA',`<div data-person-rga-root>${renderRgaPanel({status:'idle'})}</div>`):'');
+   ])+`<p class="geapa-detail-note">${esc(acadEval?.electoralSufficiencyNote||'Estimativa ou progressão cadastral não comprova matrícula regular; a suficiência eleitoral depende do critério admitido pela Diretoria (Regimento Interno, art. 28, § 8º).')}</p>`+(p.rgaConsultationAvailable===true?`<div data-person-rga-root>${renderRgaPanel({status:'idle',academicIdLabel:acadLabel})}</div>`:''))
+  :(p.rgaConsultationAvailable===true?detailSection('Consulta controlada — '+acadLabel,`<div data-person-rga-root>${renderRgaPanel({status:'idle',academicIdLabel:acadLabel})}</div>`):'');
 
  const overviewHtml=
   detailSection('Situação institucional',summaryFacts)
