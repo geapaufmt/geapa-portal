@@ -9,20 +9,22 @@ export interface FooterRenderState {
   editorialVersion: string;
 }
 
-export function findPublishedPolicyLinks(docs: ReadonlyArray<PublicDocumentItem>): Array<{ label: string; href: string; slug: string }> {
+export function findPublishedPolicyLinks(
+  docs: ReadonlyArray<PublicDocumentItem>
+): Array<{ label: string; href: string; slug: string; status: string; effectiveFrom: string }> {
   const active = (docs || []).filter(
     d => d && d.published === true && d.sanitized === true && ['VIGENTE', 'VIGENCIA_FUTURA'].includes(d.status)
   );
-  const links: Array<{ label: string; href: string; slug: string }> = [];
+  const links: Array<{ label: string; href: string; slug: string; status: string; effectiveFrom: string }> = [];
   const terms = active.find(d => d.documentSubtype === 'TERMOS_DE_USO' || d.publicSlug === 'termos-de-uso');
   if (terms) {
     const slug = terms.publicSlug || 'termos-de-uso';
-    links.push({ label: 'Termos de Uso', href: `#/documentos/${slug}`, slug });
+    links.push({ label: 'Termos de Uso', href: `#/documentos/${slug}`, slug, status: terms.status, effectiveFrom: terms.effectiveFrom || '' });
   }
   const privacy = active.find(d => d.documentSubtype === 'POLITICA_PRIVACIDADE' || d.publicSlug === 'politica-de-privacidade');
   if (privacy) {
     const slug = privacy.publicSlug || 'politica-de-privacidade';
-    links.push({ label: 'Política de Privacidade', href: `#/documentos/${slug}`, slug });
+    links.push({ label: 'Política de Privacidade', href: `#/documentos/${slug}`, slug, status: privacy.status, effectiveFrom: privacy.effectiveFrom || '' });
   }
   return links;
 }

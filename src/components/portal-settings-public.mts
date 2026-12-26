@@ -1,4 +1,4 @@
-import { callout, detailFacts, esc, icon } from './design-system.mjs';
+import { callout, detailFacts, esc, formatDatePtBr, icon } from './design-system.mjs';
 import { openChangelogDialog, readEditorialVersionFromMetaSafe } from './portal-settings-public-helpers.mjs';
 import { findPublishedPolicyLinks } from './portal-footer.mjs';
 import type { PublicDocumentItem, PublicInstitutional } from './public-pages.mjs';
@@ -85,15 +85,22 @@ export function renderPublicDocsSettingsHtml(data: PublicSettingsData): string {
           </span>
           ${icon('chevronRight', 16)}
         </a>
-        ${policies.map(p => `
+        ${policies.map(p => {
+          const statusCopy = p.status === 'VIGENCIA_FUTURA'
+            ? (p.effectiveFrom
+                ? `Publicada com vigência a partir de ${formatDatePtBr(p.effectiveFrom) || p.effectiveFrom} — disponível para consulta.`
+                : 'Publicada com vigência futura — disponível para consulta.')
+            : 'Versão pública vigente disponível para consulta.';
+          return `
           <a class="geapa-settings-link-row" href="${esc(p.href)}" data-settings-policy-link="${esc(p.slug)}">
             <span class="geapa-settings-link-copy">
               <strong>${esc(p.label)}</strong>
-              <span>Versão pública vigente disponível para consulta.</span>
+              <span>${esc(statusCopy)}</span>
             </span>
             ${icon('chevronRight', 16)}
           </a>
-        `).join('')}
+        `;
+        }).join('')}
       </div>
       ${policies.length ? '' : callout({
         tone: 'info',

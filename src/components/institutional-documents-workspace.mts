@@ -186,7 +186,11 @@ function renderManifestationFields(cfg: NormManifestationConfig | undefined): st
 
 export function syncDocFormatRequirements(form: HTMLFormElement): void {
   const fmt = (form.elements.namedItem('canonicalFormat') as HTMLSelectElement | null)?.value || 'STRUCTURED_TEXT';
-  const req = fmt !== 'OFFICIAL_PDF';
+  const isPdfOnly = fmt === 'OFFICIAL_PDF';
+  const req = !isPdfOnly;
+  form.querySelectorAll<HTMLElement>('[data-doc-structured-block]').forEach(el => {
+    el.hidden = isPdfOnly;
+  });
   form.querySelectorAll<HTMLInputElement>('[name="secId"], [name="secHeading"]').forEach(el => {
     el.required = req;
   });
@@ -247,12 +251,14 @@ function renderRegisterForm(m: NormManagementView, category: NonNormativeCategor
           <label>Data da deliberação (opcional — deixe em branco se indeterminada na ata)<input name="approvedOn" type="date"></label>
         </div>
         <p class="geapa-registry-hint">Se a ata não trouxer data determinada de deliberação, deixe o campo em branco: o sistema registrará a data como indeterminada sem substituí-la pela data de publicação.</p>` : ''}
-        <label>Preâmbulo estruturado (opcional)<textarea name="preamble" rows="2" maxlength="2000"></textarea></label>
-        <div data-doc-sections-container>
-          ${renderSectionEditorRow(0)}
-        </div>
-        <div class="geapa-registry-row-actions">
-          <button type="button" class="secondary-button compact-button" data-doc-add-section>${icon('plus', 14)} <span>Adicionar seção</span></button>
+        <div data-doc-structured-block>
+          <label>Preâmbulo estruturado (opcional)<textarea name="preamble" rows="2" maxlength="2000"></textarea></label>
+          <div data-doc-sections-container>
+            ${renderSectionEditorRow(0)}
+          </div>
+          <div class="geapa-registry-row-actions">
+            <button type="button" class="secondary-button compact-button" data-doc-add-section>${icon('plus', 14)} <span>Adicionar seção</span></button>
+          </div>
         </div>
         <div class="geapa-registry-grid-2">
           <label>URL pública externa (opcional)<input name="publicUrl" type="url" maxlength="500" placeholder="https://..."></label>
@@ -332,12 +338,14 @@ function renderInlineDraftEditor(m: NormManagementView, inst: NormInstrumentView
         <label>Data da deliberação (opcional — deixe em branco se indeterminada na ata)<input name="approvedOn" type="date" value="${esc(d?.approvedOn || '')}"></label>
       </div>
       <p class="geapa-registry-hint">A data de registro da evidência e a data de publicação são gravadas automaticamente pelo sistema sem substituir uma data de deliberação ausente ou indeterminada.</p>` : ''}
-      <label>Preâmbulo estruturado (opcional)<textarea name="preamble" rows="2" maxlength="2000">${esc(preamble)}</textarea></label>
-      <div data-doc-sections-container>
-        ${sections.map((s, idx) => renderSectionEditorRow(idx, s, fmt !== 'OFFICIAL_PDF')).join('')}
-      </div>
-      <div class="geapa-registry-row-actions">
-        <button type="button" class="secondary-button compact-button" data-doc-add-section>${icon('plus', 14)} <span>Adicionar seção</span></button>
+      <div data-doc-structured-block${fmt === 'OFFICIAL_PDF' ? ' hidden' : ''}>
+        <label>Preâmbulo estruturado (opcional)<textarea name="preamble" rows="2" maxlength="2000">${esc(preamble)}</textarea></label>
+        <div data-doc-sections-container>
+          ${sections.map((s, idx) => renderSectionEditorRow(idx, s, fmt !== 'OFFICIAL_PDF')).join('')}
+        </div>
+        <div class="geapa-registry-row-actions">
+          <button type="button" class="secondary-button compact-button" data-doc-add-section>${icon('plus', 14)} <span>Adicionar seção</span></button>
+        </div>
       </div>
       <div class="geapa-registry-grid-2">
         <label>URL pública externa (opcional)<input name="publicUrl" type="url" maxlength="500" value="${esc(d?.publicUrl || '')}"></label>
@@ -653,7 +661,8 @@ export function buildDocPayload(
   const fd = new FormData(form);
   const val = (k: string) => String(fd.get(k) || '').trim();
   const category = (form.dataset.docCategory || 'GUIDANCE') as NonNormativeCategory;
-  const structuredContent = parseStructuredSections(form);
+  const canonicalFormat = val('canonicalFormat') || 'STRUCTURED_TEXT';
+  const structuredContent = canonicalFormat === 'OFFICIAL_PDF' ? null : parseStructuredSections(form);
   const manifestationConfig = parseManifestationConfig(form);
 
   if (form.matches('[data-doc-register-form]')) {
