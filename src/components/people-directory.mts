@@ -204,7 +204,7 @@ export function peopleDetail(p:DirectoryPerson):string {
  const academic=p.academicSummary;
  const acadEval=academic?.academicPeriodEvaluation||null;
  const acadLabel=academic?.academicIdLabel||academic?.course?.academicIdLabel||DEFAULT_ACAD_LABEL;
- const reviewStatus=acadEval?.reviewStatus||academic?.currentAcademicPeriod?.reviewStatus||'NONE';
+ const reviewStatus=acadEval?.reviewStatus??academic?.currentAcademicPeriod?.reviewStatus??null;
  const academicHtml=academic
   ?detailSection('Informações acadêmicas (Diretório Interno)',detailFacts([
     ['Instituição de ensino',academic.course?.institution||'Não informado'],
@@ -215,7 +215,7 @@ export function peopleDetail(p:DirectoryPerson):string {
     ['Semestre letivo de referência',academic.currentAcademicPeriod?.referenceSemester||acadEval?.referencePeriod||'Não disponível'],
     ['Semestre aplicável',academic.currentAcademicPeriod?.label||acadEval?.applicableSemesterLabel||'Base insuficiente — conferência recomendada'],
     ...(acadEval?.originLabel||academic.currentAcademicPeriod?.originLabel?[['Origem do cálculo',acadEval?.originLabel||academic.currentAcademicPeriod?.originLabel||'Não disponível'] as [string,string]]:[]),
-    ...(reviewStatus!=='NONE'?[['Situação da revisão',REVIEW_LABELS[reviewStatus]||reviewStatus] as [string,string]]:[]),
+    ...(reviewStatus&&reviewStatus!=='NONE'?[['Situação da revisão',REVIEW_LABELS[reviewStatus]||reviewStatus] as [string,string]]:[]),
     ...(p.entryDate?[['Data de entrada no GEAPA',date(p.entryDate)] as [string,string]]:[])
    ])+`<p class="geapa-detail-note">${esc(acadEval?.electoralSufficiencyNote||'Estimativa ou progressão cadastral não comprova matrícula regular; a suficiência eleitoral depende do critério admitido pela Diretoria (Regimento Interno, art. 28, § 8º).')}</p>`+(p.rgaConsultationAvailable===true?`<div data-person-rga-root>${renderRgaPanel({status:'idle',academicIdLabel:acadLabel})}</div>`:''))
   :(p.rgaConsultationAvailable===true?detailSection('Consulta controlada — '+acadLabel,`<div data-person-rga-root>${renderRgaPanel({status:'idle',academicIdLabel:acadLabel})}</div>`):'');

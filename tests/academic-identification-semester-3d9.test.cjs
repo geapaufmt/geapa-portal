@@ -156,26 +156,33 @@ test('Portal Decision 09: profile corrections labels & formatting, admin self-de
       canComplement: false
     }]
   });
+  assert.ok(html.includes('Protocolo: <code>11111111111111111111111111111111</code>'));
   assert.ok(html.includes('Corrigir Código de identificação acadêmica (RA)'));
   assert.ok(html.includes('Contestar semestre'));
   assert.ok(html.includes('7º semestre (2026/2)'));
   assert.ok(html.includes('SIGA-2026-0001'));
 
-  // Check admin-correcoes-cadastrais.js contains selfDecisionBlocked guard & SEMESTRE_ACADEMICO
+  const corrSrc = fs.readFileSync(path.join(PORTAL, 'src/session/profile-corrections.mjs'), 'utf8');
+  assert.ok(corrSrc.includes('atestado acadêmico de matrícula'));
+  assert.ok(corrSrc.includes('Não envie links públicos nem atestado médico'));
+
+  // Check admin-correcoes-cadastrais.js contains selfDecisionBlocked guard, Protocolo vinculável & SEMESTRE_ACADEMICO
   const adminCorrSrc = fs.readFileSync(path.join(PORTAL, 'src/modules/admin-correcoes-cadastrais.js'), 'utf8');
   assert.ok(adminCorrSrc.includes('SEMESTRE_ACADEMICO'));
   assert.ok(adminCorrSrc.includes('selfDecisionBlocked'));
   assert.ok(adminCorrSrc.includes('Impedimento de autodecisão'));
+  assert.ok(adminCorrSrc.includes('Protocolo vinculável'));
+  assert.ok(adminCorrSrc.includes('canal institucional restrito'));
 
   // Check admin-cadastro-membros.js defaults to generic label (never guesses RGA before inspection)
   const adminCadSrc = fs.readFileSync(path.join(PORTAL, 'src/modules/admin-cadastro-membros.js'), 'utf8');
   assert.ok(adminCadSrc.includes("field('rga', 'Código de identificação acadêmica'"));
 
-  // Check people-directory.mts shows origin, review status, non-proof note, dynamic label, zero inline proof/RGA
+  // Check people-directory.mts skips contestation row when omitted (ordinary director payload)
   const dirSrc = fs.readFileSync(path.join(PORTAL, 'src/components/people-directory.mts'), 'utf8');
   assert.ok(dirSrc.includes('Código de identificação acadêmica'));
   assert.ok(dirSrc.includes('Origem do cálculo'));
-  assert.ok(dirSrc.includes('Situação da revisão'));
+  assert.ok(dirSrc.includes("reviewStatus&&reviewStatus!=='NONE'"));
   assert.ok(dirSrc.includes('electoralSufficiencyNote'));
   assert.ok(!dirSrc.includes('evidenceReference'));
 
