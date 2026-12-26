@@ -152,3 +152,19 @@ test('Documentary UI separates deliberation date (optional/indeterminate), evide
   a.ok(pubSrc.includes('Publicado em ${publishedFormatted}'));
   a.ok(pubSrc.includes('Vigência a partir de ${effectiveFormatted}'));
 });
+
+test('Settings public docs shortcut distinguishes VIGENCIA_FUTURA from VIGENTE, and OFFICIAL_PDF hides structured block', () => {
+  const settingsSrc = fs.readFileSync(path.join(ROOT, 'src/components/portal-settings-public.mts'), 'utf8');
+  a.ok(settingsSrc.includes("p.status === 'VIGENCIA_FUTURA'"));
+  a.ok(settingsSrc.includes('Publicada com vigência a partir de'));
+  a.ok(settingsSrc.includes('Versão pública vigente disponível para consulta.'));
+  const footerSrc = fs.readFileSync(path.join(ROOT, 'src/components/portal-footer.mts'), 'utf8');
+  a.ok(footerSrc.includes('effectiveFrom: terms.effectiveFrom'));
+  a.ok(footerSrc.includes('effectiveFrom: privacy.effectiveFrom'));
+
+  const wsSrc = fs.readFileSync(path.join(ROOT, 'src/components/institutional-documents-workspace.mts'), 'utf8');
+  a.ok(wsSrc.includes('[data-doc-structured-block]'));
+  a.ok(wsSrc.includes("const isPdfOnly = fmt === 'OFFICIAL_PDF';"));
+  a.ok(wsSrc.includes('el.hidden = isPdfOnly;'));
+  a.ok(wsSrc.includes("const structuredContent = canonicalFormat === 'OFFICIAL_PDF' ? null : parseStructuredSections(form);"));
+});
