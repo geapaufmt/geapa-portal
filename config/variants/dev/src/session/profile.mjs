@@ -1,8 +1,9 @@
 import {bindCorrections} from './profile-corrections.mjs';
+import {DEFAULT_ACADEMIC_ID_LABEL,SEMESTER_REVIEW_STATUS_LABELS,resolveAcademicIdLabel} from '../services/profile-fields.mjs';
 // Preserve the existing Meu perfil sections and Editar perfil / Salvar alterações
 // interaction. Only the DTO and writer behind that flow are canonical.
 const escape=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const labels={givenNames:'Nome(s)',cpf:'CPF',rga:'RGA',courseId:'Curso',entrySemester:'Semestre de ingresso acadêmico',phone:'Telefone/WhatsApp',contactEmail:'E-mail de contato',birthDate:'Data de nascimento',countryCode:'País de origem',stateCode:'UF de origem',city:'Cidade de origem',birthplace:'Naturalidade',sex:'Sexo'};
+const labels={givenNames:'Nome(s)',cpf:'CPF',rga:DEFAULT_ACADEMIC_ID_LABEL,courseId:'Curso',entrySemester:'Semestre de ingresso acadêmico',phone:'Telefone/WhatsApp',contactEmail:'E-mail de contato',birthDate:'Data de nascimento',countryCode:'País de origem',stateCode:'UF de origem',city:'Cidade de origem',birthplace:'Naturalidade',sex:'Sexo'};
  const DECLINE_FIELDS={declineSex:'sex',declineBirthDate:'birthDate',declineBirthplace:'birthplace'};
 function formatDate(v){const s=String(v||'').trim();const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(s);return m?m[3]+'/'+m[2]+'/'+m[1]:s;}
 function formatPhone(v){const s=String(v||'').trim();const m=/^\+55(\d{2})(\d{4,5})(\d{4})$/.exec(s.replace(/\s+/g,''));return m?'('+m[1]+') '+m[2]+'-'+m[3]:s;}
@@ -25,7 +26,8 @@ function formatNaturalness(d,f){
 }
 function completenessBannerHtml(d,canEdit){
  const comp=d.completeness;
- const formatList=arr=>(arr||[]).map(k=>labels[k]||k).join(', ');
+ const acadLbl=resolveAcademicIdLabel(d);
+ const formatList=arr=>(arr||[]).map(k=>k==='rga'?acadLbl:(labels[k]||k)).join(', ');
  const editBtn=canEdit?'<div class="profile-form-actions"><button class="secondary-button compact-button" type="button" data-profile-edit>Atualizar dados</button></div>':'';
  if(comp&&typeof comp==='object'){
   if(comp.status==='ESSENTIAL_PENDING'){
@@ -48,6 +50,8 @@ export function renderProfile(v){
  const comp=d.completeness||null;
  const declined=new Set(Array.isArray(d.declinedComplementary)?d.declinedComplementary:(Array.isArray(f.declinedComplementary)?f.declinedComplementary:[]));
  const purgedIds=new Set(Array.isArray(d.purgedIdentifiers)?d.purgedIdentifiers:[]);
+ const acadIdLabel=resolveAcademicIdLabel(d);
+ const acadSem=d.academicSemester&&typeof d.academicSemester==='object'?d.academicSemester:null;
  const cpfDisplay=d.cpf||(purgedIds.has('CPF')?'Descartado (RET-03)':null);
  const rgaDisplay=d.rga||(purgedIds.has('RGA')?'Descartado (RET-03)':null);
  const isEgress=typeof document!=='undefined'&&document.getElementById('estado-acesso')?.dataset?.accessState==='egresso';
@@ -61,11 +65,21 @@ export function renderProfile(v){
  const sexDisplay=declined.has('sex')?'Optou por não informar':(f.sex||'');
  const birthDisplay=declined.has('birthDate')?'Optou por não informar':formatDate(f.birthDate);
  const entrySemester=f.entrySemester||d.derivedEntrySemester||'';
+ const semReviewLabel=acadSem?(SEMESTER_REVIEW_STATUS_LABELS[acadSem.reviewStatus]||acadSem.reviewStatus):'';
+ const semReviewBadge=acadSem&&acadSem.reviewStatus!=='NONE'?(globalThis.PortalDesign?.statusBadge?globalThis.PortalDesign.statusBadge(semReviewLabel,acadSem.reviewStatus==='APPROVED_OVERRIDE'?'completed':acadSem.reviewStatus==='PENDING_CONTESTATION'?'pending':'info'):semReviewLabel):'';
+ const contestSemBtn=(!isEgress&&!acadSem?.hasPendingContestation)?'<div class="profile-form-actions"><button type="button" class="secondary-button compact-button" data-profile-correction="academicSemester">Contestar semestre</button></div>':'';
+ const academicPeriodBlock=acadSem
+  ?item('Semestre acadêmico atual',acadSem.applicableSemesterLabel||'Base insuficiente — conferência recomendada')
+   +item('Período letivo de referência',acadSem.referencePeriod||'Não disponível')
+   +item('Origem do cálculo',acadSem.originLabel||'Não disponível')
+   +(semReviewBadge?'<div class="summary-item"><dt>Situação da revisão</dt><dd>'+semReviewBadge+'</dd></div>':'')
+  :'';
+ const academicNotice=acadSem?'<p class="section-note">'+escape(acadSem.electoralSufficiencyNote||'Estimativa ou progressão cadastral não comprova matrícula regular; a suficiência eleitoral depende do critério admitido pela Diretoria (Regimento Interno, art. 28, § 8º).')+'</p>':'';
  const subtitleText=isEgress?'Consulta cadastral (Egresso) · Privacidade, comunicações e dados em Configurações':'Dados cadastrais e solicitações de correção';
  return '<div class="member-header"><div><p class="geapa-eyebrow">Perfil pessoal</p><p class="simulation-title">'+escape(v.everydayName||v.socialName||f.nickname||f.preferredName||v.displayLabel)+'</p><p class="member-subtitle">'+escape([v.fullName||v.displayLabel,v.institutionalCode,subtitleText].filter(Boolean).join(' · '))+'</p></div><div class="profile-header-actions">'+profileStatusBadge(comp,incomplete)+(canEdit?'<button class="primary-button compact-button" type="button" data-profile-edit>Editar perfil</button>':'')+'</div></div><div id="profile-persistent-feedback" class="portal-feedback-slot" role="status" hidden></div>'+banner+phoneConfirmCard+
  '<div class="geapa-profile-sections">'+
  '<section class="geapa-profile-card"><h3 class="profile-section-title">Identificação</h3><dl class="summary-grid">'+(v.givenNames?item('Nome(s)',v.givenNames)+(Object.hasOwn(v,'familyNames')?item('Sobrenome(s)',v.familyNames||'Não possui (monônimo)'):''):'')+item('Nome completo',v.fullName||v.displayLabel)+(v.socialName||f.socialName?item('Nome social',v.socialName||f.socialName):'')+item('Apelido',f.nickname||'Não informado')+(f.preferredName?item('Nome de preferência (legado)',f.preferredName):'')+item('Código GEAPA',v.institutionalCode||'Aguardando atribuição institucional')+item('CPF',cpfDisplay)+'</dl></section>'+
- '<section class="geapa-profile-card"><h3 class="profile-section-title">Informações acadêmicas</h3><dl class="summary-grid">'+item('RGA',rgaDisplay)+item('Instituição de ensino',d.courseInstitution||'Não informado')+item('Campus',d.courseCampus||'Não informado')+item('Curso',d.courseLabel)+item('Semestre de ingresso acadêmico',entrySemester)+(f.academicReference?item('Referência acadêmica',f.academicReference):'')+'</dl></section>'+
+ '<section class="geapa-profile-card"><h3 class="profile-section-title">Informações acadêmicas</h3><dl class="summary-grid">'+item(acadIdLabel,rgaDisplay)+item('Instituição de ensino',d.courseInstitution||'Não informado')+item('Campus',d.courseCampus||'Não informado')+item('Curso',d.courseLabel)+item('Semestre de ingresso acadêmico',entrySemester)+academicPeriodBlock+(f.academicReference?item('Referência acadêmica',f.academicReference):'')+'</dl>'+academicNotice+contestSemBtn+'</section>'+
  '<section class="geapa-profile-card"><h3 class="profile-section-title">Contato</h3><dl class="summary-grid">'+item('E-mail de contato',f.contactEmail)+item('Telefone/WhatsApp',f.phone?formatPhone(f.phone)+(phoneBadge?' ('+phoneBadge+')':''):'')+'</dl><p class="section-note">Alterar o e-mail de contato não modifica sua conta Google usada para acessar o Portal.</p></section>'+
  '<section class="geapa-profile-card"><h3 class="profile-section-title">Dados demográficos e naturalidade</h3><p class="section-note">Finalidade: caracterização demográfica e estatísticas institucionais. Campos complementares podem ser dispensados sem prejuízo.</p><dl class="summary-grid">'+item('Sexo',sexDisplay)+item('Data de nascimento',birthDisplay)+item('Naturalidade',naturalLabel)+'</dl></section>'+
  '<section class="geapa-profile-card"><h3 class="profile-section-title">Perfil acadêmico e profissional</h3><p class="section-note">Links e descrições opcionais. A divulgação pública depende de autorização específica.</p><dl class="summary-grid">'+item('Instagram',f.instagram)+[['Currículo Lattes','lattes'],['LinkedIn','linkedin'],['ORCID','orcid'],['Site pessoal','website'],['Foto de perfil','photoUrl']].map(([n,k])=>linkItem(n,f[k],k)).join('')+item('Biografia acadêmica',f.academicBio)+item('Histórico de atividades acadêmicas',f.academicHistory)+'</dl></section>'+

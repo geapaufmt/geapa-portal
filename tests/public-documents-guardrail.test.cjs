@@ -59,7 +59,8 @@ test('Only the two verified PUBLIC PDFs exist in public/, dist/dev/ and dist/pro
 
 test('People directory shows separated academic reference and GEAPA entry date labels', () => {
   const src = fs.readFileSync(path.join(ROOT, 'src/components/people-directory.mts'), 'utf8');
-  a.ok(src.includes("'Período estimado desde o ingresso'"));
+  a.ok(src.includes("'Semestre aplicável'"));
+  a.ok(src.includes("'Origem do cálculo'"));
   a.ok(src.includes("'Semestre letivo de referência'"));
   a.ok(src.includes("'Semestre de ingresso na instituição'"));
   a.ok(src.includes("'Data de entrada no GEAPA'"));
