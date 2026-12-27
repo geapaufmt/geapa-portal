@@ -8,7 +8,8 @@ export const institutionalDate=(v:string|null)=>formatDatePtBr(v,'Não informado
 export const tenureStatus=(v:string)=>({CURRENT:'Em exercício',FUTURE:'Previsto',ENDED:'Encerrado',INACTIVE:'Sem exercício vigente'}[v]||'Situação a conferir');
 export function tenureSegments(t:Tenure,options:TenureRenderOptions={}):string {
  const hideIds=options.hideTechnicalIds===true;
- const note=hideIds?'':(t.sourceKind==='CANONICAL_OCCUPATION'?'<p class="geapa-detail-note">Ocupação contínua: '+esc(t.id)+'. Os semestres abaixo organizam o mesmo exercício.</p>':'');
+ const hasDecoupled=t.segments.some(s=>s.idTermo===null);
+ const note=hideIds?'':(t.sourceKind==='CANONICAL_OCCUPATION'?'<p class="geapa-detail-note">Ocupação contínua: '+esc(t.id)+'. '+(hasDecoupled?'Os segmentos abaixo organizam o mesmo exercício.':'Os semestres abaixo organizam o mesmo exercício.')+'</p>':'');
  return note+'<details class="geapa-tenure-segments"><summary>Segmentos de exercício ('+t.segments.length+')</summary>'+t.segments.map(s=>'<div class="geapa-tenure-segment">'+detailFacts([['Semestre de Diretoria',s.idTermo??'Não vinculado a termo semestral'],['Início',institutionalDate(s.startDate)],['Término',institutionalDate(s.endDate)],['Situação temporal',tenureStatus(s.status)]])+(hideIds?'':'<small class="geapa-record-subid">Vigência: '+esc(s.idVigencia)+'</small>')+'</div>').join('')+'</details>';
 }
 export function tenureCard(t:Tenure,label:(v:string)=>string,options:TenureRenderOptions={}):string {

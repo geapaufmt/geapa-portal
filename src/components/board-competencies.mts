@@ -59,7 +59,7 @@ export function boardProcedureSummary(value:ProcedureSummary|null|undefined,deta
  const spanText=(s:CalendarSpan|undefined)=>s&&Number.isFinite(s.months)&&Number.isFinite(s.residualDays)?`${s.months} mês(es)${s.residualDays?` e ${s.residualDays} dia(s)`:''}`:'Não calculado';
  const balance=b.state==='CALCULATED'
   ?(b.unit==='MONTHS'
-   ?`<p>Saldo ordinário estimado: <strong>${esc(spanText(b.ordinaryRemaining))}</strong></p>`+(detail&&b.extraordinaryRemaining?`<p>Saldo extraordinário estimado: ${esc(spanText(b.extraordinaryRemaining))}. ${esc(b.notice||'Saldo não constitui autorização.')}</p>`:'')
+   ?`<p>Saldo ordinário estimado: <strong>${esc(spanText(b.ordinaryRemaining))}</strong></p>`+(detail&&b.extraordinaryRemaining?`<p>Saldo extraordinário estimado: ${esc(spanText(b.extraordinaryRemaining))}.${b.asOf?` Referência: ${esc(date(b.asOf))}.`:''} ${esc(b.notice||'Saldo não constitui autorização.')}</p>`:'')
    :`<p>Saldo após as vigências documentadas: <strong>${esc(n(b.remainingAfterDocumentedTerms))} semestre(s)</strong></p>`)
   :`<p>${esc(b.reason||'Saldo documental pendente de conferência.')}</p>`;
  const states:Record<string,string>={OPEN:'Em deliberação',DRAFT:'Em preparação',CONSENT_PENDING:'Aguardando aceite',DEFENSE_PENDING:'Aguardando manifestação',APPROVED:'Aprovada',REJECTED:'Rejeitada',RECORDED:'Registrada',CANCELLED:'Cancelada',INSUFFICIENT_MANIFESTATIONS:'Manifestações insuficientes'};
