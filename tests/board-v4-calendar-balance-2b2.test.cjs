@@ -84,3 +84,57 @@ test('2B.2 Portal: safe-member-function-v14 (idTermo: null), mixed tenureSegment
   a.ok(pendingHtml.includes('Conferir os intervalos das prorrogações anteriores.'));
   a.ok(!pendingHtml.includes('0 mês(es)'));
 });
+
+test('2B.2 Portal: TEMPORARY_OFFICE freeDismissalAllowed and regular enrollment status rendering without internal ID inputs', async () => {
+  const procMod = await import(pathToFileURL(path.join(root, 'build/typescript/board-procedures.mjs')).href);
+
+  const tmpFields = procMod.procedureFields('TEMPORARY_OFFICE', [], { roles: [], responsibleFunctions: [] }, 'DIR_2027_2028');
+  a.ok(tmpFields.includes('name="freeDismissalAllowed" type="checkbox"'));
+  a.ok(!/name="freeDismissalAllowed"[^>]*checked/.test(tmpFields));
+  a.ok(tmpFields.includes('Sem esta autorização expressa no ato de criação'));
+  a.ok(tmpFields.includes('data-enrollment-status'));
+  a.ok(!tmpFields.includes('enrollmentEvidenceRef'));
+
+  const dirFields = procMod.procedureFields('DIRECTOR_APPOINTMENT', [], { roles: [{ id: 'CARGO_COM', label: 'Comunicação' }], responsibleFunctions: [] }, 'DIR_2027_2028');
+  a.ok(dirFields.includes('data-enrollment-status'));
+  a.ok(!dirFields.includes('enrollmentEvidenceRef'));
+  a.ok(!/type="checkbox"/.test(dirFields));
+
+  const validHtml = procMod.renderRegularEnrollmentStatus({ required: true, status: 'VALID', courseEligible: true, validUntil: Date.parse('2027-12-31T23:59:59-04:00'), guidance: '' });
+  a.ok(validHtml.includes('Matrícula regular válida'));
+  a.ok(validHtml.includes('data-enrollment-badge="VALID"'));
+
+  const missingHtml = procMod.renderRegularEnrollmentStatus({ required: true, status: 'MISSING', courseEligible: true, validUntil: null, guidance: 'Solicite conferência administrativa/RH.' });
+  a.ok(missingHtml.includes('Comprovação ausente'));
+  a.ok(missingHtml.includes('Solicite conferência administrativa/RH.'));
+
+  const expiredHtml = procMod.renderRegularEnrollmentStatus({ required: true, status: 'EXPIRED', courseEligible: true, validUntil: Date.parse('2027-01-01T12:00:00-04:00'), guidance: 'Renove a conferência.' });
+  a.ok(expiredHtml.includes('Comprovação expirada'));
+
+  const reviewHtml = procMod.renderRegularEnrollmentStatus({ required: true, status: 'NEEDS_REVIEW', courseEligible: false, validUntil: null, guidance: 'Revisão cadastral.' });
+  a.ok(reviewHtml.includes('Requer revisão'));
+
+  a.equal(procMod.renderRegularEnrollmentStatus({ required: false, status: 'NOT_REQUIRED' }), '');
+  a.equal(procMod.renderRegularEnrollmentStatus(undefined), '');
+
+  const detailHtml = procMod.procedureDetail({
+    id: 'GOV_' + '1'.repeat(32),
+    revision: 1,
+    kind: 'BOARD_PROCEDURE',
+    title: 'Nomeação temporária',
+    presentation: {
+      regularEnrollment: { required: true, status: 'VALID', courseEligible: true, validUntil: Date.parse('2027-12-31T23:59:59-04:00'), guidance: '' }
+    },
+    procedure: {
+      type: 'TEMPORARY_OFFICE', boardId: 'DIR_2027_2028', state: 'DRAFT', title: 'Nomeação temporária',
+      object: 'Obj', basis: 'Art. 21', reason: 'Motivo', contentHash: 'a'.repeat(64), contentVersion: 1,
+      proposer: 'PES_PRES', createdAt: 1794000000000, openedAt: null, deadline: null, closedAt: null,
+      target: { personId: 'PES_T', freeDismissalAllowed: true }, rule: 'UNANIMITY', electorate: null, votes: [],
+      enactment: { state: 'NOT_ENACTED' }
+    }
+  });
+  a.ok(detailHtml.includes('Comprovação de matrícula regular (Agronomia)'));
+  a.ok(detailHtml.includes('Matrícula regular válida'));
+  a.ok(detailHtml.includes('Permite dispensa administrativa'));
+  a.ok(detailHtml.includes('Sim'));
+});
