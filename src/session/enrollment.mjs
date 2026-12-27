@@ -20,9 +20,9 @@ const errors={
  BINDING_CONFLICT:'Esta conta já está vinculada a outro cadastro. Consulte a Diretoria.',
  INVALID_STATE_TRANSITION:'O cadastro não está mais na etapa esperada. Atualize a situação para conferir o estado atual.',
  COURSE_NOT_ELIGIBLE:'O curso vinculado não está mais elegível para novos ingressos. Consulte a Diretoria.',
- COURSE_IDENTIFICATION_MISMATCH:'O RGA informado não corresponde ao curso selecionado.',
- COURSE_AMBIGUOUS:'Mais de uma instituição corresponde a este RGA. Confirme o curso correto.',
- RGA_FORMAT_INVALID:'Formato de RGA inválido para o curso selecionado.',
+ COURSE_IDENTIFICATION_MISMATCH:'O código de identificação acadêmica informado não corresponde ao curso selecionado.',
+ COURSE_AMBIGUOUS:'Mais de uma instituição corresponde a este código de identificação acadêmica. Confirme o curso correto.',
+ RGA_FORMAT_INVALID:'Formato de código de identificação acadêmica inválido para o curso selecionado.',
  GEO_LOCALITY_INVALID:'Confira a localidade selecionada no seletor de naturalidade.',
  APP_CHECK_UNAVAILABLE:'A verificação de segurança está temporariamente indisponível. Seus dados foram preservados; tente novamente.',
  APP_CHECK_INVALID:'Não foi possível validar a verificação de segurança desta aba. Atualize o acesso e tente novamente.',
@@ -102,7 +102,8 @@ export function enrollmentHtml(v){
  const field=(name,label,type='text',required=false,valOverride)=> `<label><span>${esc(label)}${required?req:''}</span><input name="${name}" type="${type}" value="${esc(valOverride!==undefined?valOverride:(v.profile[name]||''))}" ${name==='birthDate'?'max="'+new Date().toISOString().slice(0,10)+'"':''} ${required?'required':''}><small data-field-error="${name}"></small></label>`;
  const terms=(v.norms||[]).map(n=>`<li><a href="${/^https:\/\//.test(n.pdfUrl)?esc(n.pdfUrl):'#'}" target="_blank" rel="noopener noreferrer">${esc(n.label)} — ${esc(n.version)}</a></li>`).join('');
  const derivedEntry=v.entrySemester?`${v.entrySemester.year}/${v.entrySemester.semester}`:'';
- const summary=`<h2>Ingresso no GEAPA</h2><dl class="summary-grid">${v.registration.givenNames?`<dt>Nome(s)</dt><dd>${esc(v.registration.givenNames)}</dd>${Object.hasOwn(v.registration,'familyNames')?`<dt>Sobrenome(s)</dt><dd>${esc(v.registration.familyNames||'Não possui (monônimo)')}</dd>`:''}`:''}<dt>Nome completo</dt><dd>${esc(v.registration.fullName)}</dd><dt>E-mail</dt><dd>${esc(v.registration.email)}</dd><dt>RGA</dt><dd>${esc(v.registration.rga)}</dd><dt>Categoria de ingresso</dt><dd>${esc(({MEMBRO_INGRESSANTE:'Membro ingressante',MEMBRO_EFETIVO:'Membro efetivo'})[v.membershipType]||'Ainda não definida')}</dd>${derivedEntry?`<dt>Semestre de entrada na universidade</dt><dd>${esc(derivedEntry)}</dd>`:''}<dt>Telefone/WhatsApp</dt><dd>${esc(v.registration.phone)}</dd></dl><p>Confira os dados. Se houver erro na identificação, solicite a correção à Diretoria.</p><p>Convite disponível até ${esc(date(v.expiresAt))}.</p>`;
+ const acadIdLabel=v.academicIdLabel||v.rgaIdentification?.academicIdLabel||'Código de identificação acadêmica';
+ const summary=`<h2>Ingresso no GEAPA</h2><dl class="summary-grid">${v.registration.givenNames?`<dt>Nome(s)</dt><dd>${esc(v.registration.givenNames)}</dd>${Object.hasOwn(v.registration,'familyNames')?`<dt>Sobrenome(s)</dt><dd>${esc(v.registration.familyNames||'Não possui (monônimo)')}</dd>`:''}`:''}<dt>Nome completo</dt><dd>${esc(v.registration.fullName)}</dd><dt>E-mail</dt><dd>${esc(v.registration.email)}</dd><dt>${esc(acadIdLabel)}</dt><dd>${esc(v.registration.rga)}</dd><dt>Categoria de ingresso</dt><dd>${esc(({MEMBRO_INGRESSANTE:'Membro ingressante',MEMBRO_EFETIVO:'Membro efetivo'})[v.membershipType]||'Ainda não definida')}</dd>${derivedEntry?`<dt>Semestre de entrada na universidade</dt><dd>${esc(derivedEntry)}</dd>`:''}<dt>Telefone/WhatsApp</dt><dd>${esc(v.registration.phone)}</dd></dl><p>Confira os dados. Se houver erro na identificação, solicite a correção à Diretoria.</p><p>Convite disponível até ${esc(date(v.expiresAt))}.</p>`;
  const course=v.courses?.find(c=>c.id===v.profile?.courseId);
  const courseLabel=c=>[c.name,c.institution,c.campus].filter(Boolean).join(' · ');
  const academic=(course&&(v.courseConfirmed||v.courses.length===1)?'<p>'+esc(courseLabel(course))+'</p>':

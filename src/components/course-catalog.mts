@@ -29,12 +29,25 @@ export interface CoursePatternView extends CoursePatternInput {
   };
 }
 
+export interface InstitutionCatalogItem {
+  id: string;
+  name: string;
+  academicIdDenomination?: string | null;
+  academicIdAcronym?: string | null;
+  active?: boolean;
+  updatedAt?: number | null;
+}
+
 export interface CourseCatalogItem {
   id: string;
   revision: number;
   name: string;
   shortName: string;
   institution: string;
+  institutionId?: string | null;
+  academicIdDenomination?: string | null;
+  academicIdAcronym?: string | null;
+  academicIdLabel?: string | null;
   campus: string;
   academicUnit: string;
   level: string;
@@ -55,6 +68,9 @@ export interface CourseCatalogItem {
 export interface CourseCatalogView {
   schemaVersion: 'member-course-catalog-view-v1';
   policyRevision: number;
+  indexRevision?: number;
+  institutions?: InstitutionCatalogItem[];
+  defaultAcademicIdLabel?: string;
   courses: CourseCatalogItem[];
   primaryCourseId: string | null;
   documentaryInstitutions?: string[];
@@ -123,6 +139,9 @@ export function buildCourseUpsertInput(
     name: string;
     shortName: string;
     institution: string;
+    institutionId?: string | null;
+    academicIdDenomination?: string | null;
+    academicIdAcronym?: string | null;
     campus: string;
     academicUnit: string;
     level: string;
@@ -147,6 +166,9 @@ export function buildCourseUpsertInput(
       name: cleanStr(draft.name),
       shortName: cleanStr(draft.shortName),
       institution: cleanStr(draft.institution),
+      ...(draft.institutionId !== undefined ? { institutionId: cleanStr(draft.institutionId) || null } : {}),
+      ...(draft.academicIdDenomination !== undefined ? { academicIdDenomination: cleanStr(draft.academicIdDenomination) || null } : {}),
+      ...(draft.academicIdAcronym !== undefined ? { academicIdAcronym: cleanStr(draft.academicIdAcronym) || null } : {}),
       campus: cleanStr(draft.campus),
       academicUnit: cleanStr(draft.academicUnit),
       level: cleanStr(draft.level) || 'GRADUACAO',
@@ -175,6 +197,7 @@ export function mountCourseCatalog(
   let lastTestMask = '';
   let lastTestInst = 'UFMT';
   let editingId: string | null = null;
+  let editingInstId: string | null = null;
   let pendingPreview: { input: Record<string, unknown>; request: Record<string, unknown>; preview: Record<string, unknown> } | null = null;
   let pendingRecovery: PendingCatalogJournal | null = null;
 
@@ -348,11 +371,14 @@ export function mountCourseCatalog(
             <label><span>ID técnico do curso</span><input name="id" required maxlength="48" pattern="[A-Za-z0-9_\\-]+" value="${esc(editingCourse?.id || '')}"${editingCourse ? ' readonly' : ''} placeholder="ex: agronomia-ufmt-sinop"></label>
             <label><span>Nome oficial do curso</span><input name="name" required maxlength="160" value="${esc(editingCourse?.name || '')}" placeholder="Ex: Agronomia"></label>
             <label><span>Nome abreviado</span><input name="shortName" maxlength="60" value="${esc(editingCourse?.shortName || '')}" placeholder="Ex: Agronomia"></label>
-            <label><span>Instituição</span><input name="institution" required maxlength="120" value="${esc(editingCourse?.institution || 'UFMT')}"></label>
-            <label><span>Campus</span><input name="campus" maxlength="120" value="${esc(editingCourse?.campus || 'Sinop')}"></label>
+            <label><span>Instituição</span><input name="institution" required maxlength="120" value="${esc(editingCourse?.institution || '')}"></label>
+            <label><span>ID estável da instituição (opcional)</span><input name="institutionId" maxlength="48" pattern="[A-Za-z0-9_\\-]*" value="${esc(editingCourse?.institutionId || '')}" placeholder="ex: INST_UFMT"></label>
+            <label><span>Denominação do código (exceção do curso, opcional)</span><input name="academicIdDenomination" maxlength="100" value="${esc(editingCourse?.academicIdDenomination || '')}" placeholder="Padrão: Código de identificação acadêmica"></label>
+            <label><span>Sigla do código (exceção do curso, opcional)</span><input name="academicIdAcronym" maxlength="24" value="${esc(editingCourse?.academicIdAcronym || '')}" placeholder="Ex: RGA, RA, MAT"></label>
+            <label><span>Campus</span><input name="campus" maxlength="120" value="${esc(editingCourse?.campus || '')}"></label>
             <label><span>Unidade acadêmica</span><input name="academicUnit" maxlength="160" value="${esc(editingCourse?.academicUnit || '')}"></label>
             <label><span>Nível</span><select name="level"><option value="GRADUACAO"${(editingCourse?.level || 'GRADUACAO') === 'GRADUACAO' ? ' selected' : ''}>Graduação</option><option value="POS_GRADUACAO"${editingCourse?.level === 'POS_GRADUACAO' ? ' selected' : ''}>Pós-graduação</option><option value="TECNICO"${editingCourse?.level === 'TECNICO' ? ' selected' : ''}>Técnico</option></select></label>
-            <label><span>Máscara de RGA principal (#/@/* e literais)</span><input name="primaryMask" required maxlength="40" value="${esc(editingCourse?.patterns?.[0]?.mask || '')}" placeholder="Ex: ######801###"></label>
+            <label><span>Máscara de identificação acadêmica principal (#/@/* e literais)</span><input name="primaryMask" required maxlength="40" value="${esc(editingCourse?.patterns?.[0]?.mask || '')}" placeholder="Ex: ######801###"></label>
             <label class="geapa-cc-check"><input type="checkbox" name="eligibleForIngress"${editingCourse ? (editingCourse.definedEligible ? ' checked' : '') : ' checked'}><span>Elegível para novos ingressos</span></label>
             <label class="geapa-cc-check"><input type="checkbox" name="isPrimaryAffiliation"${editingCourse?.isPrimaryAffiliation ? ' checked' : ''}><span>Curso principal de vinculação</span></label>
             <label class="geapa-cc-check"><input type="checkbox" name="supportsDocumentaryIdentification"${editingCourse?.supportsDocumentaryIdentification ? ' checked' : ''}><span>Admite identificação documental complementar</span></label>
@@ -426,12 +452,41 @@ export function mountCourseCatalog(
           .join('')
       : '<p class="geapa-detail-note">Nenhum curso registrado no catálogo acadêmico.</p>';
 
+    const institutionsList = Array.isArray(view.institutions) ? view.institutions : [];
+    const editingInst = editingInstId === '__NEW__' ? null : (institutionsList.find((i) => i.id === editingInstId) || null);
+    const institutionsSectionHtml = `<details class="geapa-cc-institutions"${editingInstId ? ' open' : ''}>
+      <summary>${icon('book', 15)} Instituições e nomenclatura do código de identificação acadêmica (${institutionsList.length})</summary>
+      <div class="geapa-cc-tester">
+        <p class="geapa-detail-note">Configure denominação e sigla por instituição (independente da máscara). Sem configuração ou sem identificador institucional estável, utiliza-se apenas "${esc(view.defaultAcademicIdLabel || 'Código de identificação acadêmica')}".</p>
+        <div class="geapa-cc-list">${
+          institutionsList.length
+            ? institutionsList.map((inst) => `<article class="geapa-cc-card" data-institution-id="${esc(inst.id)}"><header class="geapa-cc-card-head"><div><strong>${esc(inst.name)}</strong><p class="geapa-detail-note">${esc(inst.id)} · ${esc(inst.academicIdDenomination || view?.defaultAcademicIdLabel || 'Código de identificação acadêmica')}${inst.academicIdAcronym ? ' (' + esc(inst.academicIdAcronym) + ')' : ''}</p></div><button type="button" class="secondary-button compact-button" data-cc-inst-edit="${esc(inst.id)}">Editar nomenclatura</button></header></article>`).join('')
+            : '<p class="geapa-detail-note">Nenhuma instituição configurada explicitamente.</p>'
+        }</div>
+        <button type="button" class="secondary-button compact-button" data-cc-inst-new>Configurar nova instituição</button>
+        ${editingInstId !== null ? `<form class="geapa-cc-form" data-cc-inst-form>
+          <h4>${editingInst ? `Editar instituição: ${esc(editingInst.name)}` : 'Cadastrar instituição e nomenclatura'}</h4>
+          <div class="geapa-cc-form-grid">
+            <label><span>ID estável da instituição</span><input name="instId" required maxlength="48" pattern="[A-Za-z0-9_\\-]+" value="${esc(editingInst?.id || '')}"${editingInst ? ' readonly' : ''} placeholder="ex: INST_UFMT"></label>
+            <label><span>Nome da instituição</span><input name="instName" required maxlength="160" value="${esc(editingInst?.name || '')}" placeholder="Ex: Universidade Federal de Mato Grosso"></label>
+            <label><span>Denominação do código</span><input name="instDenom" maxlength="100" value="${esc(editingInst?.academicIdDenomination || '')}" placeholder="Padrão: Código de identificação acadêmica"></label>
+            <label><span>Sigla / nome curto</span><input name="instAcronym" maxlength="24" value="${esc(editingInst?.academicIdAcronym || '')}" placeholder="Ex: RGA, RA, MAT"></label>
+            <label class="geapa-cc-wide"><span>Fundamento administrativo (mín. 10 caracteres)</span><input name="instBasis" required minlength="10" maxlength="1000" placeholder="Descreva a referência administrativa"></label>
+          </div>
+          <div class="geapa-cc-actions">
+            <button type="submit" class="primary-button">${icon('check', 16)} Preparar prévia</button>
+            <button type="button" class="secondary-button" data-cc-inst-cancel>Fechar</button>
+          </div>
+        </form>` : ''}
+      </div>
+    </details>`;
+
     container.innerHTML = `
       <section class="geapa-course-catalog" data-course-catalog-root>
         <div class="geapa-cc-header">
           <div>
-            <h3>Catálogo Acadêmico e Máscaras de RGA</h3>
-            <p class="geapa-detail-note">Gerencie cursos reconhecidos, instituições, elegibilidade para ingresso e padrões de identificação acadêmica.</p>
+            <h3>Catálogo Acadêmico e Identificação Acadêmica</h3>
+            <p class="geapa-detail-note">Gerencie cursos reconhecidos, instituições, nomenclatura do código de identificação acadêmica, elegibilidade para ingresso e máscaras.</p>
           </div>
           <div class="geapa-cc-header-actions">
             <button type="button" class="primary-button compact-button" data-cc-new>${icon('book', 16)} Novo curso</button>
@@ -441,13 +496,14 @@ export function mountCourseCatalog(
         ${statusText ? callout({ tone: statusTone, title: statusTone === 'unavailable' ? 'Atenção' : 'Situação', message: statusText }) : ''}
         ${recoveryBannerHtml}
         ${previewPanelHtml}
+        ${institutionsSectionHtml}
         <details class="geapa-cc-help"${testOutputHtml ? ' open' : ''}>
-          <summary>${icon('sliders', 15)} Testar RGA ou validar sintaxe de máscara (#/@/*)</summary>
+          <summary>${icon('sliders', 15)} Testar código acadêmico ou validar sintaxe de máscara (#/@/*)</summary>
           <div class="geapa-cc-tester">
             <p class="geapa-detail-note"><strong>#</strong> algarismo (0–9) · <strong>@</strong> letra (A–Z) · <strong>*</strong> alfanumérico · <strong>0-9 / A-Z</strong> literais fixos (ex.: <code>######801###</code>).</p>
             <div class="geapa-cc-test-row">
-              <label><span>Testar número de RGA no catálogo</span><input type="text" data-cc-test-rga placeholder="Ex: 202411801001" maxlength="40" value="${esc(lastTestRga)}"></label>
-              <button type="button" class="secondary-button" data-cc-run-test-rga>Validar RGA</button>
+              <label><span>Testar código de identificação acadêmica no catálogo</span><input type="text" data-cc-test-rga placeholder="Ex: 202411801001" maxlength="40" value="${esc(lastTestRga)}"></label>
+              <button type="button" class="secondary-button" data-cc-run-test-rga>Validar código</button>
             </div>
             <div class="geapa-cc-test-row">
               <label><span>Testar definição de máscara</span><input type="text" data-cc-test-mask placeholder="Ex: ######801###" maxlength="40" value="${esc(lastTestMask)}"></label>
@@ -542,6 +598,45 @@ export function mountCourseCatalog(
       render();
     });
 
+    container.querySelector('[data-cc-inst-new]')?.addEventListener('click', () => {
+      editingInstId = '__NEW__';
+      pendingPreview = null;
+      statusText = '';
+      render();
+    });
+    container.querySelector('[data-cc-inst-cancel]')?.addEventListener('click', () => {
+      editingInstId = null;
+      render();
+    });
+    container.querySelectorAll<HTMLElement>('[data-cc-inst-edit]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        editingInstId = btn.dataset.ccInstEdit || null;
+        pendingPreview = null;
+        statusText = '';
+        render();
+      });
+    });
+    const instForm = container.querySelector('[data-cc-inst-form]') as HTMLFormElement | null;
+    instForm?.addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      if (!view) return;
+      const fd = new FormData(instForm);
+      const basis = cleanStr(fd.get('instBasis'));
+      if (basis.length < 10) return;
+      await runPreview({
+        action: 'INSTITUTION_UPSERT',
+        expectedIndexRevision: view.indexRevision ?? 0,
+        basis,
+        institution: {
+          id: cleanStr(fd.get('instId')),
+          name: cleanStr(fd.get('instName')),
+          academicIdDenomination: cleanStr(fd.get('instDenom')) || null,
+          academicIdAcronym: cleanStr(fd.get('instAcronym')) || null,
+          active: true
+        }
+      });
+    });
+
     const form = container.querySelector('[data-cc-form]') as HTMLFormElement | null;
     form?.addEventListener('submit', async (ev) => {
       ev.preventDefault();
@@ -566,6 +661,9 @@ export function mountCourseCatalog(
         name: cleanStr(fd.get('name')),
         shortName: cleanStr(fd.get('shortName')),
         institution: cleanStr(fd.get('institution')),
+        institutionId: cleanStr(fd.get('institutionId')) || null,
+        academicIdDenomination: cleanStr(fd.get('academicIdDenomination')) || null,
+        academicIdAcronym: cleanStr(fd.get('academicIdAcronym')) || null,
         campus: cleanStr(fd.get('campus')),
         academicUnit: cleanStr(fd.get('academicUnit')),
         level: cleanStr(fd.get('level')) || 'GRADUACAO',
@@ -692,6 +790,7 @@ export function mountCourseCatalog(
       clearJournal();
       pendingPreview = null;
       editingId = null;
+      editingInstId = null;
       statusTone = 'completed';
       statusText = 'Catálogo acadêmico atualizado com sucesso.';
       onMutated?.();
