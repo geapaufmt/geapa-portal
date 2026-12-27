@@ -26,7 +26,6 @@ export function peopleCards(items:DirectoryPerson[]):string {
  return '<div class="geapa-record-grid">'+items.map(p=>card({id:p.idPessoa,displayId:p.institutionalCode||'Código em regularização',title:p.displayLabel,titleAttribute:'data-admin-member-detail',headHtml:p.state?statusBadge(personLabel(p.state),statusToneFor(p.state,'tenure')):'',factsHtml:fact('Relações',(p.categories||[]).map(personLabel).join(' · ')||'Não classificadas')+(p.functions?.length?fact('Funções',p.functions.map(f=>personLabel(f.roleKey)).join(' · ')):''),footerHtml:'<button type="button" class="secondary-button compact-button" data-admin-member-detail="'+esc(p.idPessoa)+'">Ver pessoa</button>'})).join('')+'</div>';
 }
 const DEFAULT_ACAD_LABEL='Código de identificação acadêmica';
-const REVIEW_LABELS:Record<string,string>={NONE:'Sem contestação',PENDING_CONTESTATION:'Contestação pendente',APPROVED_OVERRIDE:'Corrigido por contestação deferida',REJECTED:'Contestação indeferida'};
 export function renderRgaPanel(state:RgaPanelState):string {
  const acadLabel=state?.data?.academicIdLabel||state?.academicIdLabel||DEFAULT_ACAD_LABEL;
  const purpose=state?.purpose||'ACADEMIC_ACTIVITY_REGISTRATION';
@@ -225,7 +224,6 @@ export function peopleDetail(p:DirectoryPerson):string {
  const academic=p.academicSummary;
  const acadEval=academic?.academicPeriodEvaluation||null;
  const acadLabel=academic?.academicIdLabel||academic?.course?.academicIdLabel||DEFAULT_ACAD_LABEL;
- const reviewStatus=acadEval?.reviewStatus??academic?.currentAcademicPeriod?.reviewStatus??null;
  const rgaOverviewHtml=p.rgaConsultationAvailable===true
   ?`<div data-person-rga-root>${renderRgaPanel({status:'idle',academicIdLabel:acadLabel})}</div>`
   :(p.rgaConsultationStatus==='DISABLED'
@@ -240,8 +238,6 @@ export function peopleDetail(p:DirectoryPerson):string {
     ['Semestre de ingresso na instituição',academic.institutionEntrySemester||'Não informado'],
     ['Semestre letivo de referência',academic.currentAcademicPeriod?.referenceSemester||acadEval?.referencePeriod||'Não disponível'],
     ['Semestre aplicável',academic.currentAcademicPeriod?.label||acadEval?.applicableSemesterLabel||'Base insuficiente — conferência recomendada'],
-    ...(acadEval?.originLabel||academic.currentAcademicPeriod?.originLabel?[['Origem do cálculo',acadEval?.originLabel||academic.currentAcademicPeriod?.originLabel||'Não disponível'] as [string,string]]:[]),
-    ...(reviewStatus&&reviewStatus!=='NONE'?[['Situação da revisão',REVIEW_LABELS[reviewStatus]||reviewStatus] as [string,string]]:[]),
     ...(p.entryDate?[['Data de entrada no GEAPA',date(p.entryDate)] as [string,string]]:[])
    ])+`<p class="geapa-detail-note">${esc(acadEval?.electoralSufficiencyNote||'Estimativa ou progressão cadastral não comprova matrícula regular; a suficiência eleitoral depende do critério admitido pela Diretoria (Regimento Interno, art. 28, § 8º).')}</p>`+rgaOverviewHtml)
   :(rgaOverviewHtml?detailSection('Consulta controlada — '+acadLabel,rgaOverviewHtml):'');
