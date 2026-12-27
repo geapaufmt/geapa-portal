@@ -26,11 +26,12 @@ test('people-directory.mts separates GEAPA entry date, institution entry semeste
   assert.ok(src.includes('Data de ingresso no GEAPA'));
   assert.ok(src.includes('Semestre de ingresso na instituição'));
   assert.ok(src.includes('Semestre letivo de referência'));
-  assert.ok(src.includes('Período estimado desde o ingresso'));
+  assert.ok(src.includes('Semestre aplicável'));
+  assert.ok(src.includes('Origem do cálculo'));
   assert.ok(src.includes('Data de entrada no GEAPA'));
   assert.ok(src.includes('Informações acadêmicas (Diretório Interno)'));
   assert.ok(src.includes('rgaConsultationAvailable===true'));
-  assert.ok(src.includes('O RGA permanece oculto por padrão no Diretório Interno'));
+  assert.ok(src.includes('permanece oculto por padrão no Diretório Interno'));
   assert.ok(src.includes('data-rga-consult'));
   assert.ok(src.includes('data-rga-hide'));
   // Zero functional emojis or raw hex colors

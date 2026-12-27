@@ -25,9 +25,18 @@
   var rgaState = null;
   var rgaTimer = null;
   var rgaGeneration = 0;
+  var detailRgaContext = { available: false, status: null, academicIdLabel: '' };
 
   var catalogHandle = null;
   var showCourseCatalog = false;
+  var classifyRgaErrorKind = function(code, isNetworkError) {
+    var c = String(code || '').toUpperCase();
+    if (c === 'ACCESS_REVOKED' || c === 'CAPABILITY_REQUIRED' || c === 'ACESSO_NEGADO' || c === 'AUTHORIZATION_DENIED' || c === 'M13_AUTHZ_DENIED') return 'denied';
+    if (c === 'RATE_LIMIT_EXCEEDED') return 'rate_limit';
+    if (c === 'COMMAND_PAYLOAD_INVALID' || c === 'PRIVACY_PII_PROHIBITED') return 'validation';
+    if (isNetworkError || c === 'INTERNAL' || c === 'UNAVAILABLE' || c === 'DEADLINE_EXCEEDED' || c === 'SERVICE_UNAVAILABLE') return 'transient';
+    return null;
+  };
   var clearRga = function() {
     rgaGeneration++;
     if (rgaTimer) {
@@ -36,6 +45,7 @@
     }
     if (rgaState && rgaState.data) { try { delete rgaState.data.rga; } catch {} }
     rgaState = null;
+    detailRgaContext = { available: false, status: null, academicIdLabel: '' };
     var rgaRootClear = typeof document.querySelector === 'function' ? document.querySelector('#membro-admin-modal [data-person-rga-root]') : null;
     if (rgaRootClear && global.PortalPeople?.rga) { rgaRootClear.innerHTML = global.PortalPeople.rga({ status: 'idle' }); }
   };
@@ -297,7 +307,12 @@
     function renderCadastralState(){
       var root=content.querySelector('[data-person-cadastral-root]');
       if(!root||!global.PortalPeople?.cadastral)return;
-      root.innerHTML=global.PortalPeople.cadastral(cadastral||{status:'idle'});
+      var payload=Object.assign({},cadastral||{status:'idle'},{
+        rgaConsultationAvailable:detailRgaContext.available===true,
+        rgaConsultationStatus:detailRgaContext.status||null,
+        academicIdLabel:detailRgaContext.academicIdLabel||''
+      });
+      root.innerHTML=global.PortalPeople.cadastral(payload);
     }
     function fetchCadastral(revealCpf,purpose,includeDemographics){
       if(!currentDetail())return;
@@ -335,12 +350,18 @@
     api.apiGet('/admin/pessoas/detalhe',{personId:personId}).then(function(response){
       if(!currentDetail())return;
       if(!response?.ok)throw new Error(response?.message||'Consulta não autorizada.');
+      detailRgaContext={
+        available:response.data.rgaConsultationAvailable===true,
+        status:response.data.rgaConsultationStatus||null,
+        academicIdLabel:response.data.academicSummary?.academicIdLabel||response.data.academicSummary?.course?.academicIdLabel||''
+      };
       if(title)title.textContent=response.data.displayLabel;content.innerHTML=global.PortalPeople.detail(response.data);
       var extras=content.querySelector('[data-person-overview-extras]')||content;
       effectivation(extras,personId,response.data.state,function(){openPersonDetail(personId);});
       var accounts=document.createElement('section');accounts.className='geapa-detail-section';extras.appendChild(accounts);
       global.PortalPeople.accounts(accounts,personId,{current:currentDetail,call:async function(phase,payload){var answer=await api.apiPost('/admin/pessoas/contas',{payload:JSON.stringify({phase:phase,payload:payload})});if(!answer.ok)throw Object.assign(Error('Consulta não autorizada'),{code:answer.errorCode});return answer.data;}});
       var tablist=content.querySelector('[role="tablist"]');
+      var activateOverviewTab=null;
       if(tablist){
         var tabs=[].slice.call(tablist.querySelectorAll('[data-person-tab]'));
         function activateTab(tabId){
@@ -354,6 +375,7 @@
           });
           if(tabId==='cadastral'&&!cadastral)fetchCadastral(false);
         }
+        activateOverviewTab=function(){activateTab('overview');};
         tablist.addEventListener('click',function(ev){
           var btn=ev.target.closest('[data-person-tab]');
           if(btn)activateTab(btn.getAttribute('data-person-tab'));
@@ -371,7 +393,14 @@
       }
       var rgaRoot=content.querySelector('[data-person-rga-root]');
       if(rgaRoot&&global.PortalPeople?.rga){
-        var renderRga=function(){if(currentDetail()&&global.PortalPeople?.rga)rgaRoot.innerHTML=global.PortalPeople.rga(rgaState||{status:'idle'});};
+        var renderRga=function(){
+          if(!currentDetail()||!global.PortalPeople?.rga)return;
+          var base=Object.assign({status:'idle'},rgaState||{},{
+            academicIdLabel:(rgaState&&rgaState.data&&rgaState.data.academicIdLabel)||detailRgaContext.academicIdLabel||'',
+            availabilityStatus:detailRgaContext.status||null
+          });
+          rgaRoot.innerHTML=global.PortalPeople.rga(base);
+        };
         rgaRoot.addEventListener('click',function(ev){
           if(ev.target.closest('[data-rga-hide]')){
             if(rgaState&&rgaState.data){try{delete rgaState.data.rga;}catch{}}
@@ -384,19 +413,28 @@
             var inp=rgaRoot.querySelector('[data-rga-justification]');
             var purpose=sel?sel.value:'ACADEMIC_ACTIVITY_REGISTRATION';
             var justification=inp?inp.value.trim():'';
-            if(justification.length<10){rgaState={status:'error',purpose:purpose,justification:justification,message:'Informe uma justificativa objetiva com pelo menos 10 caracteres.'};renderRga();return;}
+            if(justification.length<10){rgaState={status:'error',errorKind:'validation',purpose:purpose,justification:justification,message:'Informe uma justificativa objetiva com pelo menos 10 caracteres.'};renderRga();return;}
             var reqGen=++rgaGeneration;
             rgaState={status:'loading',purpose:purpose,justification:justification};
             renderRga();
             api.apiGet('/admin/pessoas/rga',{personId:personId,purpose:purpose,justification:justification}).then(function(res){
               if(!currentDetail()||reqGen!==rgaGeneration)return;
-              if(!res?.ok||!res.data){rgaState={status:'error',purpose:purpose,justification:justification,message:(res&&res.message)||'Consulta de RGA não autorizada.'};renderRga();return;}
+              if(!res?.ok||!res.data){
+                var code=res&&(res.errorCode||res.code)||'';
+                var kind=classifyRgaErrorKind(code,false);
+                if(kind==='denied'&&rgaState&&rgaState.data){try{delete rgaState.data.rga;}catch{}}
+                rgaState={status:'error',errorKind:kind,purpose:purpose,justification:kind==='denied'?'':justification,message:(res&&res.message)||(kind==='denied'?'Consulta de código acadêmico não autorizada.':kind==='transient'?'Falha temporária ao consultar código acadêmico.':'Consulta ao código acadêmico indisponível no momento.')};
+                renderRga();
+                return;
+              }
               rgaState={status:'ready',data:res.data,purpose:purpose,justification:''};
               scheduleRgaExpiry(res.validUntil,reqGen);
               renderRga();
             }).catch(function(err){
               if(!currentDetail()||reqGen!==rgaGeneration)return;
-              rgaState={status:'error',purpose:purpose,justification:justification,message:(err&&err.message)||'Falha temporária ao consultar RGA.'};
+              var code=err&&(err.errorCode||err.code)||'';
+              var kind=classifyRgaErrorKind(code,true)||'transient';
+              rgaState={status:'error',errorKind:kind,purpose:purpose,justification:justification,message:(err&&err.message)||'Falha temporária ao consultar código acadêmico.'};
               renderRga();
             });
           }
@@ -405,6 +443,17 @@
       var cadRoot=content.querySelector('[data-person-cadastral-root]');
       if(cadRoot){
         cadRoot.addEventListener('click',function(ev){
+          if(ev.target.closest('[data-cadastral-goto-rga]')){
+            if(activateOverviewTab)activateOverviewTab();
+            var targetRoot=content.querySelector('[data-person-rga-root]');
+            if(targetRoot){
+              if(typeof targetRoot.scrollIntoView==='function'){try{targetRoot.scrollIntoView({block:'nearest'});}catch{}}
+              var focusEl=targetRoot.querySelector('[data-rga-purpose]')||targetRoot.querySelector('[data-rga-consult]')||targetRoot.querySelector('[data-rga-hide]')||targetRoot;
+              if(focusEl===targetRoot&&!targetRoot.hasAttribute('tabindex'))targetRoot.setAttribute('tabindex','-1');
+              if(typeof focusEl.focus==='function'){try{focusEl.focus();}catch{}}
+            }
+            return;
+          }
           if(ev.target.closest('[data-cadastral-retry]')){cadastral=null;fetchCadastral(false);return;}
           if(ev.target.closest('[data-cadastral-reveal-cpf]')){
             var sel=cadRoot.querySelector('[data-cadastral-purpose]');

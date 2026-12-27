@@ -28,7 +28,7 @@
     state.loading = true;var epoch=state.epoch;
     renderShell('<p class="empty-state">Carregando solicitações cadastrais...</p>');
     api.apiGet('/admin/correcoes-cadastrais', {
-      cursor: state.cursors[state.page-1]||null,status:state.filters.status||'',field:({NOME_COMPLETO:'displayName',NOMES_PROPRIOS:'givenNames',SOBRENOMES:'familyNames',CPF:'cpf',RGA:'rga',DATA_NASCIMENTO:'birthDate',PAIS_ORIGEM:'countryCode',CURSO_ID:'courseId',SEMESTRE_INGRESSO:'entrySemester'})[state.filters.campo]||''
+      cursor: state.cursors[state.page-1]||null,status:state.filters.status||'',field:({NOME_COMPLETO:'displayName',NOMES_PROPRIOS:'givenNames',SOBRENOMES:'familyNames',CPF:'cpf',RGA:'rga',DATA_NASCIMENTO:'birthDate',PAIS_ORIGEM:'countryCode',CURSO_ID:'courseId',SEMESTRE_INGRESSO:'entrySemester',SEMESTRE_ACADEMICO:'academicSemester'})[state.filters.campo]||''
     }).then(function response(result) {
       if(epoch!==state.epoch)return; if (!result || result.ok !== true) throw new Error(result && result.message || 'Não foi possível carregar as solicitações.');
       state.items = Array.isArray(result.data && result.data.solicitacoes) ? result.data.solicitacoes : [];
@@ -42,7 +42,7 @@
 
   function render() {
     var ds=global.PortalDesign,count=[state.filters.status,state.filters.campo].filter(Boolean).length;
-    renderShell('<form class="geapa-list-toolbar-box" data-admin-corrections-filter>'+ds.filters('<label>Buscar pessoa<input type="search" name="pessoa" value="'+escape(state.filters.pessoa||'')+'" placeholder="Nome nesta página"></label>','',select('status','Status',['','PENDENTE','EM_ANALISE','COMPLEMENTO_SOLICITADO','INDEFERIDA','CANCELADA','APLICADA'])+select('campo','Campo',['','NOMES_PROPRIOS','SOBRENOMES','NOME_COMPLETO','CPF','RGA','DATA_NASCIMENTO','PAIS_ORIGEM','CURSO_ID','SEMESTRE_INGRESSO']),count,count>0,'<div class="portal-filter-actions"><button type="button" data-admin-corrections-clear>Limpar filtros</button></div>')+'<button class="primary-button" type="submit">Aplicar busca e filtros</button></form><p class="geapa-detail-note">Busca por nome nesta página. Status e campo consultam a fila autorizada. Dados pessoais permanecem mascarados.</p><div class="geapa-results" role="status"><span><strong>'+state.items.length+'</strong> solicitações exibidas</span><span>Página '+state.page+'</span></div>'+(state.items.length?cards(state.items):ds.emptyState({title:'Nenhuma solicitação encontrada',description:'Ajuste os filtros ou aguarde novas solicitações de correção cadastral.'}))+pagination());
+    renderShell('<form class="geapa-list-toolbar-box" data-admin-corrections-filter>'+ds.filters('<label>Buscar pessoa<input type="search" name="pessoa" value="'+escape(state.filters.pessoa||'')+'" placeholder="Nome nesta página"></label>','',select('status','Status',['','PENDENTE','EM_ANALISE','COMPLEMENTO_SOLICITADO','INDEFERIDA','CANCELADA','APLICADA'])+select('campo','Campo',['','NOMES_PROPRIOS','SOBRENOMES','NOME_COMPLETO','CPF','RGA','DATA_NASCIMENTO','PAIS_ORIGEM','CURSO_ID','SEMESTRE_INGRESSO','SEMESTRE_ACADEMICO']),count,count>0,'<div class="portal-filter-actions"><button type="button" data-admin-corrections-clear>Limpar filtros</button></div>')+'<button class="primary-button" type="submit">Aplicar busca e filtros</button></form><p class="geapa-detail-note">Busca por nome nesta página. Status e campo consultam a fila autorizada. Dados pessoais permanecem mascarados.</p><div class="geapa-results" role="status"><span><strong>'+state.items.length+'</strong> solicitações exibidas</span><span>Página '+state.page+'</span></div>'+(state.items.length?cards(state.items):ds.emptyState({title:'Nenhuma solicitação encontrada',description:'Ajuste os filtros ou aguarde novas solicitações de correção cadastral.'}))+pagination());
   }
 
   function renderShell(content) {
@@ -90,15 +90,27 @@
         }).join('') + '</div>'
       : '<p class="section-note">Ainda não há decisões registradas.</p>';
     var ds = global.PortalDesign;
+    var fieldLbl = item.field === 'rga' && item.academicIdLabel ? item.academicIdLabel : label(item.campo);
+    var contestHtml = '';
+    if (item.field === 'academicSemester' && item.dadosRevelados && item.contestationDetails) {
+      var cd = item.contestationDetails;
+      var evLabels = { ACADEMIC_DECLARATION: 'Declaração acadêmica / matrícula', ACADEMIC_TRANSCRIPT: 'Histórico escolar', LEAVE_OR_RETURN_PROOF: 'Comprovante de trancamento ou retorno', EQUIVALENT_ACADEMIC_PROOF: 'Comprovante acadêmico equivalente' };
+      contestHtml = '<dl class="summary-grid"><div class="summary-item"><dt>Protocolo vinculável</dt><dd><code>' + value(item.id) + '</code></dd></div><div class="summary-item"><dt>Semestre solicitado</dt><dd>' + value(cd.correctedSemester + 'º semestre') + '</dd></div><div class="summary-item"><dt>Período de referência</dt><dd>' + value(cd.referencePeriod) + '</dd></div><div class="summary-item"><dt>Tipo de comprovante</dt><dd>' + value(evLabels[cd.evidenceType] || cd.evidenceType) + '</dd></div><div class="summary-item"><dt>Referência documental restrita</dt><dd>' + value(cd.evidenceReference) + '</dd></div></dl><p class="section-note">Conferência restrita: valide o comprovante acadêmico pelo autenticador oficial da instituição ou no canal institucional restrito, vinculando-o ao protocolo acima. Não exigir nem registrar atestado médico ou diagnóstico.</p>';
+    }
+    var selfBlockNotice = item.selfDecisionBlocked === true
+      ? (ds.callout ? ds.callout({ tone: 'pending', title: 'Impedimento de autodecisão', message: 'Você não pode analisar, deferir ou indeferir a própria solicitação. Outro revisor autorizado deve decidir.' }) : '<p class="section-note" role="alert">Impedimento de autodecisão: outro revisor autorizado deve decidir.</p>')
+      : '';
     content.innerHTML = [
-      '<div class="admin-correction-person">' + person(item) + '</div><dl class="summary-grid"><div class="summary-item"><dt>Campo</dt><dd>' + value(label(item.campo)) + '</dd></div>',
+      '<div class="admin-correction-person">' + person(item) + '</div><dl class="summary-grid"><div class="summary-item"><dt>Campo</dt><dd>' + value(fieldLbl) + '</dd></div>',
       '<div class="summary-item"><dt>Solicitada em</dt><dd>' + value(formatDate(item.solicitadoEm)) + '</dd></div><div class="summary-item"><dt>Status</dt><dd>' + chip(item.status) + '</dd></div></dl>',
       '<div class="admin-correction-comparison"><section><span>Atual na fonte oficial</span><strong>' + value(item.valorAtual) + '</strong></section><section><span>Solicitado</span><strong>' + value(item.valorSolicitado) + '</strong></section></div>',
+      contestHtml,
+      selfBlockNotice,
       revealAction,
       item.justificativa ? '<p><strong>Justificativa:</strong> ' + value(item.justificativa) + '</p>' : '',
       history,
       ds.techDetails ? ds.techDetails('Referência técnica', [['ID da solicitação', item.id], ['Revisão', item.revision]]) : '',
-      '<form data-admin-correction-action'+(item.canAnalyze?'':' hidden')+'><label><span>Decisão</span><select name="acao" required><option value="">Selecione</option><option value="EM_ANALISE">Colocar em análise</option><option value="COMPLEMENTO_SOLICITADO">Solicitar complemento</option><option value="APROVADA"'+(item.canApply?'':' disabled')+'>Aprovar</option><option value="INDEFERIDA">Indeferir</option></select></label>',
+      '<form data-admin-correction-action'+(item.canAnalyze&&!item.selfDecisionBlocked?'':' hidden')+'><label><span>Decisão</span><select name="acao" required><option value="">Selecione</option><option value="EM_ANALISE">Colocar em análise</option><option value="COMPLEMENTO_SOLICITADO">Solicitar complemento</option><option value="APROVADA"'+(item.canApply&&!item.selfDecisionBlocked?'':' disabled')+'>Aprovar</option><option value="INDEFERIDA">Indeferir</option></select></label>',
       '<label><span>Motivo público</span><textarea name="motivo" rows="4" maxlength="1000" required></textarea></label><p class="section-note">Motivo obrigatório para complemento e indeferimento.</p>',
       '<div class="profile-form-actions"><button class="primary-button" type="submit">Registrar análise</button>',
       canApply ? '<button class="secondary-button" type="button" data-admin-correction-apply>Aplicar correção aprovada</button>' : '', '</div></form>'
@@ -155,10 +167,10 @@
   function close(force=false) {if(state.saving&&!force)return;var modal=document.getElementById('admin-correction-modal');global.PortalDesign.closeDetailDialog(modal,force);}
   function select(name, text, values) { return '<label><span>' + escape(text) + '</span><select name="' + name + '">' + values.map(function option(v) { return '<option value="' + escape(v) + '"' + (String(state.filters[name] || '') === v ? ' selected' : '') + '>' + escape(v ? label(v) : 'Todos') + '</option>'; }).join('') + '</select></label>'; }
   function pagination() { var p = state.pagination || {}; if (Number(p.totalPaginas || 1) <= 1) return ''; return '<div class="portal-pagination"><button class="secondary-button compact-button" data-admin-corrections-page="' + Math.max(state.page - 1, 1) + '"' + (state.page <= 1 ? ' disabled' : '') + '>Anterior</button><span>Página ' + state.page + ' de ' + p.totalPaginas + '</span><button class="secondary-button compact-button" data-admin-corrections-page="' + Math.min(state.page + 1, p.totalPaginas) + '"' + (state.page >= p.totalPaginas ? ' disabled' : '') + '>Próxima</button></div>'; }
-  function label(v) { var map = { NOMES_PROPRIOS: 'Nome(s)', SOBRENOMES: 'Sobrenome(s)', NOME_COMPLETO: 'Nome completo', DATA_NASCIMENTO: 'Data de nascimento', PAIS_ORIGEM: 'País de origem', CURSO_ID: 'Curso', SEMESTRE_INGRESSO: 'Semestre de ingresso acadêmico' }; return map[v] || String(v || '').replace(/_/g, ' ').toLowerCase().replace(/(^|\s)\S/g, function c(x) { return x.toUpperCase(); }); }
+  function label(v) { var map = { NOMES_PROPRIOS: 'Nome(s)', SOBRENOMES: 'Sobrenome(s)', NOME_COMPLETO: 'Nome completo', DATA_NASCIMENTO: 'Data de nascimento', PAIS_ORIGEM: 'País de origem', CURSO_ID: 'Curso', SEMESTRE_INGRESSO: 'Semestre de ingresso acadêmico', SEMESTRE_ACADEMICO: 'Semestre acadêmico', RGA: 'Código de identificação acadêmica' }; return map[v] || String(v || '').replace(/_/g, ' ').toLowerCase().replace(/(^|\s)\S/g, function c(x) { return x.toUpperCase(); }); }
   function formatDate(v) { if (global.PortalDesign && typeof global.PortalDesign.formatDateTimePtBr === 'function') return global.PortalDesign.formatDateTimePtBr(v, '-'); var d = new Date(v); return isNaN(d.getTime()) ? String(v || '-') : d.toLocaleString('pt-BR', { timeZone: 'America/Cuiaba' }); }
   function chip(v) { var ds = global.PortalDesign; return ds && ds.statusBadge ? ds.statusBadge(label(v), ds.statusToneFor(v, 'correction')) : '<span class="status-pill">' + value(label(v)) + '</span>'; }
-  function person(item) { var p = item && item.pessoa || {}; return '<div class="admin-correction-person-lines"><strong>' + value(p.nomeExibicao || 'Pessoa não identificada') + '</strong>' + (p.institutionalCode ? '<span>Código GEAPA: ' + value(p.institutionalCode) + '</span>' : '') + '<span>RGA: ' + value(p.rgaMascarado) + '</span><span>E-mail: ' + value(p.emailMascarado) + '</span></div>'; }
+  function person(item) { var p = item && item.pessoa || {}; var acadLbl = item && item.academicIdLabel || 'Código de identificação acadêmica'; return '<div class="admin-correction-person-lines"><strong>' + value(p.nomeExibicao || 'Pessoa não identificada') + '</strong>' + (p.institutionalCode ? '<span>Código GEAPA: ' + value(p.institutionalCode) + '</span>' : '') + '<span>' + value(acadLbl) + ': ' + value(p.rgaMascarado) + '</span><span>E-mail: ' + value(p.emailMascarado) + '</span></div>'; }
   function value(v) { return escape(v == null || v === '' ? '-' : v); }
   function escape(v) { return ui.escaparHtml(String(v == null ? '' : v)); }
 
