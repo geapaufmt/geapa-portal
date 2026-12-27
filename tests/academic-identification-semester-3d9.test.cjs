@@ -178,11 +178,12 @@ test('Portal Decision 09: profile corrections labels & formatting, admin self-de
   const adminCadSrc = fs.readFileSync(path.join(PORTAL, 'src/modules/admin-cadastro-membros.js'), 'utf8');
   assert.ok(adminCadSrc.includes("field('rga', 'Código de identificação acadêmica'"));
 
-  // Check people-directory.mts skips contestation row when omitted (ordinary director payload)
+  // Check people-directory.mts omits origin, originLabel and contestation status in the Directory summary
   const dirSrc = fs.readFileSync(path.join(PORTAL, 'src/components/people-directory.mts'), 'utf8');
   assert.ok(dirSrc.includes('Código de identificação acadêmica'));
-  assert.ok(dirSrc.includes('Origem do cálculo'));
-  assert.ok(dirSrc.includes("reviewStatus&&reviewStatus!=='NONE'"));
+  assert.ok(!dirSrc.includes('Origem do cálculo'));
+  assert.ok(!dirSrc.includes('Situação da revisão'));
+  assert.ok(!dirSrc.includes('REVIEW_LABELS'));
   assert.ok(dirSrc.includes('electoralSufficiencyNote'));
   assert.ok(!dirSrc.includes('evidenceReference'));
 

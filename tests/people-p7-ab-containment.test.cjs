@@ -290,3 +290,38 @@ test('RGA UX Portal JSDOM: Dados cadastrais -> Consultar código acadêmico alte
     dom.window.close();
   }
 });
+
+test('Lote 2 privacidade Portal: peopleDetail e peopleCards omitem origem e situação da revisão nos 4 cenários (inclusive payload legado)', async () => {
+  const m = await loadPeople();
+  const cases = [
+    { name: 'regular', origin: 'DECLARED_ENTRY_ESTIMATE', originLabel: 'Estimativa com base em ingresso declarado/conferido e calendário letivo', reviewStatus: 'NONE' },
+    { name: 'pendente', origin: 'DECLARED_ENTRY_ESTIMATE', originLabel: 'Estimativa', reviewStatus: 'PENDING_CONTESTATION' },
+    { name: 'indeferido', origin: 'MASK_DERIVED_ENTRY_ESTIMATE', originLabel: 'Estimativa derivada de máscara', reviewStatus: 'REJECTED' },
+    { name: 'deferido_com_progressao', origin: 'VERIFIED_CONTESTATION_PROGRESSION', originLabel: 'Semestre conferido por contestação deferida (com progressão automática)', reviewStatus: 'APPROVED_OVERRIDE' }
+  ];
+  for (const c of cases) {
+    const academicSummary = {
+      course: { name: 'Agronomia', institution: 'UFMT', campus: 'Sinop', academicIdLabel: 'Código de identificação acadêmica (RGA)' },
+      institutionEntrySemester: '2023/1',
+      academicIdLabel: 'Código de identificação acadêmica (RGA)',
+      currentAcademicPeriod: {
+        periodNumber: 7,
+        label: '7º semestre',
+        referenceSemester: '2026/2',
+        origin: c.origin,
+        originLabel: c.originLabel,
+        reviewStatus: c.reviewStatus,
+        isRegularEnrollmentProof: false
+      }
+    };
+    const cardsHtml = m.peopleCards([{ idPessoa: 'SYN_1', displayLabel: 'Membro Sintético', state: 'MEMBRO_EFETIVO', categories: ['MEMBER'], academicSummary }]);
+    const detailHtml = m.peopleDetail({ idPessoa: 'SYN_1', displayLabel: 'Membro Sintético', state: 'MEMBRO_EFETIVO', categories: ['MEMBER'], academicSummary, rgaConsultationAvailable: false, rgaConsultationStatus: 'DISABLED', privateFieldsAvailable: false, history: { links: [], functions: [], events: [] } });
+    for (const html of [cardsHtml, detailHtml]) {
+      for (const bad of ['Origem do cálculo', 'Situação da revisão', 'VERIFIED_CONTESTATION_PROGRESSION', 'contestação deferida', 'Contestação pendente', 'Contestação indeferida', '2024119901']) {
+        assert.equal(html.toLowerCase().includes(bad.toLowerCase()), false, `${c.name} leaked ${bad}`);
+      }
+    }
+    assert.ok(detailHtml.includes('7º semestre'), `${c.name} must keep applicable semester`);
+    assert.ok(detailHtml.includes('2026/2'), `${c.name} must keep reference period`);
+  }
+});
