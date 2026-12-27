@@ -45,3 +45,46 @@ test('candidate filtering allows MEMBRO_INGRESSANTE for ADVISOR_APPOINTMENT and 
  a.equal(m.procedureContextAllowed(catalog,{type:'ADVISOR_APPOINTMENT',boardId:'DIR-1',personId:'P_INGRESSANTE'}),true);
  a.equal(m.procedureContextAllowed(catalog,{type:'DIRECTOR_APPOINTMENT',boardId:'DIR-1',personId:'P_INGRESSANTE'}),false);
 });
+
+test('2B.1 disciplinary measures, administrative dismissal and interested director quorum display',async()=>{
+ const m=await load('board-procedures');
+ const warn=m.procedureFields('DIRECTOR_WARNING',[]);
+ const susp=m.procedureFields('DIRECTOR_SUSPENSION',[]);
+ const adm=m.procedureFields('ADMINISTRATIVE_DISMISSAL',[]);
+ a(warn.includes('defenseDeadline')&&warn.includes('permanece no quórum'));
+ a(susp.includes('suspensionStartDate')&&susp.includes('suspensionEndDate'));
+ a(adm.includes('reason')&&adm.includes('livre designação'));
+ const r=record();
+ r.procedure.type='EXTRAORDINARY_EXTENSION';
+ r.procedure.rule='ABSOLUTE_MAJORITY';
+ r.procedure.electorate={
+  quorumCount:2,
+  excludedPersonIds:['SYN_TARGET'],
+  people:[
+   {personId:'SYN_PRES',name:'Presidente Sintético',functions:[{roleKey:'PRESIDENTE',linkId:'VIN-1'}]},
+   {personId:'SYN_TARGET',name:'Alvo Sintético',functions:[{roleKey:'DIRETOR_ADMINISTRATIVO',linkId:'VIN-2'}]}
+  ]
+ };
+ r.presentation={quorumCount:2,eligibleVotersCount:1,excludedFromVoting:['SYN_TARGET']};
+ const html=m.procedureDetail(r);
+ a(html.includes('Quórum da composição'));
+ a(html.includes('Votantes habilitados'));
+ a(html.includes('Impedido de votar (interessado); permanece no quórum'));
+});
+
+test('Rev.2 shared Presidency advisory, presidential intervention and new block labels render safely',async()=>{
+ const m=await load('board-procedures');
+ const r=record();
+ r.procedure.type='ADVISOR_APPOINTMENT';
+ r.procedure.advisoryMetadata={sharedPresidencyAdvisory:true,supportsRoles:['PRESIDENTE','VICE_PRESIDENTE'],transfersPresidentialAuthority:false};
+ r.procedure.presidentialIntervention={actorPersonId:'SYN_PRES',responsiblePersonId:'SYN_DIR',reason:'Intervenção <script> justificada',at:1794000000000};
+ r.procedure.enactment={state:'NOT_ENACTED',blocks:['ACCUMULATION_POLICY_VIOLATION','ADVISORY_CONFIRMATION_EXPIRED','ADVISORY_PRESIDENTIAL_POWER_FORBIDDEN','ACADEMIC_SEMESTER_REVIEW_REQUIRED','VACANCY_DATE_REQUIRED']};
+ const html=m.procedureDetail(r);
+ a(html.includes('Assessoria compartilhada da Presidência'));
+ a(html.includes('não transfere poderes presidenciais'));
+ a(html.includes('Intervenção presidencial registrada'));
+ a(html.includes('&lt;script&gt;'));
+ a(html.includes('Acúmulo de funções não permitido'));
+ a(html.includes('Prazo de 15 dias para confirmação'));
+ a(html.includes('Data comprovada da vacância'));
+});

@@ -3,6 +3,7 @@ import {decode as legacy, models as oldModels} from '../physical-560120e5c1fbb33
 import {fail} from '../physical-560120e5c1fbb33e/errors.mjs';
 const models=Object.freeze({...oldModels,
   'safe-member-function-v13':Object.freeze({...oldModels['safe-member-function-v12'],scopeKey:'nullableString'}),
+  'safe-member-function-v14':Object.freeze({...oldModels['safe-member-function-v12'],scopeKey:'nullableString',idTermo:'nullableString'}),
   'member-function-index-v13':Object.freeze({...oldModels['member-function-index-v12'],authorityEpoch:'integer'})
 });
 const id=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,48}$/.test(x);
@@ -20,7 +21,9 @@ function decode(data){
     for(const k of ['asOf','validUntil']){need(typeof data[k]?.toMillis==='function'&&typeof data[k]?.toDate==='function'&&Number.isSafeInteger(data[k].toMillis()));out[k]=data[k].toDate().toISOString();}
     need(data.asOf.toMillis()<data.validUntil.toMillis());out.ids=Object.freeze([...data.ids]);
   }else{
-    for(const k of ['idPessoa','idVigencia','idDiretoria','idTermo'])need(id(data[k]));
+    for(const k of ['idPessoa','idVigencia','idDiretoria'])need(id(data[k]));
+    if(data.schemaVersion==='safe-member-function-v14')need(data.idTermo===null||id(data.idTermo));
+    else need(id(data.idTermo));
     if(data.scopeKey===null)need(data.roleKey==='CONSELHEIRO_CONSULTIVO'&&data.group==='CONSELHO');
     else need(id(data.scopeKey)&&!['null','NO_FUNCTIONAL_SCOPE','CONSELHO'].includes(data.scopeKey)&&id(data.roleKey)&&['DIRETORIA','ASSESSORIA','CONSELHO'].includes(data.group));
     const start=civil(data.startDate);need(data.endDatePlanned!==null||data.endDateReal!==null);
