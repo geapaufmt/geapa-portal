@@ -13,6 +13,7 @@ import {
 import { boardRoleOrder } from './board-competencies.mjs';
 import { personLabel } from './people-directory.mjs';
 import {
+  ACTION_LABELS,
   ADVISORY_STATE_LABELS,
   AREA_LABELS,
   GRANT_KIND_LABELS,
@@ -23,6 +24,7 @@ import {
   humanErrorMessage,
   resolvePermissionsClientFromHost,
   type AdvisoryTransitionSummary,
+  type CatalogRoleEntry,
   type PermissionGrantSummary,
   type PermissionsCanonicalAct,
   type PermissionsCatalogVersion,
@@ -92,6 +94,73 @@ const PROPOSAL_STATUS_LABELS: Record<string, string> = {
   ENACTED: 'Promulgada',
   REJECTED: 'Recusada'
 };
+
+const EDITABLE_DIRECTOR_ROLES: readonly string[] = [
+  'DIRETOR_COMUNICACAO',
+  'DIRETOR_EXTENSAO',
+  'DIRETOR_RECURSOS_HUMANOS',
+  'DIRETOR_FINANCEIRO',
+  'DIRETOR_ADMINISTRATIVO',
+  'VICE_PRESIDENTE',
+  'PRESIDENTE'
+];
+
+const MANDATORY_MASK_FIELDS: readonly string[] = ['idPessoa', 'displayLabel'];
+
+// Canonical Layer 1 active Directory fields (120_member_role_competency_catalog.gs).
+// Sensitive fields (cpf, phone, contactEmail, birthDate, naturalness, sex, rga, academicReference) stay forbidden here.
+const MUTABLE_DIRECTORY_MASK_FIELDS: readonly { field: string; label: string }[] = [
+  { field: 'state', label: 'Situação do vínculo' },
+  { field: 'categories', label: 'Categorias institucionais' },
+  { field: 'functions', label: 'Funções e cargos vigentes' },
+  { field: 'relations', label: 'Relações institucionais' },
+  { field: 'history', label: 'Histórico institucional' }
+];
+
+const MASK_FIELD_LABEL: Record<string, string> = Object.fromEntries(
+  MUTABLE_DIRECTORY_MASK_FIELDS.map((x) => [x.field, x.label]).concat([
+    ['idPessoa', 'Identificador interno'],
+    ['displayLabel', 'Rótulo de exibição'],
+    ['academicSummary', 'Resumo acadêmico (P7-A)'],
+    ['rga', 'RGA (P7-A)']
+  ])
+);
+
+function diffRoleMask(beforeMask: string[], afterMask: string[]): { added: string[]; removed: string[]; changed: boolean } {
+  const b = new Set(beforeMask);
+  const a = new Set(afterMask);
+  const added = [...a].filter((x) => !b.has(x));
+  const removed = [...b].filter((x) => !a.has(x));
+  return { added, removed, changed: added.length > 0 || removed.length > 0 };
+}
+
+function renderLiveCatalogDiff(roleKey: string, beforeMask: string[], afterMask: string[], scopes: string[]): string {
+  const d = diffRoleMask(beforeMask, afterMask);
+  const badge = d.changed
+    ? statusBadge('Alteração de competência', 'pending')
+    : statusBadge('Renovação de vigência sem alteração de conteúdo', 'info');
+  const scopeText = scopes.length ? scopes.map(humanArea).join(', ') : 'Conforme regimento';
+  const beforeTxt = beforeMask.map((f) => MASK_FIELD_LABEL[f] || f).join(', ') || 'Nenhum';
+  const afterTxt = afterMask.map((f) => MASK_FIELD_LABEL[f] || f).join(', ') || 'Nenhum';
+  const changesLine = d.changed
+    ? [
+        d.added.length ? `Incluídos: ${d.added.map((f) => MASK_FIELD_LABEL[f] || f).join(', ')}` : '',
+        d.removed.length ? `Removidos: ${d.removed.map((f) => MASK_FIELD_LABEL[f] || f).join(', ')}` : ''
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : 'Nenhuma competência alterada — apenas renovação de vigência.';
+  return `<div class="geapa-record" data-cat-live-diff>
+    <div class="geapa-record-head">
+      <h4>Prévia Antes e Depois — ${esc(personLabel(roleKey))}</h4>
+      ${badge}
+    </div>
+    <p class="geapa-detail-note"><strong>Escopo:</strong> ${esc(scopeText)}</p>
+    <p class="geapa-detail-note"><strong>Antes:</strong> ${esc(beforeTxt)}</p>
+    <p class="geapa-detail-note"><strong>Depois:</strong> ${esc(afterTxt)}</p>
+    <p class="geapa-detail-note"><strong>Diferença:</strong> ${esc(changesLine)}</p>
+  </div>`;
+}
 
 const profileLabel = (p: Profile) => (p.status === 'RESOLVED_ROLE' ? personLabel(p.label.replaceAll(' ', '_')) : p.label);
 
@@ -185,7 +254,11 @@ export function renderAccessCatalog(v: AccessCatalog): string {
   );
 }
 
-export function renderCatalogGovernanceSection(cat: PermissionsReadCatalog | null, errorMessage?: string): string {
+export function renderCatalogGovernanceSection(
+  cat: PermissionsReadCatalog | null,
+  errorMessage?: string,
+  editState?: { roleKey?: string; selectedMask?: string[] | null }
+): string {
   if (errorMessage) {
     return detailSection('Versionamento colegiado do catálogo', callout({ tone: 'unavailable', message: errorMessage, role: 'alert' }));
   }
@@ -202,9 +275,9 @@ export function renderCatalogGovernanceSection(cat: PermissionsReadCatalog | nul
   }
   const effective = cat.versions.find((x) => x.versionId === cat.effectiveVersionId) || null;
   const sortedVersions = [...cat.versions].sort((a, b) => b.revision - a.revision);
-  const actsOptions = cat.canonicalDecisions
-    .map((a) => `<option value="${esc(a.recordId)}">${esc(actLabel(a))}</option>`)
-    .join('');
+  const structuredDecisions = cat.canonicalDecisions.filter(
+    (a) => a.decision && a.decision.schemaVersion === 'catalog-collegial-decision-v1' && a.decision.outcome === 'APPROVED'
+  );
 
   const effBanner = effective
     ? callout({
@@ -243,61 +316,107 @@ export function renderCatalogGovernanceSection(cat: PermissionsReadCatalog | nul
   const proposalsHtml = cat.proposals.length
     ? `<div class="geapa-record-grid">${cat.proposals
         .map((pr) => {
-          const added = pr.diff?.addedRoles?.map(personLabel) || [];
-          const removed = pr.diff?.removedRoles?.map(personLabel) || [];
-          const changed = pr.diff?.changedRoles?.map(personLabel) || [];
+          const roleName = (x: string | { roleKey: string }) => personLabel(typeof x === 'string' ? x : x.roleKey);
+          const added = pr.diff?.addedRoles?.map(roleName) || [];
+          const removed = pr.diff?.removedRoles?.map(roleName) || [];
+          const changed = pr.diff?.changedRoles?.map(roleName) || [];
           const diffSummary = [
             added.length ? `Adicionados: ${added.join(', ')}` : '',
             removed.length ? `Removidos: ${removed.join(', ')}` : '',
             changed.length ? `Alterados: ${changed.join(', ')}` : ''
           ]
             .filter(Boolean)
-            .join(' · ') || 'Alteração de metadados ou escopos';
-          const canEnactThis = cat.allowedActions.canEnact && pr.status === 'PROPOSED' && cat.canonicalDecisions.length > 0 && Boolean(cat.effectiveVersionId);
+            .join(' · ') || 'Renovação de vigência sem alteração de conteúdo';
+          const isRenewal = pr.changeKind === 'VALIDITY_RENEWAL_NO_CONTENT_CHANGE' || pr.diff?.hasChanges === false;
+          const matchingEnactActs = structuredDecisions.filter(
+            (a) =>
+              a.decision?.action === 'CATALOG_ENACT' &&
+              a.decision.proposalId === pr.proposalId &&
+              a.decision.proposalRevision === pr.revision &&
+              a.decision.targetVersionId === pr.targetVersionId &&
+              (!pr.approvedContentHash || a.decision.approvedContentHash === pr.approvedContentHash)
+          );
+          const hasMatching = pr.hasMatchingApproval === true && matchingEnactActs.length > 0;
+          const canEnactThis = cat.allowedActions.canEnact && pr.status === 'PROPOSED' && hasMatching && Boolean(cat.effectiveVersionId);
           const enactForm = canEnactThis
             ? `<form class="geapa-perm-form" data-catalog-enact-form>
                 <input type="hidden" name="proposalId" value="${esc(pr.proposalId)}">
                 <input type="hidden" name="expectedRevision" value="${pr.revision}">
                 <input type="hidden" name="currentVersionId" value="${esc(cat.effectiveVersionId || '')}">
                 <div class="geapa-perm-field">
-                  <label for="cat-enact-dec-${esc(pr.proposalId)}">Deliberação colegiada comprovada</label>
-                  <select id="cat-enact-dec-${esc(pr.proposalId)}" name="boardDecisionRef" required>${actsOptions}</select>
+                  <label for="cat-enact-dec-${esc(pr.proposalId)}">Deliberação colegiada estruturada correspondente</label>
+                  <select id="cat-enact-dec-${esc(pr.proposalId)}" name="boardDecisionRef" required>${matchingEnactActs.map((a) => `<option value="${esc(a.recordId)}">${esc(actLabel(a))}</option>`).join('')}</select>
                 </div>
                 <div class="geapa-perm-field">
                   <label for="cat-enact-norm-${esc(pr.proposalId)}">Referência normativa</label>
                   <input id="cat-enact-norm-${esc(pr.proposalId)}" name="normativeRef" type="text" placeholder="Ex.: NORM_2026_01" required>
                 </div>
                 <div class="geapa-perm-actions">
-                  <button type="submit" class="primary-button compact-button geapa-perm-btn">${icon('checkCircle', 16)}<span>Promulgar (com prévia)</span></button>
+                  <button type="submit" class="primary-button compact-button geapa-perm-btn" data-cat-enact-submit="${esc(pr.proposalId)}">${icon('checkCircle', 16)}<span>Promulgar (com prévia)</span></button>
                 </div>
               </form>`
-            : pr.status === 'PROPOSED' && cat.allowedActions.canEnact && !cat.canonicalDecisions.length
-              ? '<p class="geapa-detail-note">Nenhuma ata arquivada ou deliberação aprovada disponível para comprovar a promulgação.</p>'
+            : pr.status === 'PROPOSED'
+              ? callout({
+                  tone: 'pending',
+                  title: 'Promulgação indisponível — falta prova colegiada estruturada',
+                  message: 'Esta proposta está salva, mas ainda não existe deliberação aprovada e estruturada que corresponda exatamente à ação, proposta, revisão, versão, conteúdo e vigência.',
+                  role: 'note'
+                })
               : '';
+          const holdersHtml = pr.affectedHolders && pr.affectedHolders.length
+            ? `<p class="geapa-detail-note">Titulares afetados (${pr.affectedHolders.length}): ${esc(pr.affectedHolders.map((h) => `${h.displayName} (${personLabel(h.roleKey)} — ${humanArea(h.scopeKey)})`).join(', '))}</p>`
+            : '';
           return `<article class="geapa-record" data-catalog-proposal="${esc(pr.proposalId)}">
             <div class="geapa-record-head">
               <h4>Proposta para ${esc(pr.targetVersionId)}</h4>
               ${statusBadge(PROPOSAL_STATUS_LABELS[pr.status] || pr.status, pr.status === 'ENACTED' ? 'completed' : pr.status === 'PROPOSED' ? 'pending' : 'neutral')}
             </div>
             <p>${esc(pr.reason)}</p>
-            <p class="geapa-detail-note">Vigência prevista: ${esc(formatDatePtBr(pr.effectiveFrom, '—'))} · Diferenças: ${esc(diffSummary)}</p>
+            <p class="geapa-detail-note">${statusBadge(isRenewal ? 'Renovação de vigência sem mudança' : 'Alteração de competência', isRenewal ? 'info' : 'pending')} · Vigência prevista: ${esc(formatDatePtBr(pr.effectiveFrom, '—'))} até ${esc(formatDatePtBr(pr.expiresAt, '—'))}</p>
+            <p class="geapa-detail-note">Diferenças: ${esc(diffSummary)}</p>
+            ${holdersHtml}
             ${pr.boardDecisionRef ? `<p class="geapa-detail-note">Ato verificado: ${esc(pr.boardDecisionRef)} (${esc(ACT_KIND_LABELS[pr.verifiedDecisionKind || ''] || 'Deliberação')})</p>` : ''}
             ${enactForm}
+            ${pr.approvedContentHash ? techDetails('Integridade da proposta', [['Proposta', pr.proposalId], ['Revisão', String(pr.revision)], ['Hash aprovado', pr.approvedContentHash.slice(0, 16) + '…']]) : ''}
           </article>`;
         })
         .join('')}</div>`
     : '<p class="geapa-detail-note">Nenhuma proposta de alteração em tramitação.</p>';
 
+  const editableRoles = effective?.roles
+    ? EDITABLE_DIRECTOR_ROLES.filter((rk) => Boolean(effective.roles?.[rk]))
+    : [];
+  const chosenRoleKey = editState?.roleKey && editableRoles.includes(editState.roleKey)
+    ? editState.roleKey
+    : editableRoles[0] || '';
+  const baseRoleEntry: CatalogRoleEntry | null = chosenRoleKey && effective?.roles ? effective.roles[chosenRoleKey] || null : null;
+  const beforeMask = Array.isArray(baseRoleEntry?.directoryActiveMask) ? baseRoleEntry!.directoryActiveMask! : [];
+  const currentMask = editState?.selectedMask ? editState.selectedMask : beforeMask;
+  const maskCheckboxes = MUTABLE_DIRECTORY_MASK_FIELDS.map((mf) => {
+    const checked = currentMask.includes(mf.field);
+    return `<label><input type="checkbox" name="maskField" value="${esc(mf.field)}" data-cat-mask-check${checked ? ' checked' : ''}> ${esc(mf.label)}</label>`;
+  }).join('');
+  const lockedNote = MANDATORY_MASK_FIELDS.map((f) => MASK_FIELD_LABEL[f] || f).join(', ');
+
   const proposeForm =
-    cat.allowedActions.canPropose && effective && effective.roles
-      ? `<details class="geapa-perm-disclosure">
-          <summary class="secondary-button compact-button geapa-perm-btn">${icon('plus', 16)}<span>Propor nova versão do catálogo</span></summary>
+    cat.allowedActions.canPropose && effective && effective.roles && editableRoles.length > 0
+      ? `<details class="geapa-perm-disclosure" open>
+          <summary class="secondary-button compact-button geapa-perm-btn">${icon('plus', 16)}<span>Propor alteração de competência ou nova versão</span></summary>
           <form class="geapa-perm-form" data-catalog-propose-form>
             <input type="hidden" name="currentVersionId" value="${esc(effective.versionId)}">
+            <div class="geapa-perm-field">
+              <label for="cat-prop-role">Cargo diretivo a editar</label>
+              <select id="cat-prop-role" name="roleKey" data-cat-role-select required>${editableRoles.map((rk) => `<option value="${esc(rk)}"${rk === chosenRoleKey ? ' selected' : ''}>${esc(personLabel(rk))}</option>`).join('')}</select>
+            </div>
             <div class="geapa-perm-field">
               <label for="cat-prop-target">Nome da nova versão</label>
               <input id="cat-prop-target" name="targetVersionId" type="text" placeholder="Ex.: CAT_2027_01" required>
             </div>
+            <div class="geapa-perm-field geapa-perm-field--wide">
+              <span class="geapa-detail-note">Campos visíveis no Diretório ativo para o cargo (obrigatórios mantidos automaticamente: ${esc(lockedNote)}; CPF completo, RGA e academicReference permanecem fora desta ficha):</span>
+              <div class="geapa-perm-checks">${maskCheckboxes}</div>
+            </div>
+            <div class="geapa-perm-field geapa-perm-field--wide" data-cat-diff-host>${renderLiveCatalogDiff(chosenRoleKey, beforeMask, currentMask, baseRoleEntry?.scopes || [])}</div>
             <div class="geapa-perm-field">
               <label for="cat-prop-start">Início da vigência</label>
               <input id="cat-prop-start" name="effectiveFrom" type="date" value="${esc(new Date().toISOString().slice(0, 10))}" required>
@@ -315,7 +434,7 @@ export function renderCatalogGovernanceSection(cat: PermissionsReadCatalog | nul
               <textarea id="cat-prop-reason" name="reason" rows="2" minlength="10" maxlength="500" placeholder="Explique o motivo da atualização (não entra em vigor sem deliberação)." required></textarea>
             </div>
             <div class="geapa-perm-actions geapa-perm-field--wide">
-              <button type="submit" class="primary-button compact-button geapa-perm-btn">${icon('shield', 16)}<span>Gerar prévia da proposta</span></button>
+              <button type="submit" class="primary-button compact-button geapa-perm-btn" data-cat-propose-submit>${icon('shield', 16)}<span>Gerar prévia da proposta</span></button>
             </div>
           </form>
         </details>`
@@ -326,39 +445,55 @@ export function renderCatalogGovernanceSection(cat: PermissionsReadCatalog | nul
     .map((x) => `<option value="${esc(x.versionId)}">${esc(x.versionId)} (revisão ${x.revision})</option>`)
     .join('');
 
+  const rollbackActs = structuredDecisions.filter(
+    (a) => a.decision?.action === 'CATALOG_ROLLBACK' && a.decision.sourceVersionId === cat.effectiveVersionId
+  );
+
   const rollbackForm =
-    cat.allowedActions.canRollback && cat.effectiveVersionId && rollbackOptions && cat.canonicalDecisions.length > 0
-      ? `<details class="geapa-perm-disclosure">
-          <summary class="secondary-button compact-button geapa-perm-btn">${icon('refresh', 16)}<span>Reverter para versão anterior</span></summary>
-          <form class="geapa-perm-form" data-catalog-rollback-form>
-            <input type="hidden" name="currentVersionId" value="${esc(cat.effectiveVersionId)}">
-            <div class="geapa-perm-field">
-              <label for="cat-rb-target">Versão anterior de destino</label>
-              <select id="cat-rb-target" name="rollbackToVersionId" required>${rollbackOptions}</select>
-            </div>
-            <div class="geapa-perm-field">
-              <label for="cat-rb-dec">Deliberação colegiada comprovada</label>
-              <select id="cat-rb-dec" name="boardDecisionRef" required>${actsOptions}</select>
-            </div>
-            <div class="geapa-perm-field">
-              <label for="cat-rb-norm">Referência normativa</label>
-              <input id="cat-rb-norm" name="normativeRef" type="text" placeholder="Ex.: NORM_RB_01" required>
-            </div>
-            <div class="geapa-perm-field geapa-perm-field--wide">
-              <label for="cat-rb-reason">Motivo da reversão</label>
-              <textarea id="cat-rb-reason" name="reason" rows="2" minlength="10" maxlength="500" placeholder="Reversões criam nova revisão e não reativam delegações encerradas." required></textarea>
-            </div>
-            <div class="geapa-perm-actions geapa-perm-field--wide">
-              <button type="submit" class="primary-button compact-button geapa-perm-btn">${icon('refresh', 16)}<span>Gerar prévia de reversão</span></button>
-            </div>
-          </form>
-        </details>`
+    cat.allowedActions.canRollback && cat.effectiveVersionId && rollbackOptions
+      ? rollbackActs.length > 0
+        ? `<details class="geapa-perm-disclosure">
+            <summary class="secondary-button compact-button geapa-perm-btn">${icon('refresh', 16)}<span>Reverter para versão anterior</span></summary>
+            <form class="geapa-perm-form" data-catalog-rollback-form>
+              <input type="hidden" name="currentVersionId" value="${esc(cat.effectiveVersionId)}">
+              <div class="geapa-perm-field">
+                <label for="cat-rb-target">Versão anterior de destino</label>
+                <select id="cat-rb-target" name="rollbackToVersionId" required>${rollbackOptions}</select>
+              </div>
+              <div class="geapa-perm-field">
+                <label for="cat-rb-dec">Deliberação colegiada de reversão</label>
+                <select id="cat-rb-dec" name="boardDecisionRef" required>${rollbackActs.map((a) => `<option value="${esc(a.recordId)}">${esc(actLabel(a))}</option>`).join('')}</select>
+              </div>
+              <div class="geapa-perm-field">
+                <label for="cat-rb-norm">Referência normativa</label>
+                <input id="cat-rb-norm" name="normativeRef" type="text" placeholder="Ex.: NORM_RB_01" required>
+              </div>
+              <div class="geapa-perm-field geapa-perm-field--wide">
+                <label for="cat-rb-reason">Motivo da reversão</label>
+                <textarea id="cat-rb-reason" name="reason" rows="2" minlength="10" maxlength="500" placeholder="Reversões criam nova revisão e não reativam delegações encerradas." required></textarea>
+              </div>
+              <div class="geapa-perm-actions geapa-perm-field--wide">
+                <button type="submit" class="primary-button compact-button geapa-perm-btn" data-cat-rb-submit>${icon('refresh', 16)}<span>Gerar prévia de reversão</span></button>
+              </div>
+            </form>
+          </details>`
+        : callout({
+            tone: 'info',
+            title: 'Reversão indisponível sem deliberação própria',
+            message: 'Para reverter a versão atual, é necessária uma deliberação colegiada estruturada específica de reversão.',
+            role: 'note'
+          })
       : '';
 
   return detailSection('Versionamento colegiado do catálogo', effBanner + proposeForm + rollbackForm + '<h3>Propostas</h3>' + proposalsHtml + '<h3>Versões registradas</h3>' + versionsHtml);
 }
 
-export function renderCatalogProfilesPanel(v: AccessCatalog | null, catalogData: PermissionsReadCatalog | null = null, catalogError = ''): string {
+export function renderCatalogProfilesPanel(
+  v: AccessCatalog | null,
+  catalogData: PermissionsReadCatalog | null = null,
+  catalogError = '',
+  editState?: { roleKey?: string; selectedMask?: string[] | null }
+): string {
   if (!v) {
     return emptyState({ iconName: 'shield', title: 'Catálogo indisponível', description: 'Atualize para consultar as relações institucionais e cargos vigentes.' });
   }
@@ -383,7 +518,7 @@ export function renderCatalogProfilesPanel(v: AccessCatalog | null, catalogData:
         .map((p, i) => `<option value="${i}">${esc(profileLabel(p))}${p.holder ? ' — ' + esc(p.holder) : ''}${p.status === 'DOCUMENTARY_ONLY' ? ' (documental)' : ''}</option>`)
         .join('')}</select></label></div><div data-access-details aria-live="polite">${v.profiles[0] ? profilePermissions(v.profiles[0]) : ''}</div>`
     ) +
-    renderCatalogGovernanceSection(catalogData, catalogError)
+    renderCatalogGovernanceSection(catalogData, catalogError, editState)
   );
 }
 
@@ -397,6 +532,8 @@ export function renderIndividualPermissionsPanel(opts: {
   selectedArea?: string;
   selectedCapability?: string;
   selectedMode?: string;
+  recipientSearch?: string;
+  activitySearch?: string;
 }): string {
   if (!opts.available) {
     return callout({
@@ -518,6 +655,11 @@ export function renderIndividualPermissionsPanel(opts: {
       </div>
       <div class="geapa-perm-field geapa-perm-field--wide">
         <label for="gi-recipient">Destinatário (nome, código GEAPA e função vigente)</label>
+        <div class="geapa-perm-actions">
+          <input id="gi-recipient-search" type="search" value="${esc(options.selectedBoardId ? opts.recipientSearch || '' : '')}" placeholder="Buscar destinatário por nome ou código" data-perm-recipient-search-input>
+          <button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-recipient-search-btn>${icon('search', 16)}<span>Buscar</span></button>
+          ${options.hasMoreRecipients ? `<button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-recipient-more><span>Carregar mais destinatários</span></button>` : ''}
+        </div>
         <select id="gi-recipient" name="recipientKey" required>${recipientOptionsHtml}</select>
       </div>
       <div class="geapa-perm-field">
@@ -541,7 +683,7 @@ export function renderIndividualPermissionsPanel(opts: {
           .join('')}</select>
       </div>
       ${chosenModeObj.requiresScopeRef ? `<div class="geapa-perm-field"><label for="gi-scope-ref">${esc(chosenModeObj.code === 'CYCLE' ? 'Ciclo / semestre' : chosenModeObj.code === 'PROJECT' ? 'Identificação do projeto' : chosenModeObj.code === 'EVENT' ? 'Evento de referência' : 'Ato de substituição')}</label><input id="gi-scope-ref" name="scopeRef" type="text" placeholder="Ex.: 2026-2" required></div>` : ''}
-      ${chosenModeObj.requiresResource || matchingResources.length ? `<div class="geapa-perm-field"><label for="gi-resource">Recurso autorizado (título e data)</label><select id="gi-resource" name="resource"${chosenModeObj.requiresResource ? ' required' : ''}>${matchingResources.length ? matchingResources.map((r) => `<option value="${esc(r.resource)}">${esc(r.title)}${r.date ? ' — ' + esc(formatDatePtBr(r.date, '')) : ''}</option>`).join('') : '<option value="">Nenhum recurso elegível encontrado</option>'}</select></div>` : ''}
+      ${chosenModeObj.requiresResource || matchingResources.length ? `<div class="geapa-perm-field geapa-perm-field--wide"><label for="gi-resource">Recurso autorizado (título e data)</label><div class="geapa-perm-actions"><input id="gi-activity-search" type="search" value="${esc(opts.activitySearch || '')}" placeholder="Buscar atividade ou recurso" data-perm-activity-search-input><button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-activity-search-btn>${icon('search', 16)}<span>Buscar</span></button>${options.hasMoreActivities ? `<button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-activity-more><span>Carregar mais atividades</span></button>` : ''}</div><select id="gi-resource" name="resource"${chosenModeObj.requiresResource ? ' required' : ''}>${matchingResources.length ? matchingResources.map((r) => `<option value="${esc(r.resource)}">${esc(r.title)}${r.date ? ' — ' + esc(formatDatePtBr(r.date, '')) : ''}</option>`).join('') : '<option value="">Nenhum recurso elegível encontrado</option>'}</select></div>` : ''}
       <div class="geapa-perm-field">
         <label for="gi-expires">Prazo solicitado até</label>
         <input id="gi-expires" name="expiresDate" type="date" value="${esc(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10))}" required>
@@ -659,10 +801,20 @@ export function renderHistoryPanel(opts: {
     )
     .join('');
 
+  const actionOptions = ['<option value="">Todas as ações</option>']
+    .concat(
+      Object.entries(ACTION_LABELS).map(([code, label]) => `<option value="${esc(code)}"${opts.actionFilter === code ? ' selected' : ''}>${esc(label)}</option>`)
+    )
+    .join('');
+
   const filterBar = `<form class="geapa-perm-form" data-perm-history-filter>
     <div class="geapa-perm-field">
       <label for="perm-hist-area">Área</label>
       <select id="perm-hist-area" name="areaScopeKey">${areaOptions}</select>
+    </div>
+    <div class="geapa-perm-field">
+      <label for="perm-hist-action">Ação</label>
+      <select id="perm-hist-action" name="action">${actionOptions}</select>
     </div>
     <div class="geapa-perm-field">
       <label for="perm-hist-q">Filtrar por referência</label>
@@ -672,6 +824,12 @@ export function renderHistoryPanel(opts: {
       <button type="submit" class="secondary-button compact-button geapa-perm-btn">${icon('search', 16)}<span>Filtrar</span></button>
     </div>
   </form>`;
+
+  const paginationBar = `<div class="geapa-perm-pagination">
+        <button type="button" class="secondary-button compact-button geapa-perm-btn" data-hist-reset ${page <= 1 ? 'disabled' : ''}>${icon('chevronLeft', 16)}<span>Voltar ao início</span></button>
+        <span class="geapa-detail-note">Página ${page} (${slice.length} registro${slice.length === 1 ? '' : 's'} nesta página)</span>
+        <button type="button" class="secondary-button compact-button geapa-perm-btn" data-hist-next ${!hasMore ? 'disabled' : ''}><span>${slice.length === 0 && hasMore ? 'Continuar busca' : 'Próxima página'}</span>${icon('chevronRight', 16)}</button>
+      </div>`;
 
   const body = slice.length
     ? `<div class="geapa-table-wrap"><table class="geapa-table">
@@ -688,12 +846,16 @@ export function renderHistoryPanel(opts: {
           )
           .join('')}</tbody>
       </table></div>
-      <div class="geapa-perm-pagination">
-        <button type="button" class="secondary-button compact-button geapa-perm-btn" data-hist-reset ${page <= 1 ? 'disabled' : ''}>${icon('chevronLeft', 16)}<span>Voltar ao início</span></button>
-        <span class="geapa-detail-note">Página ${page} (${slice.length} registro${slice.length === 1 ? '' : 's'} nesta página)</span>
-        <button type="button" class="secondary-button compact-button geapa-perm-btn" data-hist-next ${!hasMore ? 'disabled' : ''}><span>Próxima página</span>${icon('chevronRight', 16)}</button>
-      </div>`
-    : emptyState({ iconName: 'history', title: 'Nenhum evento encontrado', description: 'Nenhum registro de concessão ou revogação corresponde aos filtros atuais.' });
+      ${paginationBar}`
+    : hasMore
+      ? callout({
+          tone: 'info',
+          title: 'Existem mais registros adiante',
+          message: 'Nenhum evento correspondeu aos filtros nas páginas verificadas até agora. Continue a busca para examinar as próximas páginas.',
+          actionHtml: `<div class="geapa-perm-actions"><button type="button" class="primary-button compact-button geapa-perm-btn" data-hist-next>${icon('chevronRight', 16)}<span>Continuar busca</span></button><button type="button" class="secondary-button compact-button geapa-perm-btn" data-hist-reset><span>Voltar ao início</span></button></div>`,
+          role: 'status'
+        })
+      : emptyState({ iconName: 'history', title: 'Nenhum evento encontrado', description: 'Nenhum registro de concessão ou revogação corresponde aos filtros atuais.' });
 
   return dirNote + filterBar + body;
 }
@@ -734,6 +896,10 @@ let lookupOpFilter = '';
 let selectedArea = '';
 let selectedCapability = '';
 let selectedMode = 'DATE';
+let optionsRecipientSearch = '';
+let optionsActivitySearch = '';
+let catEditRoleKey = '';
+let catEditMask: string[] | null = null;
 let loadedOptions: PermissionsReadOptions | null = null;
 let loadedCatalog: PermissionsReadCatalog | null = null;
 let catalogError = '';
@@ -742,6 +908,7 @@ let loadedTransitions: AdvisoryTransitionSummary[] | null = null;
 let loadedHistory: PermissionsHistoryEvent[] | null = null;
 let historyFilter = '';
 let historyAreaFilter = '';
+let historyActionFilter = '';
 let historyCursor: string | null = null;
 let historyHasMore = false;
 let historyPage = 1;
@@ -809,7 +976,7 @@ function paintWorkspace() {
   const available = Boolean(client);
   let panelHtml = '';
   if (activeTab === 'perfis') {
-    panelHtml = renderCatalogProfilesPanel(current || null, loadedCatalog, catalogError);
+    panelHtml = renderCatalogProfilesPanel(current || null, loadedCatalog, catalogError, { roleKey: catEditRoleKey, selectedMask: catEditMask });
   } else if (activeTab === 'individuais') {
     panelHtml = renderIndividualPermissionsPanel({
       personId: lookupPersonId,
@@ -820,7 +987,9 @@ function paintWorkspace() {
       options: loadedOptions,
       selectedArea,
       selectedCapability,
-      selectedMode
+      selectedMode,
+      recipientSearch: optionsRecipientSearch,
+      activitySearch: optionsActivitySearch
     });
   } else if (activeTab === 'assessorias') {
     panelHtml = renderAdvisoriesPanel({ transitions: loadedTransitions, available, errorMessage: panelError });
@@ -829,6 +998,7 @@ function paintWorkspace() {
       events: loadedHistory,
       filter: historyFilter,
       areaFilter: historyAreaFilter,
+      actionFilter: historyActionFilter,
       page: historyPage,
       hasMore: historyHasMore,
       available,
@@ -852,12 +1022,13 @@ async function loadHistoryPage(resetCursor: boolean) {
     historyCursor = null;
     historyPage = 1;
   }
-  const query: { view: 'HISTORY'; limit: number; cursor?: string | null; areaScopeKey?: string; targetId?: string } = {
+  const query: { view: 'HISTORY'; limit: number; cursor?: string | null; areaScopeKey?: string; action?: string; targetId?: string } = {
     view: 'HISTORY',
     limit: 15
   };
   if (historyCursor) query.cursor = historyCursor;
   if (historyAreaFilter) query.areaScopeKey = historyAreaFilter;
+  if (historyActionFilter) query.action = historyActionFilter;
   if (historyFilter.trim()) query.targetId = historyFilter.trim();
   const res = (await client.read(query)) as PermissionsReadHistory;
   if (epoch !== generation || !active()) return;
@@ -886,7 +1057,12 @@ async function loadTabData(tab: AccessCatalogTabId) {
         catalogError = humanErrorMessage((err as { code?: string })?.code);
       }
     } else if (tab === 'individuais') {
-      loadedOptions = await client.read({ view: 'OPTIONS', ...(loadedOptions?.selectedBoardId ? { boardId: loadedOptions.selectedBoardId } : {}) });
+      loadedOptions = await client.read({
+        view: 'OPTIONS',
+        ...(loadedOptions?.selectedBoardId ? { boardId: loadedOptions.selectedBoardId } : {}),
+        ...(optionsRecipientSearch ? { recipientSearch: optionsRecipientSearch } : {}),
+        ...(optionsActivitySearch ? { activitySearch: optionsActivitySearch } : {})
+      });
       if (epoch !== generation || !active()) return;
       if (lookupPersonId) {
         const res = await client.read({ view: 'PERSON', personId: lookupPersonId });
@@ -959,6 +1135,60 @@ if (typeof document !== 'undefined') {
         await loadTabData(next);
         document.getElementById('perm-tab-' + next)?.focus();
       }
+      return;
+    }
+    if (e.target.closest('[data-perm-recipient-search-btn]')) {
+      const inp = document.querySelector<HTMLInputElement>('[data-perm-recipient-search-input]');
+      optionsRecipientSearch = inp?.value.trim() || '';
+      await loadTabData('individuais');
+      return;
+    }
+    if (e.target.closest('[data-perm-recipient-more]') && loadedOptions?.nextRecipientCursor) {
+      const client = resolvePermissionsClientFromHost();
+      if (!client) return;
+      const more = await client.read({
+        view: 'OPTIONS',
+        ...(loadedOptions.selectedBoardId ? { boardId: loadedOptions.selectedBoardId } : {}),
+        ...(optionsRecipientSearch ? { recipientSearch: optionsRecipientSearch } : {}),
+        recipientCursor: loadedOptions.nextRecipientCursor
+      });
+      const seen = new Set(loadedOptions.recipients.map((r) => r.personId + '|' + r.functionId));
+      const merged = loadedOptions.recipients.concat(more.recipients.filter((r) => !seen.has(r.personId + '|' + r.functionId)));
+      loadedOptions = {
+        ...more,
+        recipients: merged,
+        resources: loadedOptions.resources,
+        hasMoreActivities: Boolean(loadedOptions.hasMoreActivities),
+        nextActivityCursor: loadedOptions.nextActivityCursor ?? null
+      };
+      paintWorkspace();
+      return;
+    }
+    if (e.target.closest('[data-perm-activity-search-btn]')) {
+      const inp = document.querySelector<HTMLInputElement>('[data-perm-activity-search-input]');
+      optionsActivitySearch = inp?.value.trim() || '';
+      await loadTabData('individuais');
+      return;
+    }
+    if (e.target.closest('[data-perm-activity-more]') && loadedOptions?.nextActivityCursor) {
+      const client = resolvePermissionsClientFromHost();
+      if (!client) return;
+      const more = await client.read({
+        view: 'OPTIONS',
+        ...(loadedOptions.selectedBoardId ? { boardId: loadedOptions.selectedBoardId } : {}),
+        ...(optionsActivitySearch ? { activitySearch: optionsActivitySearch } : {}),
+        activityCursor: loadedOptions.nextActivityCursor
+      });
+      const seen = new Set(loadedOptions.resources.map((r) => r.resource + '|' + r.capability));
+      const merged = loadedOptions.resources.concat(more.resources.filter((r) => !seen.has(r.resource + '|' + r.capability)));
+      loadedOptions = {
+        ...more,
+        resources: merged,
+        recipients: loadedOptions.recipients,
+        hasMoreRecipients: Boolean(loadedOptions.hasMoreRecipients),
+        nextRecipientCursor: loadedOptions.nextRecipientCursor ?? null
+      };
+      paintWorkspace();
       return;
     }
     if (e.target.closest('[data-hist-reset]')) {
@@ -1117,11 +1347,23 @@ if (typeof document !== 'undefined') {
       const fd = new FormData(e.target);
       const currentVersionId = String(fd.get('currentVersionId') || '').trim();
       const targetVersionId = String(fd.get('targetVersionId') || '').trim();
+      const roleKey = String(fd.get('roleKey') || '').trim();
+      const checkedFields = fd.getAll('maskField').map(String).filter(Boolean);
       const effectiveFrom = String(fd.get('effectiveFrom') || '').trim();
       const expiresDate = String(fd.get('expiresDate') || '').trim();
       const normativeBasis = String(fd.get('normativeBasis') || '').trim();
       const reason = String(fd.get('reason') || '').trim();
       const baseVer = loadedCatalog?.versions.find((v) => v.versionId === currentVersionId);
+      const clonedRoles: Record<string, CatalogRoleEntry> = JSON.parse(JSON.stringify(baseVer?.roles || {}));
+      const beforeMask = Array.isArray(clonedRoles[roleKey]?.directoryActiveMask) ? clonedRoles[roleKey]!.directoryActiveMask! : [];
+      const editableSet = new Set(MUTABLE_DIRECTORY_MASK_FIELDS.map((x) => x.field));
+      const preservedExtra = beforeMask.filter((f) => !MANDATORY_MASK_FIELDS.includes(f) && !editableSet.has(f));
+      const nextMask = [...new Set([...MANDATORY_MASK_FIELDS, ...checkedFields, ...preservedExtra])];
+      if (roleKey && clonedRoles[roleKey]) {
+        clonedRoles[roleKey]!.directoryActiveMask = nextMask;
+      }
+      const dMask = diffRoleMask(beforeMask, nextMask);
+      const kindLabel = dMask.changed ? 'Alteração de competência' : 'Renovação de vigência sem alteração de conteúdo';
       try {
         const prev = await client.preview({
           action: 'CATALOG_PROPOSE',
@@ -1132,9 +1374,9 @@ if (typeof document !== 'undefined') {
           effectiveFrom,
           expiresAt: Date.parse(expiresDate + 'T23:59:59-04:00'),
           reason,
-          proposedRoles: baseVer?.roles || {}
+          proposedRoles: clonedRoles
         });
-        pendingPreview = { preview: prev, summary: `Proposta ${targetVersionId} registrada sem entrar em vigor automaticamente.` };
+        pendingPreview = { preview: prev, summary: `Proposta ${targetVersionId} (${kindLabel} — ${personLabel(roleKey)}). Não entra em vigor sem deliberação colegiada estruturada.` };
         feedbackHtml = '';
       } catch (err) {
         feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
@@ -1165,17 +1407,20 @@ if (typeof document !== 'undefined') {
     if (e.target.matches('[data-catalog-rollback-form]')) {
       e.preventDefault();
       const fd = new FormData(e.target);
+      const decId = String(fd.get('boardDecisionRef') || '');
+      const decAct = loadedCatalog?.canonicalDecisions.find((a) => a.recordId === decId);
+      const targetVerId = decAct?.decision?.targetVersionId || makeInternalId('CAT_RB');
       try {
         const prev = await client.preview({
           action: 'CATALOG_ROLLBACK',
           currentVersionId: String(fd.get('currentVersionId') || ''),
           rollbackToVersionId: String(fd.get('rollbackToVersionId') || ''),
-          newVersionId: makeInternalId('CAT_RB'),
-          boardDecisionRef: String(fd.get('boardDecisionRef') || ''),
+          newVersionId: targetVerId,
+          boardDecisionRef: decId,
           normativeRef: String(fd.get('normativeRef') || '').trim(),
           reason: String(fd.get('reason') || '').trim()
         });
-        pendingPreview = { preview: prev, summary: 'Reversão rastreável do catálogo sem reativar delegações encerradas.' };
+        pendingPreview = { preview: prev, summary: `Reversão rastreável do catálogo (${targetVerId}) sem reativar delegações encerradas.` };
         feedbackHtml = '';
       } catch (err) {
         feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
@@ -1187,6 +1432,7 @@ if (typeof document !== 'undefined') {
       e.preventDefault();
       const fd = new FormData(e.target);
       historyAreaFilter = String(fd.get('areaScopeKey') || '').trim();
+      historyActionFilter = String(fd.get('action') || '').trim();
       historyFilter = String(fd.get('filter') || '').trim();
       try {
         await loadHistoryPage(true);
@@ -1209,7 +1455,32 @@ if (typeof document !== 'undefined') {
     void loadTabData(next).then(() => document.getElementById('perm-tab-' + next)?.focus());
   });
   document.addEventListener('change', async (e) => {
-    if (!active() || !(e.target instanceof HTMLSelectElement)) return;
+    if (!active()) return;
+    if (e.target instanceof HTMLInputElement && e.target.matches('[data-cat-mask-check]') && loadedCatalog) {
+      const form = e.target.closest<HTMLFormElement>('[data-catalog-propose-form]');
+      const roleSel = form?.querySelector<HTMLSelectElement>('[data-cat-role-select]');
+      const roleKey = roleSel?.value || catEditRoleKey;
+      const checks = [...(form?.querySelectorAll<HTMLInputElement>('[data-cat-mask-check]:checked') || [])].map((el) => el.value);
+      const eff = loadedCatalog.versions.find((v) => v.versionId === loadedCatalog?.effectiveVersionId);
+      const entry = eff?.roles?.[roleKey];
+      const beforeMask = Array.isArray(entry?.directoryActiveMask) ? entry!.directoryActiveMask! : [];
+      const editableSet = new Set(MUTABLE_DIRECTORY_MASK_FIELDS.map((x) => x.field));
+      const preservedExtra = beforeMask.filter((f) => !MANDATORY_MASK_FIELDS.includes(f) && !editableSet.has(f));
+      catEditRoleKey = roleKey;
+      catEditMask = [...new Set([...MANDATORY_MASK_FIELDS, ...checks, ...preservedExtra])];
+      const host = form?.querySelector('[data-cat-diff-host]');
+      if (host && entry) {
+        host.innerHTML = renderLiveCatalogDiff(roleKey, beforeMask, catEditMask, entry.scopes || []);
+      }
+      return;
+    }
+    if (!(e.target instanceof HTMLSelectElement)) return;
+    if (e.target.matches('[data-cat-role-select]')) {
+      catEditRoleKey = e.target.value;
+      catEditMask = null;
+      paintWorkspace();
+      return;
+    }
     if (e.target.matches('[data-access-profile]') && current) {
       if (current.validUntil <= Date.now()) {
         void load();

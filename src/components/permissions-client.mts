@@ -84,6 +84,13 @@ export type PermissionRequestSummary = {
   resultingGrantId: string | null;
 };
 
+export type EligibleResourceOption = {
+  resource: string;
+  title: string;
+  kind: 'EDITORIAL' | 'MINUTE' | 'ACTIVITY' | string;
+  date: string | null;
+};
+
 export type EligibleCapability = {
   capability: string;
   permId: string;
@@ -95,6 +102,7 @@ export type EligibleCapability = {
   allowedActions: string[];
   allowedFields: string[];
   requiresExplicitResource: boolean;
+  eligibleResources?: EligibleResourceOption[];
 };
 
 export type AdvisoryTransitionSummary = {
@@ -161,12 +169,27 @@ export type PermissionsOptionCapability = {
   unavailableReason?: string;
 };
 
+export type CatalogCollegialDecision = {
+  schemaVersion: 'catalog-collegial-decision-v1' | string;
+  action: 'CATALOG_ENACT' | 'CATALOG_ROLLBACK' | string;
+  outcome: 'APPROVED' | 'AGENDA_ONLY' | 'REJECTED' | string;
+  proposalId?: string;
+  proposalRevision?: number;
+  sourceVersionId?: string;
+  rollbackToVersionId?: string;
+  targetVersionId?: string;
+  approvedContentHash?: string;
+  effectiveFrom?: string;
+  expiresAt?: number;
+};
+
 export type PermissionsCanonicalAct = {
   recordId: string;
   kind: 'ARCHIVED_MINUTE' | 'APPROVED_BOARD_PROCEDURE' | string;
   title: string;
   date: string | null;
   number: string | null;
+  decision?: CatalogCollegialDecision | null;
 };
 
 export type PermissionsOptionMode = {
@@ -187,6 +210,21 @@ export type PermissionsReadOptions = {
   capabilities: PermissionsOptionCapability[];
   institutionalActs: PermissionsCanonicalAct[];
   availableModes: PermissionsOptionMode[];
+  nextRecipientCursor?: string | null;
+  hasMoreRecipients?: boolean;
+  nextActivityCursor?: string | null;
+  hasMoreActivities?: boolean;
+};
+
+export type CatalogRoleEntry = {
+  group?: string;
+  scopes?: string[];
+  directoryActiveEnabled?: boolean;
+  directoryActiveMask?: string[];
+  p7aAllowed?: boolean;
+  historicalMinimumEnabled?: boolean;
+  historicalMinimumMask?: string[];
+  [k: string]: unknown;
 };
 
 export type PermissionsCatalogVersion = {
@@ -198,22 +236,41 @@ export type PermissionsCatalogVersion = {
   approvalRef: string | null;
   normativeRef: string | null;
   roleCount: number;
-  roles?: Record<string, { group?: string; scopes?: string[]; directoryActiveEnabled?: boolean; historicalMinimumEnabled?: boolean; p7aAllowed?: boolean }>;
+  roles?: Record<string, CatalogRoleEntry>;
   isEffectiveNow: boolean;
+};
+
+export type CatalogAffectedHolder = {
+  roleKey: string;
+  personId: string;
+  displayName: string;
+  scopeKey: string;
+  boardId: string;
 };
 
 export type PermissionsCatalogProposal = {
   proposalId: string;
   revision: number;
   status: string;
+  sourceVersionId?: string | null;
   targetVersionId: string;
   normativeBasis: string;
   effectiveFrom: string;
   expiresAt: string | number;
   reason: string;
+  approvedContentHash?: string | null;
+  changeKind?: 'COMPETENCY_CHANGE' | 'VALIDITY_RENEWAL_NO_CONTENT_CHANGE' | string;
+  hasMatchingApproval?: boolean;
+  matchingDecisionRecordId?: string | null;
+  affectedHolders?: CatalogAffectedHolder[];
   boardDecisionRef: string | null;
   verifiedDecisionKind: string | null;
-  diff: { addedRoles?: string[]; removedRoles?: string[]; changedRoles?: string[] } | null;
+  diff: {
+    hasChanges?: boolean;
+    addedRoles?: Array<string | { roleKey: string }>;
+    removedRoles?: Array<string | { roleKey: string }>;
+    changedRoles?: Array<string | { roleKey: string; before?: unknown; after?: unknown }>;
+  } | null;
 };
 
 export type PermissionsReadCatalog = {
@@ -310,7 +367,16 @@ export interface PermissionsClientPort {
   read(query: { view: 'PERSON'; personId: string }): Promise<PermissionsReadPerson>;
   read(query: { view: 'QUEUE'; boardId?: string; statusFilter?: 'PENDING' | 'ALL' }): Promise<PermissionsReadQueue>;
   read(query: { view: 'ADVISORIES'; boardId?: string; transitionIds?: string[] }): Promise<PermissionsReadAdvisories>;
-  read(query: { view: 'OPTIONS'; boardId?: string }): Promise<PermissionsReadOptions>;
+  read(query: {
+    view: 'OPTIONS';
+    boardId?: string;
+    recipientSearch?: string;
+    recipientCursor?: string | null;
+    recipientLimit?: number;
+    activitySearch?: string;
+    activityCursor?: string | null;
+    activityLimit?: number;
+  }): Promise<PermissionsReadOptions>;
   read(query: { view: 'CATALOG' }): Promise<PermissionsReadCatalog>;
   read(query: { view: 'HISTORY'; limit?: number; cursor?: string | null; areaScopeKey?: string; action?: string; targetId?: string }): Promise<PermissionsReadHistory>;
   read(query: Record<string, unknown>): Promise<Record<string, unknown>>;

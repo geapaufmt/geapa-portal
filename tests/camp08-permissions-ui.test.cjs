@@ -51,19 +51,48 @@ test('CAMP-08 Portal: access-catalog renders 4 accessible DS V2 tabs, CATALOG go
           issuedAt: Date.parse('2026-06-01T00:00:00-04:00'), expiresAt: Date.parse('2028-05-31T23:59:59-04:00'),
           approvalRef: 'ATA_050', normativeRef: 'NORM_V2', roleCount: 2,
           roles: {
-            DIRETOR_ADMINISTRATIVO: { group: 'DIRETORIA', scopes: ['ADMINISTRACAO'] },
-            DIRETOR_COMUNICACAO: { group: 'DIRETORIA', scopes: ['COMUNICACAO'] }
+            DIRETOR_ADMINISTRATIVO: { group: 'DIRETORIA', scopes: ['ADMINISTRACAO'], directoryActiveMask: ['idPessoa', 'displayLabel', 'name', 'institutionalCode'] },
+            DIRETOR_COMUNICACAO: { group: 'DIRETORIA', scopes: ['COMUNICACAO'], directoryActiveMask: ['idPessoa', 'displayLabel', 'name', 'history'] }
           },
           isEffectiveNow: true
         }
       ],
-      proposals: [{
-        proposalId: 'PROP_V3', revision: 1, status: 'PROPOSED', targetVersionId: 'CAT_V3',
-        normativeBasis: 'Estatuto vigente', effectiveFrom: '2027-01-01', expiresAt: Date.parse('2028-05-31T23:59:59-04:00'),
-        reason: 'Atualização colegiada de teste', boardDecisionRef: null, verifiedDecisionKind: null,
-        diff: { addedRoles: [], removedRoles: [], changedRoles: ['DIRETOR_COMUNICACAO'] }
-      }],
-      canonicalDecisions: [{ recordId: 'ATA_051', kind: 'ARCHIVED_MINUTE', title: 'Ata de aprovação CAT_V3', date: '2026-12-22', number: '051/2026' }],
+      proposals: [
+        {
+          proposalId: 'PROP_V3', revision: 1, status: 'PROPOSED', sourceVersionId: 'CAT_V2', targetVersionId: 'CAT_V3',
+          normativeBasis: 'Estatuto vigente', effectiveFrom: '2027-01-01', expiresAt: Date.parse('2028-05-31T23:59:59-04:00'),
+          reason: 'Atualização colegiada de teste', approvedContentHash: 'h'.repeat(64),
+          changeKind: 'COMPETENCY_CHANGE', hasMatchingApproval: true, matchingDecisionRecordId: 'ATA_051',
+          affectedHolders: [{ roleKey: 'DIRETOR_COMUNICACAO', personId: 'PES_DIR_COM', displayName: 'Carlos Exemplo', scopeKey: 'COMUNICACAO', boardId: 'DIR-001' }],
+          boardDecisionRef: null, verifiedDecisionKind: null,
+          diff: { hasChanges: true, addedRoles: [], removedRoles: [], changedRoles: [{ roleKey: 'DIRETOR_COMUNICACAO' }] }
+        },
+        {
+          proposalId: 'PROP_UNAPPROVED', revision: 1, status: 'PROPOSED', sourceVersionId: 'CAT_V2', targetVersionId: 'CAT_V3_PEND',
+          normativeBasis: 'Estatuto vigente', effectiveFrom: '2027-01-01', expiresAt: Date.parse('2028-05-31T23:59:59-04:00'),
+          reason: 'Proposta sem aprovação estruturada', approvedContentHash: 'u'.repeat(64),
+          changeKind: 'VALIDITY_RENEWAL_NO_CONTENT_CHANGE', hasMatchingApproval: false, matchingDecisionRecordId: null,
+          affectedHolders: [], boardDecisionRef: null, verifiedDecisionKind: null,
+          diff: { hasChanges: false, addedRoles: [], removedRoles: [], changedRoles: [] }
+        }
+      ],
+      canonicalDecisions: [
+        {
+          recordId: 'ATA_051', kind: 'ARCHIVED_MINUTE', title: 'Ata de aprovação CAT_V3', date: '2026-12-22', number: '051/2026',
+          decision: {
+            schemaVersion: 'catalog-collegial-decision-v1', action: 'CATALOG_ENACT', outcome: 'APPROVED',
+            proposalId: 'PROP_V3', proposalRevision: 1, sourceVersionId: 'CAT_V2', targetVersionId: 'CAT_V3',
+            approvedContentHash: 'h'.repeat(64), effectiveFrom: '2027-01-01', expiresAt: Date.parse('2028-05-31T23:59:59-04:00')
+          }
+        },
+        {
+          recordId: 'PROC_RB_01', kind: 'BOARD_PROCEDURE', title: 'Deliberação de reversão', date: '2026-12-27', number: null,
+          decision: {
+            schemaVersion: 'catalog-collegial-decision-v1', action: 'CATALOG_ROLLBACK', outcome: 'APPROVED',
+            sourceVersionId: 'CAT_V2', rollbackToVersionId: 'CAT_V1', targetVersionId: 'CAT_V2_RB', approvedContentHash: 'r'.repeat(64)
+          }
+        }
+      ],
       allowedActions: { canPropose: true, canEnact: true, canRollback: true }
     };
 
@@ -78,9 +107,24 @@ test('CAMP-08 Portal: access-catalog renders 4 accessible DS V2 tabs, CATALOG go
     assert(wsHtml.includes('Versão em vigor: CAT_V2'));
     assert(wsHtml.includes('Adicionado:'));
     assert(wsHtml.includes('data-catalog-propose-form'));
+    assert(wsHtml.includes('data-cat-role-select'));
+    assert(wsHtml.includes('data-cat-mask-check'));
+    assert(wsHtml.includes('data-cat-live-diff'));
+    assert(wsHtml.includes('Alteração de competência'));
+    assert(wsHtml.includes('Carlos Exemplo'));
+    assert(wsHtml.includes('Renovação de vigência sem alteração de conteúdo'));
+    assert(wsHtml.includes('Promulgação indisponível — falta prova colegiada estruturada'));
     assert(wsHtml.includes('data-catalog-enact-form'));
     assert(wsHtml.includes('data-catalog-rollback-form'));
     assert(wsHtml.includes('ATA_051'));
+    assert(wsHtml.includes('PROC_RB_01'));
+    // Unapproved proposal must NOT expose an enact button
+    const unappCard = dom.window.document.querySelector('[data-catalog-proposal="PROP_UNAPPROVED"]');
+    assert(unappCard && !unappCard.querySelector('[data-catalog-enact-form]'));
+    // When rollback decision is missing, rollback form must stay unavailable
+    const noRbHtml = mod.renderCatalogGovernanceSection({ ...catalogData, canonicalDecisions: [catalogData.canonicalDecisions[0]] });
+    assert(noRbHtml.includes('Reversão indisponível sem deliberação própria'));
+    assert(!noRbHtml.includes('data-catalog-rollback-form'));
 
     const options = {
       schemaVersion: 'member-permissions-options-v1',
@@ -98,7 +142,11 @@ test('CAMP-08 Portal: access-catalog renders 4 accessible DS V2 tabs, CATALOG go
       availableModes: [
         { code: 'DATE', label: 'Data de vencimento', requiresScopeRef: false, requiresResource: false },
         { code: 'DOCUMENT', label: 'Documento / página específica', requiresScopeRef: false, requiresResource: true }
-      ]
+      ],
+      hasMoreRecipients: true,
+      nextRecipientCursor: 'FN_20',
+      hasMoreActivities: true,
+      nextActivityCursor: 'ACT_20'
     };
 
     const indHtml = mod.renderIndividualPermissionsPanel({
@@ -121,6 +169,10 @@ test('CAMP-08 Portal: access-catalog renders 4 accessible DS V2 tabs, CATALOG go
     assert(indHtml.includes('Ana Exemplo · GEAPA-014'));
     assert(indHtml.includes('Página Inicial (Área Pública)'));
     assert(indHtml.includes('data-perm-grant-issue-form'));
+    assert(indHtml.includes('data-perm-recipient-search-input'));
+    assert(indHtml.includes('data-perm-recipient-more'));
+    assert(indHtml.includes('data-perm-activity-search-input'));
+    assert(indHtml.includes('data-perm-activity-more'));
     assert(!indHtml.includes('name="granteeUid"'), 'UI must never ask manually for Firebase UID');
     assert(!indHtml.includes('value="DIR-001"'), 'UI must not hardcode DIR-001');
     assert(!indHtml.includes('name="granteeFunctionId"'), 'UI must derive functionId from recipient selector');
@@ -161,14 +213,22 @@ test('CAMP-08 Portal: access-catalog renders 4 accessible DS V2 tabs, CATALOG go
     });
     assert(advHtml.includes('Confirmar o vínculo não restaura permissões anteriores'));
 
-    // History tab uses server-side cursor pagination controls
+    // History tab uses server-side cursor pagination controls, action filter, and continuation notice
     const histHtml = mod.renderHistoryPanel({
-      available: true, filter: '', areaFilter: 'COMUNICACAO', page: 1, hasMore: true,
+      available: true, filter: '', areaFilter: 'COMUNICACAO', actionFilter: 'GRANT_REVOKE', page: 1, hasMore: true,
       events: [{ operationId: 'a'.repeat(32), action: 'GRANT_ISSUE', targetId: 'GR_1', areaScopeKey: 'COMUNICACAO', actorPersonId: 'PES_DIR', reason: 'Apoio editorial', at: Date.now() }]
     });
     assert(histHtml.includes('data-hist-next'));
     assert(histHtml.includes('data-hist-reset'));
+    assert(histHtml.includes('id="perm-hist-action"'));
     assert(histHtml.includes('O histórico cadastral de ex-membros permanece restrito ao Diretório.'));
+    const histContinueHtml = mod.renderHistoryPanel({
+      available: true, filter: 'GR_DEEP', areaFilter: 'ADMINISTRACAO', actionFilter: 'GRANT_REVOKE', page: 1, hasMore: true,
+      events: []
+    });
+    assert(histContinueHtml.includes('Existem mais registros adiante'));
+    assert(histContinueHtml.includes('Continuar busca'));
+    assert(!histContinueHtml.includes('Nenhum evento encontrado'));
   } finally {
     globalThis.window = prevWin;
     globalThis.document = prevDoc;
@@ -200,7 +260,13 @@ test('CAMP-08 Portal: minhas-permissoes stays strictly personal and queue expose
   const selfHtml = mod.renderMemberPermissionsHtml({
     schemaVersion: 'member-permissions-read-v1', view: 'SELF', personId: 'PES_DIR', state: 'MEMBRO_EFETIVO',
     selfAccess: { origin: 'SELF_ACCESS', active: true }, automaticFunctions: [], grants: [],
-    requests: [reqItem], eligibleCapabilities: []
+    requests: [reqItem],
+    eligibleCapabilities: [{
+      capability: 'PUBLIC_CONTENT_DRAFT_EDIT', permId: 'PERM-01', areaScopeKey: 'COMUNICACAO',
+      grantKind: 'ADVISOR_DELEGATION', boardId: 'GESTAO_2026_2027', functionId: 'FN_1', roleKey: 'ASSESSOR_COMUNICACAO',
+      allowedActions: ['SAVE_DRAFT'], allowedFields: ['pages'], requiresExplicitResource: true,
+      eligibleResources: [{ resource: 'canonicalEditorial/home', title: 'Página Inicial (Área Pública)', kind: 'EDITORIAL', date: null }]
+    }]
   }, { schemaVersion: 'member-permissions-read-v1', view: 'QUEUE', statusFilter: 'PENDING', items: [reqItem] });
 
   assert(selfHtml.includes('data-perm-cancel-form'));
@@ -209,6 +275,8 @@ test('CAMP-08 Portal: minhas-permissoes stays strictly personal and queue expose
   assert(selfHtml.includes('Beatriz Teste · GEAPA-021'));
   assert(selfHtml.includes('Página Inicial (Área Pública)'));
   assert(selfHtml.includes('Referência a ato institucional (opcional)'));
+  assert(selfHtml.includes('<select id="perm-req-resource" name="resource"'));
+  assert(!selfHtml.includes('<input id="perm-req-resource"'));
 
   // DS V2 check: zero hex colors and zero --geapa-p-* in modified TS files
   for (const rel of ['src/components/permissions-client.mts', 'src/components/member-permissions-section.mts', 'src/components/access-catalog.mts', 'src/components/public-admin-editor.mts']) {

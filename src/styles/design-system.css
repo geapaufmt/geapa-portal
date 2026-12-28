@@ -4600,7 +4600,7 @@ body:has([data-axis-public]) #session-retry,
     grid-column: 1 / -1;
   }
 
-  .geapa-perm-field input,
+  .geapa-perm-field input:not([type="checkbox"]),
   .geapa-perm-field select,
   .geapa-perm-field textarea {
     min-height: 44px;
@@ -4609,6 +4609,33 @@ body:has([data-axis-public]) #session-retry,
     border-radius: var(--geapa-radius-md);
     background: var(--geapa-surface-card);
     color: var(--geapa-text-primary);
+  }
+
+  .geapa-perm-checks {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+    gap: var(--geapa-space-2);
+    margin-top: var(--geapa-space-1);
+  }
+
+  .geapa-perm-checks label {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--geapa-space-2);
+    min-height: 44px;
+    padding: var(--geapa-space-1) var(--geapa-space-2);
+    border: 1px solid var(--geapa-border-subtle);
+    border-radius: var(--geapa-radius-md);
+    background: var(--geapa-surface-card);
+    color: var(--geapa-text-primary);
+    cursor: pointer;
+  }
+
+  .geapa-perm-checks input[type="checkbox"] {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: 0 0 auto;
+    margin: 0;
   }
 
   .geapa-perm-self {

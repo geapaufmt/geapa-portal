@@ -166,12 +166,27 @@ function renderRequestCard(req: PermissionRequestSummary, mode: 'self' | 'queue'
   </article>`;
 }
 
+function renderEligibleResourceOptions(item: EligibleCapability): string {
+  const list = item.eligibleResources || [];
+  if (!list.length) {
+    return '<option value="">Nenhum recurso elegível disponível no momento</option>';
+  }
+  return list
+    .map((r) => {
+      const dt = r.date ? ` (${formatDatePtBr(r.date, '')})` : '';
+      return `<option value="${esc(r.resource)}">${esc(r.title)}${esc(dt)}</option>`;
+    })
+    .join('');
+}
+
 function renderRequestForm(eligible: EligibleCapability[]): string {
   if (!eligible.length) return '';
   const options = eligible
     .map((item, idx) => `<option value="${idx}">${esc(humanCapability(item.capability))} (${esc(humanArea(item.areaScopeKey))})</option>`)
     .join('');
   const defaultItem = eligible[0]!;
+  const defaultResources = defaultItem.eligibleResources || [];
+  const missingRequiredResource = defaultItem.requiresExplicitResource && defaultResources.length === 0;
   const defaultDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   return `<form class="geapa-perm-form" data-perm-request-form>
     <div class="geapa-perm-field">
@@ -179,8 +194,9 @@ function renderRequestForm(eligible: EligibleCapability[]): string {
       <select id="perm-req-cap" name="capabilityIndex" required>${options}</select>
     </div>
     <div class="geapa-perm-field" data-perm-resource-wrap${defaultItem.requiresExplicitResource ? '' : ' hidden'}>
-      <label for="perm-req-resource">Referência do recurso atribuído</label>
-      <input id="perm-req-resource" name="resource" type="text" placeholder="Ex.: Página inicial ou ata atribuída" ${defaultItem.requiresExplicitResource ? 'required' : ''}>
+      <label for="perm-req-resource">Objeto institucional autorizado</label>
+      <select id="perm-req-resource" name="resource" ${defaultItem.requiresExplicitResource ? 'required' : ''} ${missingRequiredResource ? 'disabled' : ''}>${renderEligibleResourceOptions(defaultItem)}</select>
+      <p class="geapa-detail-note" data-perm-resource-empty${missingRequiredResource ? '' : ' hidden'}>Não há recurso aberto elegível para esta operação no momento. Solicite ao responsável a criação ou abertura do item.</p>
     </div>
     <div class="geapa-perm-field">
       <label for="perm-req-expires">Prazo solicitado</label>
@@ -191,7 +207,7 @@ function renderRequestForm(eligible: EligibleCapability[]): string {
       <textarea id="perm-req-justification" name="justification" rows="3" minlength="10" maxlength="500" placeholder="Descreva a finalidade e o período necessário (mínimo 10 caracteres)." required></textarea>
     </div>
     <div class="geapa-perm-actions geapa-perm-field--wide">
-      <button type="submit" class="primary-button compact-button geapa-perm-btn" data-perm-request-preview>
+      <button type="submit" class="primary-button compact-button geapa-perm-btn" data-perm-request-preview${missingRequiredResource ? ' disabled' : ''}>
         ${icon('plus', 16)}<span>Revisar solicitação</span>
       </button>
     </div>
@@ -351,10 +367,17 @@ export function mountMemberPermissionsSection(
     if (!(el instanceof HTMLSelectElement) || el.id !== 'perm-req-cap' || !selfData) return;
     const item = selfData.eligibleCapabilities[Number(el.value)];
     const wrap = target.querySelector<HTMLElement>('[data-perm-resource-wrap]');
-    const input = target.querySelector<HTMLInputElement>('#perm-req-resource');
-    if (wrap && input && item) {
+    const select = target.querySelector<HTMLSelectElement>('#perm-req-resource');
+    const emptyNote = target.querySelector<HTMLElement>('[data-perm-resource-empty]');
+    const submitBtn = target.querySelector<HTMLButtonElement>('[data-perm-request-preview]');
+    if (wrap && select && item) {
+      const missing = item.requiresExplicitResource && !(item.eligibleResources && item.eligibleResources.length > 0);
       wrap.hidden = !item.requiresExplicitResource;
-      input.required = item.requiresExplicitResource;
+      select.required = item.requiresExplicitResource;
+      select.disabled = missing;
+      select.innerHTML = renderEligibleResourceOptions(item);
+      if (emptyNote) emptyNote.hidden = !missing;
+      if (submitBtn) submitBtn.disabled = missing;
     }
   };
 
