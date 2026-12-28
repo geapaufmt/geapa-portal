@@ -34,6 +34,7 @@ export interface CanonicalPageRecord {
   hasDraft: boolean;
   published: boolean;
   draft: { title: string; subtitle: string; sections: EditorialSection[]; sourceHash?: string } | null;
+  draftApproval?: { approvedByPersonId?: string; approvedAt?: number; draftSourceHash?: string } | null;
   publishedSnapshot: { title: string; subtitle: string; sections: EditorialSection[]; sourceHash?: string } | null;
   updatedAt: number | null;
   updatedByPersonId: string | null;
@@ -73,6 +74,10 @@ export interface EditorialAdminView {
   epoch: number;
   canManagePages: boolean;
   canManageTimeline: boolean;
+  canPublishPages?: boolean;
+  canApproveDrafts?: boolean;
+  delegatedAdvisorOnly?: boolean;
+  assignedPageIds?: PageId[];
   pages: Partial<Record<PageId, CanonicalPageRecord>>;
   timeline: { revision: number; items: CanonicalTimelineRecord[] };
   history: {
@@ -144,6 +149,7 @@ const SECTION_LABELS: Record<string, string> = {
 };
 const ACTION_LABELS: Record<string, string> = {
   PAGE_SAVE_DRAFT: 'Rascunho salvo',
+  PAGE_APPROVE_DRAFT: 'Rascunho aprovado para publicação',
   PAGE_PUBLISH: 'Publicado',
   PAGE_UNPUBLISH: 'Despublicado',
   TIMELINE_SAVE_DRAFT: 'Marco salvo em rascunho',
@@ -504,9 +510,22 @@ function renderPageEditor(pageId: PageId): string {
     : 'Edite os blocos institucionais de apresentação do GEAPA. Equipe, Eixos Temáticos e Documentos/Normas mantêm fontes oficiais próprias e não são duplicados aqui.';
 
   const isLocked = state.busy || !!state.uploadProgress;
+  const isDelegatedOnly = state.view?.delegatedAdvisorOnly === true || state.view?.canPublishPages === false;
+  const canApprove = !isDelegatedOnly && (state.view?.canApproveDrafts !== false);
+  const draftHash = rec?.draft?.sourceHash || '';
+  const approvedHash = rec?.draftApproval?.draftSourceHash || '';
+  const isDraftApproved = Boolean(draftHash && approvedHash && draftHash === approvedHash);
+  const approvalBanner = rec?.hasDraft && draftHash
+    ? isDraftApproved
+      ? `<div class="editor-status" role="status" data-draft-approval-state="approved">Rascunho aprovado para publicação${rec.draftApproval?.approvedAt ? ' em ' + esc(formatDateTimePtBr(rec.draftApproval.approvedAt, '')) : ''}. Qualquer nova edição exigirá nova aprovação.</div>`
+      : `<div class="editor-status" role="status" data-draft-approval-state="pending">${isDelegatedOnly ? 'Modo rascunho delegado: salve suas alterações; a aprovação e publicação cabem à Diretoria de Comunicação.' : 'Rascunho aguardando aprovação explícita da Diretoria de Comunicação antes da publicação.'}</div>`
+    : isDelegatedOnly
+      ? `<div class="editor-status" role="status" data-draft-approval-state="delegated">Modo rascunho delegado: apenas páginas atribuídas podem ser editadas. Publicação e despublicação ficam restritas à Diretoria.</div>`
+      : '';
 
   return (
     `<div class="editor-status" role="status">${esc(statusSummary)}</div>` +
+    approvalBanner +
     `<p class="geapa-board-notice">${esc(layoutNotice)}</p>` +
     `<form id="public-editor-form" data-geapa-protect-draft data-geapa-dirty="${state.dirty ? 'true' : 'false'}">` +
     `<fieldset${state.busy ? ' disabled' : ''}>` +
@@ -518,8 +537,9 @@ function renderPageEditor(pageId: PageId): string {
     `<div class="editor-actions editor-toolbar">` +
     `<button type="submit" data-editor-action="save" ${isLocked ? 'disabled' : ''}>Salvar rascunho</button>` +
     `<button type="button" data-editor-action="preview" ${state.dirty || !hasSavedSource || isLocked ? 'disabled' : ''}>Pré-visualizar rascunho</button>` +
-    `<button type="button" data-editor-action="publish" ${state.dirty || !hasSavedSource || isLocked ? 'disabled' : ''}>Publicar</button>` +
-    `<button type="button" data-editor-action="unpublish" ${state.dirty || !isPublished || isLocked ? 'disabled' : ''}>Despublicar</button>` +
+    (canApprove && rec?.hasDraft && draftHash && !isDraftApproved ? `<button type="button" data-editor-action="approve-draft" ${state.dirty || isLocked ? 'disabled' : ''}>Aprovar rascunho</button>` : '') +
+    (!isDelegatedOnly ? `<button type="button" data-editor-action="publish" ${state.dirty || !hasSavedSource || isLocked ? 'disabled' : ''}>Publicar</button>` : '') +
+    (!isDelegatedOnly ? `<button type="button" data-editor-action="unpublish" ${state.dirty || !isPublished || isLocked ? 'disabled' : ''}>Despublicar</button>` : '') +
     `<button type="button" data-editor-action="verify" ${isLocked ? 'disabled' : ''}>Conferir página pública</button>` +
     `<button type="button" data-editor-action="reload" ${isLocked ? 'disabled' : ''}>Recarregar</button>` +
     `</div>` +
@@ -776,8 +796,9 @@ async function runCommand(input: Record<string, unknown>, successText: string): 
   } catch (e: unknown) {
     if (epoch !== state.generation) return;
     const code = (e as { code?: string })?.code || '';
-    if (['ACCESS_REVOKED','AUTHORIZATION_DENIED','M13_AUTHZ_DENIED','PILOT_DISABLED','AUTH_BINDING_INVALID','STALE_AUTHORIZATION'].includes(code)) {
+    if (['ACCESS_REVOKED','AUTHORIZATION_DENIED','M13_AUTHZ_DENIED','PILOT_DISABLED','AUTH_BINDING_INVALID','STALE_AUTHORIZATION','GRANT_REVOKED','GRANT_EXPIRED','GRANT_SUSPENDED','RESOURCE_NOT_ASSIGNED'].includes(code)) {
       discardPrivateView();
+      setMessage('Sua autorização editorial foi alterada ou encerrada. Atualize a página para revalidar o acesso.', 'alert');
       render();
       return;
     }
@@ -1268,8 +1289,9 @@ async function uploadEditorialSlotFile(slotKey: string, file: File): Promise<voi
       const cancelMsg = 'Envio cancelado. Se desejar, retome ou envie outra imagem.';
       state.slotErrors[slotKey] = cancelMsg;
       setMessage(cancelMsg, 'alert');
-    } else if (['ACCESS_REVOKED', 'AUTHORIZATION_DENIED', 'M13_AUTHZ_DENIED', 'STALE_AUTHORIZATION'].includes(code)) {
+    } else if (['ACCESS_REVOKED', 'AUTHORIZATION_DENIED', 'M13_AUTHZ_DENIED', 'STALE_AUTHORIZATION', 'GRANT_REVOKED', 'GRANT_EXPIRED', 'GRANT_SUSPENDED', 'RESOURCE_NOT_ASSIGNED'].includes(code)) {
       discardPrivateView();
+      setMessage('Sua autorização editorial foi alterada ou encerrada. Atualize a página para revalidar o acesso.', 'alert');
       render();
       return;
     } else {
@@ -1742,6 +1764,8 @@ async function handleAction(action: string, el: HTMLElement): Promise<void> {
         }))
       };
       await runCommand({ action: 'PAGE_SAVE_DRAFT', pageId: state.tab, expectedRevision: rev, content }, 'Rascunho salvo no Core sem alterar a publicação.');
+    } else if (action === 'approve-draft' && rec?.draft?.sourceHash) {
+      await runCommand({ action: 'PAGE_APPROVE_DRAFT', pageId: state.tab, expectedRevision: rev, expectedDraftSourceHash: rec.draft.sourceHash }, 'Rascunho aprovado explicitamente pela Diretoria.');
     } else if (action === 'publish') {
       await runCommand({ action: 'PAGE_PUBLISH', pageId: state.tab, expectedRevision: rev }, 'Página publicada com segurança.');
     } else if (action === 'unpublish') {

@@ -53,7 +53,9 @@ export type PermissionRequestSummary = {
   status: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED' | string;
   grantKind: string;
   requesterPersonId: string;
-  requesterUid: string;
+  requesterUid?: string;
+  requesterDisplayName?: string;
+  requesterInstitutionalCode?: string | null;
   requesterFunctionId: string;
   requesterRoleKey: string;
   boardId: string;
@@ -68,6 +70,7 @@ export type PermissionRequestSummary = {
     allowedBoards: string[];
     targetScopeKeys: string[];
   } | null;
+  resourceLabels?: string[];
   allowedActions: string[] | null;
   fieldMasks: Record<string, string[]> | null;
   singleUse: boolean;
@@ -112,12 +115,123 @@ export type AdvisoryTransitionSummary = {
 };
 
 export type PermissionsHistoryEvent = {
+  eventId?: string;
   operationId: string;
   action: string;
   targetId: string;
+  areaScopeKey?: string;
   actorPersonId: string;
   reason: string | null;
   at: number;
+};
+
+export type PermissionsOptionBoard = {
+  id: string;
+  name: string;
+  startDate: string | null;
+  endDate: string | null;
+};
+
+export type PermissionsOptionRecipient = {
+  personId: string;
+  displayName: string;
+  institutionalCode: string | null;
+  functionId: string;
+  roleKey: string;
+  group: string;
+  scopeKey: string;
+  boardId: string;
+  endDate: string | null;
+};
+
+export type PermissionsOptionResource = {
+  resource: string;
+  title: string;
+  kind: 'EDITORIAL' | 'MINUTE' | 'ACTIVITY' | string;
+  date: string | null;
+  areaScopeKey: string;
+  capability: string;
+};
+
+export type PermissionsOptionCapability = {
+  code: string;
+  label: string;
+  areaScopeKey: string;
+  operationalTargetAvailable: boolean;
+  unavailableReason?: string;
+};
+
+export type PermissionsCanonicalAct = {
+  recordId: string;
+  kind: 'ARCHIVED_MINUTE' | 'APPROVED_BOARD_PROCEDURE' | string;
+  title: string;
+  date: string | null;
+  number: string | null;
+};
+
+export type PermissionsOptionMode = {
+  code: string;
+  label: string;
+  requiresScopeRef: boolean;
+  requiresResource: boolean;
+};
+
+export type PermissionsReadOptions = {
+  schemaVersion: 'member-permissions-options-v1';
+  view: 'OPTIONS';
+  selectedBoardId: string | null;
+  boards: PermissionsOptionBoard[];
+  areas: string[];
+  recipients: PermissionsOptionRecipient[];
+  resources: PermissionsOptionResource[];
+  capabilities: PermissionsOptionCapability[];
+  institutionalActs: PermissionsCanonicalAct[];
+  availableModes: PermissionsOptionMode[];
+};
+
+export type PermissionsCatalogVersion = {
+  versionId: string;
+  revision: number;
+  active: boolean;
+  issuedAt: number;
+  expiresAt: number;
+  approvalRef: string | null;
+  normativeRef: string | null;
+  roleCount: number;
+  roles?: Record<string, { group?: string; scopes?: string[]; directoryActiveEnabled?: boolean; historicalMinimumEnabled?: boolean; p7aAllowed?: boolean }>;
+  isEffectiveNow: boolean;
+};
+
+export type PermissionsCatalogProposal = {
+  proposalId: string;
+  revision: number;
+  status: string;
+  targetVersionId: string;
+  normativeBasis: string;
+  effectiveFrom: string;
+  expiresAt: string | number;
+  reason: string;
+  boardDecisionRef: string | null;
+  verifiedDecisionKind: string | null;
+  diff: { addedRoles?: string[]; removedRoles?: string[]; changedRoles?: string[] } | null;
+};
+
+export type PermissionsReadCatalog = {
+  schemaVersion: 'member-permissions-catalog-read-v1';
+  view: 'CATALOG';
+  effectiveVersionId: string | null;
+  versions: PermissionsCatalogVersion[];
+  proposals: PermissionsCatalogProposal[];
+  canonicalDecisions: PermissionsCanonicalAct[];
+  allowedActions: { canPropose: boolean; canEnact: boolean; canRollback: boolean };
+};
+
+export type PermissionsReadHistory = {
+  schemaVersion: 'member-permissions-read-v1';
+  view: 'HISTORY';
+  events: PermissionsHistoryEvent[];
+  nextCursor?: string | null;
+  hasMore?: boolean;
 };
 
 export type PermissionsReadSelf = {
@@ -160,12 +274,6 @@ export type PermissionsReadAdvisories = {
   transitions: AdvisoryTransitionSummary[];
 };
 
-export type PermissionsReadHistory = {
-  schemaVersion: 'member-permissions-read-v1';
-  view: 'HISTORY';
-  events: PermissionsHistoryEvent[];
-};
-
 export type PermissionsPreviewRequest = {
   operationId: string;
   input: Record<string, unknown>;
@@ -202,7 +310,9 @@ export interface PermissionsClientPort {
   read(query: { view: 'PERSON'; personId: string }): Promise<PermissionsReadPerson>;
   read(query: { view: 'QUEUE'; boardId?: string; statusFilter?: 'PENDING' | 'ALL' }): Promise<PermissionsReadQueue>;
   read(query: { view: 'ADVISORIES'; boardId?: string; transitionIds?: string[] }): Promise<PermissionsReadAdvisories>;
-  read(query: { view: 'HISTORY' }): Promise<PermissionsReadHistory>;
+  read(query: { view: 'OPTIONS'; boardId?: string }): Promise<PermissionsReadOptions>;
+  read(query: { view: 'CATALOG' }): Promise<PermissionsReadCatalog>;
+  read(query: { view: 'HISTORY'; limit?: number; cursor?: string | null; areaScopeKey?: string; action?: string; targetId?: string }): Promise<PermissionsReadHistory>;
   read(query: Record<string, unknown>): Promise<Record<string, unknown>>;
   preview(input: Record<string, unknown>, operationId?: string): Promise<PermissionsPreviewResult>;
   execute(request: PermissionsPreviewRequest): Promise<PermissionsExecuteResult>;
@@ -319,6 +429,9 @@ export function humanErrorMessage(code: unknown): string {
     SCOPE_EXCEEDS_GRANTOR: 'O escopo solicitado excede o limite permitido para esta aprovação ou função.',
     COMMAND_PENDING: 'Já existe uma operação em andamento nesta aba. Aguarde a conclusão.',
     COMMAND_RECONCILIATION_REQUIRED: 'Não foi possível confirmar a operação anterior. Atualize para reconciliar o estado.',
+    PROCEDURE_NOT_APPROVED: 'É necessário selecionar uma ata arquivada ou deliberação aprovada que referencie esta versão ou proposta.',
+    RESOURCE_NOT_ASSIGNED: 'Este recurso não está atribuído à sua delegação atual.',
+    INVALID_STATE_TRANSITION: 'O estado atual deste registro não permite a ação solicitada.',
     REQUEST_TIMEOUT: 'O tempo limite da consulta foi atingido. Tente novamente.',
     SERVICE_UNAVAILABLE: 'Serviço temporariamente indisponível. Nenhuma alteração foi assumida.'
   };
