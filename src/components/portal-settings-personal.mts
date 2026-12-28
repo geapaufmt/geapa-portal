@@ -5,7 +5,8 @@ export type PersonalSettingsCategory =
   | 'notificacoes'
   | 'privacidade'
   | 'meus-dados'
-  | 'documentos-autorizacoes';
+  | 'documentos-autorizacoes'
+  | 'minhas-permissoes';
 
 interface HostWithModules {
   PortalDevContext?: {
@@ -35,6 +36,13 @@ interface HostWithModules {
       opts: { isCurrent?: () => boolean; heading?: string | null; bare?: boolean }
     ) => () => void;
   };
+  PortalMemberPermissions?: {
+    mountMemberPermissionsSection?: (
+      target: HTMLElement,
+      opts: { isCurrent?: () => boolean; getSessionKey?: () => string }
+    ) => () => void;
+    clearMemberPermissionsCache?: () => void;
+  };
 }
 
 export function isPersonalSettingsEligible(): boolean {
@@ -63,9 +71,10 @@ export function closePrivateSettingsModals(): void {
 export function clearPersonalSettingsState(): void {
   const host = globalThis as unknown as HostWithModules;
   host.PortalPrivacySelf?.clearPrivacySelfCache?.();
+  host.PortalMemberPermissions?.clearMemberPermissionsCache?.();
 }
 
-function resolveScopeMeta(category: PersonalSettingsCategory): { title: string; subtitle: string; iconName: 'bell' | 'shield' | 'lock' | 'fileCheck'; privacyScope?: PrivacySettingsScope } {
+function resolveScopeMeta(category: PersonalSettingsCategory): { title: string; subtitle: string; iconName: 'bell' | 'shield' | 'lock' | 'fileCheck' | 'key'; privacyScope?: PrivacySettingsScope } {
   switch (category) {
     case 'notificacoes':
       return {
@@ -93,6 +102,12 @@ function resolveScopeMeta(category: PersonalSettingsCategory): { title: string; 
         title: 'Documentos e autorizações',
         subtitle: 'Consulte seu histórico de manifestações documentais, versões vinculadas e consentimentos específicos revogáveis.',
         iconName: 'fileCheck'
+      };
+    case 'minhas-permissoes':
+      return {
+        title: 'Minhas permissões',
+        subtitle: 'Consulte suas funções vigentes, delegações recebidas, solicite permissões elegíveis e acompanhe decisões da sua área.',
+        iconName: 'key'
       };
   }
 }
@@ -146,6 +161,20 @@ export function mountPersonalSettingsCategory(
           isCurrent: checkCurrent,
           showHeader: false,
           heading: meta.title,
+          getSessionKey: () => host.PortalDevContext?.identityScope || 'session'
+        });
+      } else if (category === 'minhas-permissoes') {
+        if (!host.PortalMemberPermissions?.mountMemberPermissionsSection) {
+          await import('./member-permissions-section.mjs');
+        }
+        if (!checkCurrent()) return;
+        const mounter = host.PortalMemberPermissions?.mountMemberPermissionsSection;
+        if (!mounter) {
+          mountSlot.innerHTML = '<p class="section-note">Consulta de permissões indisponível após inicialização da sessão.</p>';
+          return;
+        }
+        innerDispose = mounter(mountSlot, {
+          isCurrent: checkCurrent,
           getSessionKey: () => host.PortalDevContext?.identityScope || 'session'
         });
       } else {

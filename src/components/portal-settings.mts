@@ -55,7 +55,7 @@ interface SettingsCategorySpec {
   id: SettingsCategoryId;
   label: string;
   group: 'public' | 'personal';
-  iconName: 'settings' | 'info' | 'fileCheck' | 'inbox' | 'bell' | 'shield' | 'lock';
+  iconName: 'settings' | 'info' | 'fileCheck' | 'inbox' | 'bell' | 'shield' | 'lock' | 'key';
 }
 
 export const SETTINGS_CATEGORIES: readonly SettingsCategorySpec[] = [
@@ -66,11 +66,12 @@ export const SETTINGS_CATEGORIES: readonly SettingsCategorySpec[] = [
   { id: 'notificacoes', label: 'Notificações e comunicações', group: 'personal', iconName: 'bell' },
   { id: 'privacidade', label: 'Privacidade e visibilidade', group: 'personal', iconName: 'shield' },
   { id: 'meus-dados', label: 'Meus dados', group: 'personal', iconName: 'lock' },
-  { id: 'documentos-autorizacoes', label: 'Documentos e autorizações', group: 'personal', iconName: 'fileCheck' }
+  { id: 'documentos-autorizacoes', label: 'Documentos e autorizações', group: 'personal', iconName: 'fileCheck' },
+  { id: 'minhas-permissoes', label: 'Minhas permissões', group: 'personal', iconName: 'key' }
 ];
 
 const PUBLIC_CATEGORY_IDS = new Set<string>(['aparencia', 'sobre', 'documentos-publicos', 'atendimento-privacidade']);
-const PERSONAL_CATEGORY_IDS = new Set<string>(['notificacoes', 'privacidade', 'meus-dados', 'documentos-autorizacoes']);
+const PERSONAL_CATEGORY_IDS = new Set<string>(['notificacoes', 'privacidade', 'meus-dados', 'documentos-autorizacoes', 'minhas-permissoes']);
 
 const CATEGORY_ALIASES: Record<string, SettingsCategoryId> = {
   aparencia: 'aparencia',
@@ -90,7 +91,10 @@ const CATEGORY_ALIASES: Record<string, SettingsCategoryId> = {
   dados: 'meus-dados',
   'documentos-autorizacoes': 'documentos-autorizacoes',
   manifestacoes: 'documentos-autorizacoes',
-  autorizacoes: 'documentos-autorizacoes'
+  autorizacoes: 'documentos-autorizacoes',
+  'minhas-permissoes': 'minhas-permissoes',
+  permissoes: 'minhas-permissoes',
+  'solicitacoes-permissao': 'minhas-permissoes'
 };
 
 interface ThemeOptionSpec {

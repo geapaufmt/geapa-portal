@@ -1,0 +1,488 @@
+import {
+  callout,
+  detailSection,
+  emptyState,
+  esc,
+  formatDatePtBr,
+  formatDateTimePtBr,
+  icon,
+  statusBadge,
+  techDetails
+} from './design-system.mjs';
+import {
+  GRANT_KIND_LABELS,
+  REQUEST_STATUS_LABELS,
+  SCOPE_MODE_LABELS,
+  humanArea,
+  humanCapability,
+  humanErrorMessage,
+  resolvePermissionsClientFromHost,
+  type EligibleCapability,
+  type PermissionGrantSummary,
+  type PermissionRequestSummary,
+  type PermissionsClientPort,
+  type PermissionsPreviewResult,
+  type PermissionsReadQueue,
+  type PermissionsReadSelf
+} from './permissions-client.mjs';
+import { personLabel } from './people-directory.mjs';
+
+let cacheGen = 0;
+let cachedSelf: { sessionKey: string; data: PermissionsReadSelf; fetchedAt: number } | null = null;
+
+export function clearMemberPermissionsCache(): void {
+  cacheGen += 1;
+  cachedSelf = null;
+}
+
+function requestStatusTone(status: string): 'pending' | 'completed' | 'unavailable' | 'neutral' {
+  if (status === 'PENDING') return 'pending';
+  if (status === 'APPROVED') return 'completed';
+  if (status === 'REJECTED') return 'unavailable';
+  return 'neutral';
+}
+
+function renderGrantCard(g: PermissionGrantSummary): string {
+  const statusText = !g.active || g.revokedAt !== null
+    ? 'Revogada'
+    : g.suspended
+      ? 'Suspensa'
+      : g.effectiveAuthorized
+        ? 'Ativa'
+        : 'Inativa';
+  const tone = !g.active || g.revokedAt !== null
+    ? 'unavailable'
+    : g.suspended
+      ? 'pending'
+      : g.effectiveAuthorized
+        ? 'completed'
+        : 'neutral';
+  const caps = g.capabilities.map((c) => `<li>${esc(humanCapability(c))}</li>`).join('');
+  const scopeLabel = SCOPE_MODE_LABELS[g.grantScopeMode] || 'Por prazo determinado';
+  const validity = g.effectiveExpiresAt
+    ? formatDatePtBr(g.effectiveExpiresAt, 'Não informada')
+    : formatDatePtBr(g.expiresAt, 'Não informada');
+  const flags = [
+    g.singleUse ? (g.singleUseConsumedAt ? 'Uso único (utilizada)' : 'Uso único (disponível)') : '',
+    g.sourceGrantId ? 'Derivada de concessão superior' : ''
+  ].filter(Boolean);
+  return `<article class="geapa-record" data-self-grant="${esc(g.id)}">
+    <div class="geapa-record-head">
+      <h4>${esc(GRANT_KIND_LABELS[g.origin] || GRANT_KIND_LABELS[g.grantKind] || 'Permissão individual')}</h4>
+      ${statusBadge(statusText, tone)}
+    </div>
+    <ul class="geapa-doc-list">${caps}</ul>
+    <p class="geapa-detail-note">${esc(scopeLabel)} · Validade: ${esc(validity)}${flags.length ? ' · ' + esc(flags.join(' · ')) : ''}</p>
+    ${g.revokedReason ? `<p class="geapa-detail-note">Motivo do encerramento: ${esc(g.revokedReason)}</p>` : ''}
+    ${techDetails('Referência técnica', [['Registro', g.id], ['Revisão', String(g.revision)]])}
+  </article>`;
+}
+
+function renderRequestCard(req: PermissionRequestSummary, mode: 'self' | 'queue'): string {
+  const statusLabel = REQUEST_STATUS_LABELS[req.status] || req.status;
+  const tone = requestStatusTone(req.status);
+  const caps = req.capabilities.map((c) => esc(humanCapability(c))).join('; ');
+  const resources = req.targets?.allowedResources?.length
+    ? `<p class="geapa-detail-note">Recursos: ${req.targets.allowedResources.map((r) => `<code>${esc(r)}</code>`).join(', ')}</p>`
+    : '';
+  const actions = mode === 'self' && req.status === 'PENDING'
+    ? `<div class="geapa-perm-actions">
+        <button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-cancel-req="${esc(req.requestId)}" data-perm-req-rev="${req.revision}">
+          ${icon('xCircle', 16)}<span>Cancelar solicitação</span>
+        </button>
+      </div>`
+    : mode === 'queue' && req.status === 'PENDING'
+      ? `<div class="geapa-perm-actions">
+          <button type="button" class="primary-button compact-button geapa-perm-btn" data-perm-queue-approve="${esc(req.requestId)}" data-perm-req-rev="${req.revision}" data-perm-req-exp="${req.requestedExpiresAt}">
+            ${icon('checkCircle', 16)}<span>Analisar aprovação</span>
+          </button>
+          <button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-queue-reject="${esc(req.requestId)}" data-perm-req-rev="${req.revision}">
+            ${icon('xCircle', 16)}<span>Recusar</span>
+          </button>
+        </div>`
+      : '';
+
+  return `<article class="geapa-record" data-perm-request="${esc(req.requestId)}" data-perm-request-status="${esc(req.status)}">
+    <div class="geapa-record-head">
+      <h4>${caps}</h4>
+      ${statusBadge(statusLabel, tone)}
+    </div>
+    <p>${esc(req.justification)}</p>
+    <p class="geapa-detail-note">
+      Área: ${esc(humanArea(req.targetAreaScopeKey))} ·
+      Solicitada em ${esc(formatDateTimePtBr(req.createdAt, 'Não informado'))} ·
+      Prazo solicitado: ${esc(formatDatePtBr(req.requestedExpiresAt, 'Não informado'))}
+    </p>
+    ${mode === 'queue' ? `<p class="geapa-detail-note">Função solicitante: ${esc(personLabel(req.requesterRoleKey))}</p>` : ''}
+    ${resources}
+    ${req.decisionReason ? `<p class="geapa-detail-note">Decisão (${esc(formatDateTimePtBr(req.decidedAt, 'Data não registrada'))}): ${esc(req.decisionReason)}</p>` : ''}
+    ${req.resultingGrantId ? `<p class="geapa-detail-note">Concessão gerada: <strong>${esc(req.resultingGrantId)}</strong></p>` : ''}
+    ${actions}
+  </article>`;
+}
+
+function renderRequestForm(eligible: EligibleCapability[]): string {
+  if (!eligible.length) return '';
+  const options = eligible
+    .map((item, idx) => `<option value="${idx}">${esc(humanCapability(item.capability))} (${esc(humanArea(item.areaScopeKey))})</option>`)
+    .join('');
+  const defaultItem = eligible[0]!;
+  const defaultDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  return `<form class="geapa-perm-form" data-perm-request-form>
+    <div class="geapa-perm-field">
+      <label for="perm-req-cap">Operação solicitada</label>
+      <select id="perm-req-cap" name="capabilityIndex" required>${options}</select>
+    </div>
+    <div class="geapa-perm-field" data-perm-resource-wrap${defaultItem.requiresExplicitResource ? '' : ' hidden'}>
+      <label for="perm-req-resource">Recurso específico atribuído</label>
+      <input id="perm-req-resource" name="resource" type="text" placeholder="Ex.: canonicalEditorial/home" ${defaultItem.requiresExplicitResource ? 'required' : ''}>
+    </div>
+    <div class="geapa-perm-field">
+      <label for="perm-req-expires">Prazo solicitado</label>
+      <input id="perm-req-expires" name="expiresDate" type="date" value="${esc(defaultDate)}" required>
+    </div>
+    <div class="geapa-perm-field geapa-perm-field--wide">
+      <label for="perm-req-justification">Justificativa institucional</label>
+      <textarea id="perm-req-justification" name="justification" rows="3" minlength="10" maxlength="500" placeholder="Descreva a finalidade e o período necessário (mínimo 10 caracteres)." required></textarea>
+    </div>
+    <div class="geapa-perm-actions geapa-perm-field--wide">
+      <button type="submit" class="primary-button compact-button geapa-perm-btn" data-perm-request-preview>
+        ${icon('plus', 16)}<span>Revisar solicitação</span>
+      </button>
+    </div>
+    <p class="geapa-detail-note geapa-perm-field--wide">A solicitação nunca concede acesso imediatamente. Ela é encaminhada ao responsável competente para análise no Portal.</p>
+  </form>`;
+}
+
+export function renderMemberPermissionsHtml(
+  selfData: PermissionsReadSelf,
+  queueData: PermissionsReadQueue | null,
+  feedbackHtml = '',
+  previewHtml = ''
+): string {
+  const autoHtml = selfData.automaticFunctions.length
+    ? `<div class="geapa-record-grid">${selfData.automaticFunctions.map((fn) => `<article class="geapa-record">
+        <div class="geapa-record-head">
+          <h4>${esc(personLabel(fn.roleKey))}</h4>
+          ${statusBadge('Função vigente', 'info')}
+        </div>
+        <p class="geapa-detail-note">Área: ${esc(humanArea(fn.scopeKey))} · Vigência até ${esc(formatDatePtBr(fn.endDate, 'Prazo da gestão'))}</p>
+      </article>`).join('')}</div>`
+    : emptyState({ iconName: 'user', title: 'Nenhuma função diretiva ou de assessoria ativa', description: 'Seu acesso pessoal (SELF) permanece disponível normalmente.' });
+
+  const grantsHtml = selfData.grants.length
+    ? `<div class="geapa-record-grid">${selfData.grants.map(renderGrantCard).join('')}</div>`
+    : emptyState({ iconName: 'key', title: 'Nenhuma permissão individual concedida', description: 'Você não possui delegações ou concessões adicionais registradas neste momento.' });
+
+  const requestsHtml = selfData.requests.length
+    ? `<div class="geapa-record-grid">${selfData.requests.map((r) => renderRequestCard(r, 'self')).join('')}</div>`
+    : emptyState({ iconName: 'inbox', title: 'Nenhuma solicitação enviada', description: 'Quando você solicitar uma permissão elegível, o acompanhamento e as decisões aparecerão aqui.' });
+
+  const requestSection = selfData.eligibleCapabilities.length
+    ? detailSection('Solicitar permissão', renderRequestForm(selfData.eligibleCapabilities))
+    : '';
+
+  const queueSection = queueData
+    ? detailSection(
+        'Fila de aprovação da sua área',
+        queueData.items.length
+          ? `<div class="geapa-record-grid">${queueData.items.map((r) => renderRequestCard(r, 'queue')).join('')}</div>`
+          : emptyState({ iconName: 'checkCircle', title: 'Fila em dia', description: 'Não há solicitações pendentes sob sua responsabilidade no momento.' })
+      )
+    : '';
+
+  return `<div class="geapa-perm-self" data-member-permissions-root>
+    ${feedbackHtml}
+    ${previewHtml}
+    ${detailSection('Acesso próprio e funções vigentes', `<div class="geapa-record geapa-perm-self-bar">
+      <div class="geapa-record-head">
+        <h4>Acesso próprio do membro</h4>
+        ${statusBadge('Ativo e preservado', 'completed')}
+      </div>
+      <p class="geapa-detail-note">Alterações em delegações ou solicitações nunca removem o acesso aos seus próprios dados, frequência e manifestações.</p>
+    </div>${autoHtml}`)}
+    ${detailSection('Minhas permissões individuais', grantsHtml)}
+    ${requestSection}
+    ${detailSection('Minhas solicitações e decisões', requestsHtml)}
+    ${queueSection}
+  </div>`;
+}
+
+function renderPreviewConfirmationBox(_preview: PermissionsPreviewResult, summaryText: string): string {
+  return callout({
+    tone: 'pending',
+    title: 'Confirmação necessária antes de enviar',
+    message: summaryText,
+    actionHtml: `<div class="geapa-perm-actions">
+      <button type="button" class="primary-button compact-button geapa-perm-btn" data-perm-confirm-exec>
+        ${icon('check', 16)}<span>Confirmar envio</span>
+      </button>
+      <button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-cancel-preview>
+        <span>Descartar prévia</span>
+      </button>
+    </div>`,
+    role: 'alert'
+  });
+}
+
+function makeShortId(prefix: string): string {
+  const rand = typeof crypto !== 'undefined' && crypto.randomUUID
+    ? crypto.randomUUID().replaceAll('-', '').slice(0, 12)
+    : Math.random().toString(16).slice(2, 14).padEnd(12, '0');
+  return `${prefix}_${rand}`.slice(0, 48);
+}
+
+export function mountMemberPermissionsSection(
+  target: HTMLElement,
+  opts: {
+    isCurrent?: () => boolean;
+    getSessionKey?: () => string;
+    clientOverride?: PermissionsClientPort | null;
+  } = {}
+): () => void {
+  const client = opts.clientOverride !== undefined ? opts.clientOverride : resolvePermissionsClientFromHost();
+  if (!client) {
+    target.innerHTML = callout({
+      tone: 'info',
+      title: 'Consulta indisponível neste ambiente',
+      message: 'O módulo de permissões individuais e solicitações não está habilitado para esta sessão.',
+      role: 'status'
+    });
+    return () => {};
+  }
+
+  let disposed = false;
+  const myGen = cacheGen;
+  let selfData: PermissionsReadSelf | null = null;
+  let queueData: PermissionsReadQueue | null = null;
+  let feedbackHtml = '';
+  let pendingPreview: { preview: PermissionsPreviewResult; summary: string } | null = null;
+  const isAlive = () => !disposed && myGen === cacheGen && (opts.isCurrent ? opts.isCurrent() : true);
+
+  const paint = () => {
+    if (!isAlive() || !selfData) return;
+    const prevHtml = pendingPreview ? renderPreviewConfirmationBox(pendingPreview.preview, pendingPreview.summary) : '';
+    target.innerHTML = renderMemberPermissionsHtml(selfData, queueData, feedbackHtml, prevHtml);
+  };
+
+  const load = async (force = false) => {
+    target.innerHTML = '<p class="section-note" role="status">Carregando suas permissões e solicitações…</p>';
+    const sKey = opts.getSessionKey?.() || 'session';
+    try {
+      if (!force && cachedSelf && cachedSelf.sessionKey === sKey && Date.now() - cachedSelf.fetchedAt < 15000) {
+        selfData = cachedSelf.data;
+      } else {
+        const res = await client.read({ view: 'SELF' });
+        if (!isAlive()) return;
+        selfData = res as PermissionsReadSelf;
+        cachedSelf = { sessionKey: sKey, data: selfData, fetchedAt: Date.now() };
+      }
+      if (selfData.automaticFunctions.some((f) => f.group === 'DIRETORIA')) {
+        try {
+          queueData = (await client.read({ view: 'QUEUE', statusFilter: 'PENDING' })) as PermissionsReadQueue;
+        } catch {
+          queueData = null;
+        }
+      } else {
+        queueData = null;
+      }
+      if (!isAlive()) return;
+      paint();
+    } catch (err) {
+      if (!isAlive()) return;
+      const code = (err as { code?: string })?.code;
+      target.innerHTML = callout({
+        tone: code === 'PILOT_DISABLED' ? 'info' : 'unavailable',
+        title: code === 'PILOT_DISABLED' ? 'Módulo em preparação' : 'Não foi possível carregar suas permissões',
+        message: humanErrorMessage(code),
+        role: 'status'
+      });
+    }
+  };
+
+  const onChange = (event: Event) => {
+    const el = event.target;
+    if (!(el instanceof HTMLSelectElement) || el.id !== 'perm-req-cap' || !selfData) return;
+    const item = selfData.eligibleCapabilities[Number(el.value)];
+    const wrap = target.querySelector<HTMLElement>('[data-perm-resource-wrap]');
+    const input = target.querySelector<HTMLInputElement>('#perm-req-resource');
+    if (wrap && input && item) {
+      wrap.hidden = !item.requiresExplicitResource;
+      input.required = item.requiresExplicitResource;
+    }
+  };
+
+  const onSubmit = async (event: Event) => {
+    const form = event.target instanceof HTMLFormElement ? event.target : null;
+    if (!form || !form.matches('[data-perm-request-form]') || !selfData) return;
+    event.preventDefault();
+    const fd = new FormData(form);
+    const idx = Number(fd.get('capabilityIndex'));
+    const item = selfData.eligibleCapabilities[idx];
+    if (!item) return;
+    const resource = String(fd.get('resource') || '').trim();
+    const expiresDate = String(fd.get('expiresDate') || '').trim();
+    const justification = String(fd.get('justification') || '').trim();
+    const expiresMs = expiresDate ? Date.parse(expiresDate + 'T23:59:59-04:00') : NaN;
+    if (!Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
+      feedbackHtml = callout({ tone: 'pending', message: 'Informe um prazo futuro válido para a solicitação.', role: 'alert' });
+      paint();
+      return;
+    }
+    const payload: Record<string, unknown> = {
+      action: 'REQUEST_CREATE',
+      requestId: makeShortId('REQ'),
+      boardId: item.boardId,
+      granteeFunctionId: item.functionId,
+      scopeKeys: [item.areaScopeKey],
+      targetAreaScopeKey: item.areaScopeKey,
+      capabilities: [item.capability],
+      grantScopeMode: item.requiresExplicitResource ? 'DOCUMENT' : 'DATE',
+      requestedExpiresAt: expiresMs,
+      justification
+    };
+    if (resource) {
+      payload.targets = {
+        allowedResources: [resource],
+        allowedPersons: [],
+        allowedBoards: [item.boardId],
+        targetScopeKeys: [item.areaScopeKey]
+      };
+    }
+    try {
+      const prev = await client.preview(payload);
+      if (!isAlive()) return;
+      pendingPreview = {
+        preview: prev,
+        summary: `Enviar solicitação para "${humanCapability(item.capability)}" até ${formatDatePtBr(expiresMs)}. Nenhum acesso será liberado antes da decisão.`
+      };
+      feedbackHtml = '';
+      paint();
+    } catch (err) {
+      if (!isAlive()) return;
+      feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+      paint();
+    }
+  };
+
+  const onClick = async (event: Event) => {
+    const el = event.target instanceof Element ? event.target : null;
+    if (!el || !selfData) return;
+
+    if (el.closest('[data-perm-cancel-preview]')) {
+      pendingPreview = null;
+      paint();
+      return;
+    }
+
+    if (el.closest('[data-perm-confirm-exec]') && pendingPreview) {
+      const req = pendingPreview.preview.request;
+      pendingPreview = null;
+      try {
+        await client.execute(req);
+        if (!isAlive()) return;
+        feedbackHtml = callout({ tone: 'completed', message: 'Operação confirmada e registrada com sucesso.', role: 'status' });
+        cachedSelf = null;
+        await load(true);
+      } catch (err) {
+        if (!isAlive()) return;
+        feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+        paint();
+      }
+      return;
+    }
+
+    const cancelBtn = el.closest<HTMLButtonElement>('[data-perm-cancel-req]');
+    if (cancelBtn) {
+      const requestId = cancelBtn.dataset.permCancelReq || '';
+      const rev = Number(cancelBtn.dataset.permReqRev || '0');
+      try {
+        const prev = await client.preview({
+          action: 'REQUEST_CANCEL',
+          requestId,
+          expectedRevision: rev,
+          reason: 'Cancelada pelo titular no Portal'
+        });
+        if (!isAlive()) return;
+        pendingPreview = { preview: prev, summary: 'Confirmar o cancelamento desta solicitação pendente.' };
+        feedbackHtml = '';
+        paint();
+      } catch (err) {
+        if (!isAlive()) return;
+        feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+        paint();
+      }
+      return;
+    }
+
+    const approveBtn = el.closest<HTMLButtonElement>('[data-perm-queue-approve]');
+    if (approveBtn) {
+      const requestId = approveBtn.dataset.permQueueApprove || '';
+      const rev = Number(approveBtn.dataset.permReqRev || '0');
+      const maxExp = Number(approveBtn.dataset.permReqExp || '0');
+      try {
+        const prev = await client.preview({
+          action: 'REQUEST_DECIDE',
+          requestId,
+          expectedRevision: rev,
+          decision: 'APPROVE',
+          decisionReason: 'Aprovada pela diretoria responsável no Portal',
+          grantId: makeShortId('GR'),
+          approvalRef: makeShortId('APV'),
+          narrowedExpiresAt: maxExp
+        });
+        if (!isAlive()) return;
+        pendingPreview = { preview: prev, summary: `Aprovar solicitação com prazo até ${formatDatePtBr(maxExp)}. A concessão será emitida atomicamente após confirmação.` };
+        feedbackHtml = '';
+        paint();
+      } catch (err) {
+        if (!isAlive()) return;
+        feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+        paint();
+      }
+      return;
+    }
+
+    const rejectBtn = el.closest<HTMLButtonElement>('[data-perm-queue-reject]');
+    if (rejectBtn) {
+      const requestId = rejectBtn.dataset.permQueueReject || '';
+      const rev = Number(rejectBtn.dataset.permReqRev || '0');
+      try {
+        const prev = await client.preview({
+          action: 'REQUEST_DECIDE',
+          requestId,
+          expectedRevision: rev,
+          decision: 'REJECT',
+          decisionReason: 'Recusada pela diretoria responsável no Portal'
+        });
+        if (!isAlive()) return;
+        pendingPreview = { preview: prev, summary: 'Confirmar recusa desta solicitação. Nenhuma permissão será criada.' };
+        feedbackHtml = '';
+        paint();
+      } catch (err) {
+        if (!isAlive()) return;
+        feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+        paint();
+      }
+    }
+  };
+
+  target.addEventListener('change', onChange);
+  target.addEventListener('submit', onSubmit);
+  target.addEventListener('click', onClick);
+  void load(false);
+
+  return () => {
+    disposed = true;
+    target.removeEventListener('change', onChange);
+    target.removeEventListener('submit', onSubmit);
+    target.removeEventListener('click', onClick);
+  };
+}
+
+if (typeof globalThis !== 'undefined') {
+  (globalThis as unknown as { PortalMemberPermissions?: unknown }).PortalMemberPermissions = {
+    mountMemberPermissionsSection,
+    clearMemberPermissionsCache
+  };
+}

@@ -135,7 +135,7 @@ test('3D.5-UX: authenticated session unlocks 4 personal tabs, reuses cache acros
     const buttons = [...dom.window.document.querySelectorAll('[data-settings-category]')].map((b) => b.dataset.settingsCategory);
     assert.deepEqual(buttons, [
       'aparencia', 'sobre', 'documentos-publicos', 'atendimento-privacidade',
-      'notificacoes', 'privacidade', 'meus-dados', 'documentos-autorizacoes'
+      'notificacoes', 'privacidade', 'meus-dados', 'documentos-autorizacoes', 'minhas-permissoes'
     ]);
     assert.equal(getCalls.filter((r) => r === '/privacidade/resumo').length, 1);
     assert.ok(dom.window.document.querySelector('[data-privacy-block="communications"]'));
