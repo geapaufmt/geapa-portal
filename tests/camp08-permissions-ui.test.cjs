@@ -375,7 +375,8 @@ test('CAMP-08 Round 4 UI: Layer 1 disclosure, subdelegable default false, source
       { draftId: 'DR_LEG', revision: 2, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Candidato Legado', candidateEmail: 'leg@example.invalid', courseCode: 'AGRO', notes: 'Registro antigo', status: 'CONFIRMED_AWAITING_PRESIDENCY', legacyStatusIncompatible: true, createsMemberLink: false, sendsInvitation: false, allowedActions: [], createdAt: Date.now() }
     ],
     canCreatePreregDraft: true,
-    canReviewPreregDraft: true
+    canReviewPreregDraft: false,
+    canDirectRegisterAdmission: false
   }, null);
   assert(mpHtml.includes('data-task-ack="TK_1"'));
   assert(mpHtml.includes('data-prereg-draft-form'));
@@ -383,6 +384,47 @@ test('CAMP-08 Round 4 UI: Layer 1 disclosure, subdelegable default false, source
   assert(mpHtml.includes('data-prereg-update-form'));
   assert(mpHtml.includes('Legado (etapa presidencial revogada)'));
   assert(!mpHtml.includes('Conferido — aguarda Presidência'));
+
+  // Single RH Director: must see direct admission button (NO advisor draft form) + LINK_ENROLLMENT handoff + real linked status
+  const rhHtml = mpMod.renderMemberPermissionsHtml({
+    schemaVersion: 'member-permissions-read-v1', view: 'SELF', personId: 'PES_RH', state: 'MEMBRO_EFETIVO',
+    selfAccess: { origin: 'SELF_ACCESS', active: true }, automaticFunctions: [], grants: [], requests: [], eligibleCapabilities: [],
+    assignedPresidencyTasks: [],
+    preregDrafts: [
+      { draftId: 'DR_CONF', revision: 3, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Pronto', candidateEmail: 'p@example.invalid', courseCode: 'AGRO', notes: 'Conferido', status: 'CONFIRMED_BY_RH', createsMemberLink: false, sendsInvitation: false, linkedEnrollmentId: null, allowedActions: ['LINK_ENROLLMENT'], createdAt: Date.now() },
+      { draftId: 'DR_INV', revision: 4, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Convidado', candidateEmail: 'i@example.invalid', courseCode: 'AGRO', notes: 'Vinculado', status: 'CONFIRMED_BY_RH', createsMemberLink: false, sendsInvitation: false, linkedEnrollmentId: 'a'.repeat(32), linkedEnrollmentStatus: 'INVITED', linkedInvitationSent: true, linkedMemberActive: false, allowedActions: [], createdAt: Date.now() },
+      { draftId: 'DR_ACT', revision: 4, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Ativo', candidateEmail: 'at@example.invalid', courseCode: 'AGRO', notes: 'Concluído', status: 'CONFIRMED_BY_RH', createsMemberLink: false, sendsInvitation: false, linkedEnrollmentId: 'b'.repeat(32), linkedEnrollmentStatus: 'COMPLETED', linkedInvitationSent: true, linkedMemberActive: true, allowedActions: [], createdAt: Date.now() }
+    ],
+    canCreatePreregDraft: false,
+    canReviewPreregDraft: true,
+    canDirectRegisterAdmission: true
+  }, null);
+  assert(rhHtml.includes('data-prereg-direct-admission'));
+  assert(!rhHtml.includes('data-prereg-draft-form'));
+  assert(rhHtml.includes('data-prereg-continue-admission="DR_CONF"'));
+  assert(rhHtml.includes('Convite disponível no Portal'));
+  assert(rhHtml.includes('Vínculo institucional ativo'));
+  assert(!rhHtml.slice(rhHtml.indexOf('data-prereg-draft="DR_INV"'), rhHtml.indexOf('data-prereg-draft="DR_ACT"')).includes('Convite enviado: não'));
+  assert(!rhHtml.slice(rhHtml.indexOf('data-prereg-draft="DR_ACT"')).includes('Vínculo criado: não'));
+
+  // Same handoff & direct button on Tab 3 (access-catalog.mts)
+  const tab3Rh = accessMod.renderPresidencyTasksAndPreregPanel({
+    canAssign: false, canDirectRegisterAdmission: true, options: null, tasks: [],
+    drafts: [
+      { draftId: 'DR_T3', revision: 3, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Tab3 Pronto', candidateEmail: 't3@example.invalid', courseCode: 'AGRO', notes: 'Conferido', status: 'CONFIRMED_BY_RH', createsMemberLink: false, sendsInvitation: false, linkedEnrollmentId: null, allowedActions: ['LINK_ENROLLMENT'], createdAt: Date.now() },
+      { draftId: 'DR_T3_ACT', revision: 4, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Tab3 Ativo', candidateEmail: 't3a@example.invalid', courseCode: 'AGRO', notes: 'Concluído', status: 'CONFIRMED_BY_RH', createsMemberLink: false, sendsInvitation: false, linkedEnrollmentId: 'c'.repeat(32), linkedEnrollmentStatus: 'COMPLETED', linkedInvitationSent: true, linkedMemberActive: true, allowedActions: [], createdAt: Date.now() }
+    ]
+  });
+  assert(tab3Rh.includes('data-prereg-direct-admission'));
+  assert(tab3Rh.includes('data-prereg-continue-admission="DR_T3"'));
+  assert(tab3Rh.includes('Vínculo institucional ativo'));
+
+  // admin-cadastro-membros.js ignores legacy presidencyReviewRequired and supports sourcePreregDraftId prefill
+  const admSrc = fs.readFileSync(path.join(ROOT, 'src/modules/admin-cadastro-membros.js'), 'utf8');
+  assert(admSrc.includes("portal:open-member-registration"));
+  assert(admSrc.includes('sourcePreregDraftId'));
+  assert(!admSrc.includes('revisão prévia da Presidência'));
+  assert(!admSrc.includes('data-batch-review'));
   assert(accessSrc.includes('Recusa definitiva: encerra este pré-cadastro'));
   assert(fs.readFileSync(path.join(ROOT, 'src/components/member-permissions-section.mts'), 'utf8').includes('Recusa definitiva: encerra este pré-cadastro'));
 

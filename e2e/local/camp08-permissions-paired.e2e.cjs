@@ -37,9 +37,12 @@ const { managePermissions } = require(path.join(CORE_DIR, 'src/member-permission
 const { readAct } = require(path.join(CORE_DIR, 'src/act-readers.cjs'));
 const { editGovernance } = require(path.join(CORE_DIR, 'src/institutional-governance.cjs'));
 const { manageEditorial } = require(path.join(CORE_DIR, 'src/editorial-commands.cjs'));
+const { executeMember } = require(path.join(CORE_DIR, 'src/member-executor.cjs'));
 const { CONTROL: PRC_CONTROL } = require(path.join(CORE_DIR, 'src/projection-recovery.cjs'));
-const { PROJECT, DEMO, EXECUTOR, ROOT } = require(path.join(CORE_DIR, 'src/environment.cjs'));
+const { PROJECT, DEMO, EXECUTOR, ROOT, profile: ENV_PROFILE } = require(path.join(CORE_DIR, 'src/environment.cjs'));
 const { fixture } = require(path.join(CORE_DIR, 'test/institutional-fixture.cjs'));
+const { seed: memberSeed } = require(path.join(CORE_DIR, 'test/fixtures.cjs'));
+const { decode: fsDecode } = require(path.join(CORE_DIR, 'src/firestore.cjs'));
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -267,6 +270,58 @@ async function main() {
     };
   }
 
+  // Seed member enrollment / registration configs (with LEGACY presidencyReview.required=true!)
+  const mRaw = memberSeed().docs;
+  for (const mk of [
+    'memberOperationalConfig/registration',
+    'memberOperationalConfig/notifications',
+    'memberOperationalConfig/enrollmentTerms',
+    'institutionalNormVersions/FAST_NORM',
+    'memberCourseCatalog/AGRONOMIA_UFMT_SINOP'
+  ]) {
+    if (mRaw[mk]) d[mk] = fsDecode({ mapValue: mRaw[mk] });
+  }
+  d['memberOperationalConfig/registration'] = {
+    ...d['memberOperationalConfig/registration'],
+    presidencyReview: { required: true, decisionRef: 'SYN_LEGACY_RULE' }
+  };
+  d['memberOperationalConfig/notifications'] = {
+    ...d['memberOperationalConfig/notifications'],
+    projectId: PROJECT, environment: ENV_PROFILE.environment, mode: 'DRY_RUN',
+    presidencyEmail: 'presidencia@geapa.example.invalid'
+  };
+  const fastRole = fsDecode({ mapValue: mRaw['memberAuthzPolicies/FAST_MEMBER_ROLE'] });
+  d['memberAuthzPolicies/RH_INGRESS_E2E'] = {
+    ...fastRole, id: 'RH_INGRESS_E2E', revision: 1, active: true,
+    issuedAt: new Date(now - 60000), expiresAt: new Date(now + 3600000),
+    actorSelector: { kind: 'ROLE', roleKey: 'DIRETOR_RECURSOS_HUMANOS', group: 'DIRETORIA', actorScope: 'RECURSOS_HUMANOS' }
+  };
+  d['memberOperationalConfig/portal'] = {
+    ...(d['memberOperationalConfig/portal'] || {}),
+    schemaVersion: 'member-operational-portal-v1', enabled: true, approvalRef: 'APV_E2E_PORTAL',
+    commands: ['members.ingress.execute', 'members.onboarding.complete'],
+    policyIds: [...new Set([...(d['memberOperationalConfig/portal']?.policyIds || []), 'RH_INGRESS_E2E'])]
+  };
+  d['memberExecutorControl/current'] = {
+    schemaVersion: 'member-executor-control-v1', projectId: PROJECT, revision: 1, enabled: true,
+    actorUids: ['CF_RH'], scopeIds: ['SYN_ADMISSION'], startsAt: now - 60000, expiresAt: now + 3600000,
+    browserEnabled: true, appCheck: { mode: 'REQUIRED', appIds: ['SYN_APP'] }
+  };
+  d['memberExecutorScopes/SYN_ADMISSION'] = {
+    schemaVersion: 'member-executor-scope-v1', id: 'SYN_ADMISSION', projectId: PROJECT,
+    synthetic: true, revision: 1, personIds: ['PES_RH'], approvalRefs: []
+  };
+  for (const type of ['ingress.execute', 'onboarding.complete']) {
+    const rid = 'MEMBERS_' + type.toUpperCase().replace('.', '_');
+    d['commandExecutorRoutes/' + rid] = {
+      schemaVersion: 'member-executor-route-v1', projectId: PROJECT, routeId: rid,
+      commandType: 'members.' + type, scopeId: 'SYN_ADMISSION', syntheticOnly: true,
+      executor: EXECUTOR, state: 'ACTIVE', epoch: 1, revision: 1,
+      actorUids: ['CF_RH'], operationIds: [], maxOperations: 50,
+      startsAt: now - 60000, expiresAt: now + 3600000
+    };
+  }
+
   // Baseline open BOARD minute 001/2026 (initial fixture) + restricted COMPOSITION minute 002/2026
   const batch = db.batch();
   for (const [k, v] of Object.entries(d)) batch.set(ref(k), v);
@@ -367,6 +422,32 @@ async function main() {
         res.end(JSON.stringify({ ok: true, data: out.result }));
         return;
       }
+      if (url.pathname === '/api/members' && req.method === 'POST') {
+        const body = JSON.parse(await readBody(req));
+        const route = body.route;
+        const payload = typeof body.payload === 'string' ? JSON.parse(body.payload) : (body.payload || {});
+        const mAuth = {
+          verifyIdToken: async (uid) => ({
+            uid, sub: uid, aud: DEMO, iss: 'https://securetoken.google.com/' + DEMO,
+            exp: Math.floor(Date.now() / 1000) + 3600, iat: Math.floor(now / 1000), auth_time: Math.floor(now / 1000)
+          })
+        };
+        const prep = await executeMember({
+          db, auth: mAuth, appCheck, token, appCheckToken: 'synthetic', origin: ENV_PROFILE.origin,
+          body: { action: 'memberPrepare', request: { operationId: opId(), route, payload } }
+        });
+        const exec = await executeMember({
+          db, auth: mAuth, appCheck, token, appCheckToken: 'synthetic', origin: ENV_PROFILE.origin,
+          body: { action: 'memberExecute', request: prep.request }
+        });
+        const state = exec.dto?.receipt?.state;
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({
+          ok: state === 'COMPLETED',
+          data: { idIngresso: prep.request.operationId, revision: 1, decisionRef: prep.request.decisionRef || null }
+        }));
+        return;
+      }
       if (url.pathname === '/harness.html') {
         const role = url.searchParams.get('role') || 'admin';
         const uid = url.searchParams.get('uid') || 'CF_ADMIN';
@@ -402,6 +483,7 @@ async function main() {
     window.PortalGeapaApi = {
       apiGet: async (r, params = {}) => {
         if (r === '/admin/diretoria-competencias') return { ok: true, data: ${JSON.stringify(sampleCatalog)} };
+        if (r === '/admin/ingressos-membros/inspecionar-rga') return { ok: true, data: { classification: 'ELIGIBLE', course: { id: 'AGRONOMIA_UFMT_SINOP', name: 'Agronomia', institution: 'UFMT', campus: 'Sinop' }, academicIdLabel: 'RGA' } };
         const resp = await fetch('/api/act-read', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + uid },
@@ -410,6 +492,14 @@ async function main() {
         return resp.json();
       },
       apiPost: async (r, body = {}) => {
+        if (r.startsWith('/admin/ingressos-membros/')) {
+          const resp = await fetch('/api/members', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + uid },
+            body: JSON.stringify({ route: r, payload: body.payload })
+          });
+          return resp.json();
+        }
         const parsed = typeof body.payload === 'string' ? JSON.parse(body.payload) : body;
         const phase = String(parsed.phase || 'execute');
         const cap = phase.charAt(0).toUpperCase() + phase.slice(1);
@@ -443,6 +533,32 @@ async function main() {
       await import('/assets/act-ui/access-catalog.mjs');
       document.dispatchEvent(new Event('portal:navigationchange'));
     } else if (role === 'settings') {
+      const ds = await import('/assets/act-ui/design-system.mjs');
+      window.PortalDesign = ds;
+      window.PortalMemberDesign = await import('/assets/act-ui/admin-panels.mjs');
+      window.PortalGeapaUi = {
+        escaparHtml: (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])),
+        mostrarToast: () => {}
+      };
+      window.PortalGeapaConfig = { ENABLE_MEMBER_REGISTRATION: true };
+      window.PortalGeapaAuth = { hasPermissao: () => uid === 'CF_RH' };
+      window.PortalDevContext = {
+        members: {
+          available: true,
+          canRegister: uid === 'CF_RH',
+          canConfirmAdmission: uid === 'CF_RH',
+          canSendInvitation: uid === 'CF_RH',
+          presidencyReviewRequired: true,
+          notificationMode: 'DRY_RUN'
+        }
+      };
+      await new Promise((resolve, reject) => {
+        const sc = document.createElement('script');
+        sc.src = '/assets/act-ui/admin-cadastro-membros.js';
+        sc.onload = resolve;
+        sc.onerror = reject;
+        document.head.appendChild(sc);
+      });
       const mp = await import('/assets/act-ui/member-permissions-section.mjs');
       mp.mountMemberPermissionsSection(document.getElementById('portal-settings-content'));
     } else if (role === 'editorial') {
@@ -1007,6 +1123,100 @@ async function main() {
     assert.equal(draftDoc.createsMemberLink, false);
     assert.equal(draftDoc.sendsInvitation, false);
     assert.equal(draftDoc.linkedEnrollmentId, null);
+
+    // Step 4: Single RH MUST NOT see advisor draft-creation form; sees direct admission button + continue button on SAME draftId
+    assert.equal(await pageRhSelf.locator('[data-prereg-draft-form]').count(), 0, 'RH Director must NOT see advisor draft-creation form');
+    await pageRhSelf.waitForSelector(`[data-prereg-continue-admission="${draftId}"]`, { timeout: 15000 });
+    await pageRhSelf.click(`[data-prereg-continue-admission="${draftId}"]`);
+    await pageRhSelf.waitForSelector('[data-member-registration-form]', { timeout: 15000 });
+    assert.equal(await pageRhSelf.locator('input[name="sourcePreregDraftId"]').inputValue(), draftId);
+    assert.equal(await pageRhSelf.locator('input[name="emailPrincipal"]').inputValue(), 'cand-e2e@example.invalid');
+    assert.equal(await pageRhSelf.locator('body').innerText().then(t => t.includes('revisão prévia da Presidência')), false);
+    await pageRhSelf.fill('input[name="telefone"]', '66999990001');
+    await pageRhSelf.fill('input[name="rga"]', '202610991');
+    await pageRhSelf.selectOption('[data-registration-admission-category]', 'MEMBRO_INGRESSANTE');
+    await pageRhSelf.fill('[data-registration-admission-date]', new Date(Date.now() - 4 * 3600000).toISOString().slice(0, 10));
+    await pageRhSelf.fill('[data-registration-admission-reason]', 'Admissão ordinária confirmada pelo RH via continuidade do rascunho.');
+    await pageRhSelf.check('[data-registration-admission-confirmed]');
+    await pageRhSelf.click('[data-member-registration-submit]');
+    await pageRhSelf.waitForFunction(() => document.body.innerText.includes('Ingresso confirmado e convite disponibilizado'), { timeout: 20000 });
+    await pageRhSelf.click('[data-member-registration-close]');
+
+    // Verify atomic bidirectional link in Firestore!
+    const linkedDraft = (await ref('memberPreRegistrationDrafts/' + draftId).get()).data();
+    assert.ok(linkedDraft.linkedEnrollmentId, 'Draft must store linkedEnrollmentId');
+    assert.equal(linkedDraft.revision, 5);
+    const delEnrId = linkedDraft.linkedEnrollmentId;
+    const delEnrDoc = (await ref('memberEnrollments/' + delEnrId).get()).data();
+    assert.equal(delEnrDoc.sourcePreregDraftId, draftId);
+    assert.equal(delEnrDoc.status, 'INVITED');
+
+    // Reopen permissions view -> real state MUST show invitation available (NOT hardcoded 'Convite enviado: não')
+    await pageRhSelf.reload({ waitUntil: 'networkidle' });
+    await pageRhSelf.waitForSelector(`[data-prereg-draft="${draftId}"]`, { timeout: 15000 });
+    const cardInvitedText = await pageRhSelf.locator(`[data-prereg-draft="${draftId}"]`).innerText();
+    assert.ok(cardInvitedText.includes('Convite disponível no Portal'), cardInvitedText);
+    assert.equal(cardInvitedText.includes('Convite enviado: não'), false, cardInvitedText);
+
+    // Candidate completes onboarding on SAME enrollment -> active link + single informative Presidency notice
+    const candComplete = async (candUid, candEmail, enrId, cpf) => {
+      const cAuth = {
+        verifyIdToken: async (u) => ({
+          uid: u, sub: u, aud: DEMO, iss: 'https://securetoken.google.com/' + DEMO,
+          exp: Math.floor(Date.now() / 1000) + 3600, iat: Math.floor(now / 1000), auth_time: Math.floor(now / 1000),
+          email: candEmail, email_verified: true
+        })
+      };
+      const cCall = (action, request) => executeMember({
+        db, auth: cAuth, appCheck, token: candUid, appCheckToken: 'synthetic', origin: ENV_PROFILE.origin,
+        body: { action, request }
+      });
+      await cCall('memberEnrollmentOpen', {});
+      const step = async (act, payload = {}) => {
+        const cur = (await ref('memberEnrollments/' + enrId).get()).data();
+        const prep = await cCall('memberEnrollmentPrepare', { operationId: opId(), revision: cur.revision, action: act, payload });
+        const ex = await cCall('memberExecute', prep.request);
+        assert.equal(ex.dto.receipt.state, 'COMPLETED');
+      };
+      await step('ACCEPT');
+      await step('SAVE', { profile: { cpf, birthDate: '2001-05-01', countryCode: 'BR', stateCode: 'MT', city: 'Sinop', courseId: 'AGRONOMIA_UFMT_SINOP' } });
+      const terms = (await cCall('memberEnrollmentRead', {})).result.data;
+      await step('ACKNOWLEDGE', { accepted: true, termVersion: terms.normTermVersion, documents: terms.norms.map(({ id: docId, version }) => ({ id: docId, version })) });
+      await step('COMPLETE');
+    };
+    await candComplete('SYN_CAND_DEL', 'cand-e2e@example.invalid', delEnrId, '52998224725');
+    assert.equal((await ref('memberLinks/V_' + delEnrId).get()).data().endDate, null);
+    const delNotices = (await db.collection((ROOT ? ROOT + '/' : '') + 'jobOutbox').where('event', '==', 'ENROLLMENT_ACTIVATED_PRESIDENCY').where('enrollmentId', '==', delEnrId).get()).docs;
+    assert.equal(delNotices.length, 1);
+
+    // Reopen permissions view -> real state MUST show active link (NOT hardcoded 'Vínculo criado: não')
+    await pageRhSelf.reload({ waitUntil: 'networkidle' });
+    await pageRhSelf.waitForSelector(`[data-prereg-draft="${draftId}"]`, { timeout: 15000 });
+    const cardActiveText = await pageRhSelf.locator(`[data-prereg-draft="${draftId}"]`).innerText();
+    assert.ok(cardActiveText.includes('Vínculo institucional ativo'), cardActiveText);
+    assert.equal(cardActiveText.includes('Vínculo criado: não'), false, cardActiveText);
+
+    // Step 5: Direct single-RH admission (NO draft!) through real modal with legacy presidencyReview.required=true
+    await pageRhSelf.click('[data-prereg-direct-admission]');
+    await pageRhSelf.waitForSelector('[data-member-registration-form]', { timeout: 15000 });
+    await pageRhSelf.fill('input[name="givenNames"]', 'Direto');
+    await pageRhSelf.fill('input[name="familyNames"]', 'Sintético');
+    await pageRhSelf.fill('input[name="emailPrincipal"]', 'direto-e2e@example.invalid');
+    await pageRhSelf.fill('input[name="telefone"]', '66999990002');
+    await pageRhSelf.fill('input[name="rga"]', '202610992');
+    await pageRhSelf.selectOption('[data-registration-admission-category]', 'MEMBRO_INGRESSANTE');
+    await pageRhSelf.fill('[data-registration-admission-date]', new Date(Date.now() - 4 * 3600000).toISOString().slice(0, 10));
+    await pageRhSelf.fill('[data-registration-admission-reason]', 'Admissão direta pelo único titular de RH sem etapa presidencial.');
+    await pageRhSelf.check('[data-registration-admission-confirmed]');
+    await pageRhSelf.click('[data-member-registration-submit]');
+    await pageRhSelf.waitForFunction(() => document.body.innerText.includes('Ingresso confirmado e convite disponibilizado'), { timeout: 20000 });
+    const dirEnrSnap = await db.collection((ROOT ? ROOT + '/' : '') + 'memberEnrollments').where('registration.email', '==', 'direto-e2e@example.invalid').get();
+    assert.equal(dirEnrSnap.size, 1);
+    const dirEnrId = dirEnrSnap.docs[0].id;
+    await candComplete('SYN_CAND_DIR', 'direto-e2e@example.invalid', dirEnrId, '11144477735');
+    assert.equal((await ref('memberLinks/V_' + dirEnrId).get()).data().endDate, null);
+    const dirNotices = (await db.collection((ROOT ? ROOT + '/' : '') + 'jobOutbox').where('event', '==', 'ENROLLMENT_ACTIVATED_PRESIDENCY').where('enrollmentId', '==', dirEnrId).get()).docs;
+    assert.equal(dirNotices.length, 1);
     results.perm0719PreregUi = 'PASS';
 
     // =========================================================================

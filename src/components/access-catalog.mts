@@ -749,6 +749,7 @@ export function renderPresidencyTasksAndPreregPanel(opts: {
   tasks: PresidencyTaskSummary[] | null;
   drafts: PreregDraftSummary[] | null;
   canAssign: boolean;
+  canDirectRegisterAdmission?: boolean;
 }): string {
   const parts: string[] = [];
   if (opts.canAssign && opts.options) {
@@ -788,35 +789,58 @@ export function renderPresidencyTasksAndPreregPanel(opts: {
       )
     );
   }
-  if ((opts.drafts || []).length) {
+  if ((opts.drafts || []).length || opts.canDirectRegisterAdmission) {
     const statusInfo = (dr: PreregDraftSummary): { label: string; tone: 'completed' | 'pending' | 'unavailable' | 'info' } => {
       if (dr.legacyStatusIncompatible || dr.status === 'CONFIRMED_AWAITING_PRESIDENCY') return { label: 'Legado (etapa presidencial revogada)', tone: 'info' };
-      if (dr.status === 'CONFIRMED_BY_RH') return { label: dr.linkedEnrollmentId ? 'Vinculado ao ingresso' : 'Confirmado pelo RH', tone: 'completed' };
+      if (dr.status === 'CONFIRMED_BY_RH') {
+        if (dr.linkedMemberActive) return { label: 'Vínculo institucional ativo', tone: 'completed' };
+        if (dr.linkedEnrollmentStatus === 'ACCEPTED') return { label: 'Aceito — em conclusão cadastral', tone: 'pending' };
+        if (dr.linkedEnrollmentStatus === 'DECLINED') return { label: 'Convite recusado pelo candidato', tone: 'unavailable' };
+        if (dr.linkedEnrollmentStatus === 'CANCELLED') return { label: 'Ingresso cancelado', tone: 'unavailable' };
+        if (dr.linkedInvitationSent) return { label: 'Convite disponível no Portal', tone: 'pending' };
+        return { label: dr.linkedEnrollmentId ? 'Vinculado ao ingresso' : 'Confirmado pelo RH', tone: 'completed' };
+      }
       if (dr.status === 'RETURNED_FOR_REVISION') return { label: 'Devolvido para ajuste', tone: 'pending' };
       if (dr.status === 'REJECTED') return { label: 'Recusado definitivamente', tone: 'unavailable' };
       return { label: 'Aguarda conferência do RH', tone: 'pending' };
+    };
+    const linkedSummary = (dr: PreregDraftSummary): string => {
+      if (!dr.linkedEnrollmentId) return 'Vínculo criado: não · Convite enviado: não';
+      const segs = [dr.linkedMemberActive ? 'Vínculo criado: ativo' : 'Vínculo criado: pendente'];
+      if (dr.linkedEnrollmentStatus === 'DECLINED') segs.push('Convite: recusado pelo candidato');
+      else if (dr.linkedEnrollmentStatus === 'CANCELLED') segs.push('Ingresso: cancelado');
+      else if (dr.linkedEnrollmentStatus === 'ACCEPTED') segs.push('Convite: aceito');
+      else if (dr.linkedInvitationSent) segs.push('Convite: disponível no Portal');
+      else segs.push('Convite: não enviado');
+      return segs.join(' · ');
     };
     const actionLabelMap: Record<string, string> = {
       CONFIRM_FOR_ADMISSION: 'Confirmar pré-cadastro para ingresso (RH)',
       RETURN_FOR_REVISION: 'Devolver para ajuste do assessor',
       REJECT: 'Recusar definitivamente (encerra sem criar ingresso)'
     };
+    const directBox = opts.canDirectRegisterAdmission
+      ? `<div class="geapa-perm-actions" data-prereg-direct-box><button type="button" class="primary-button compact-button geapa-perm-btn" data-prereg-direct-admission>${icon('plus', 16)}<span>Registrar ingresso direto (RH)</span></button><p class="geapa-detail-note">Como titular de RH, utilize o ingresso direto — o preparo em rascunho é exclusivo do assessor delegado.</p></div>`
+      : '';
     parts.push(
       detailSection(
         'Pré-cadastros de ingresso (RH — PERM-19)',
-        `<div class="geapa-record-grid">${(opts.drafts || []).map((dr) => {
+        directBox +
+        ((opts.drafts || []).length ? `<div class="geapa-record-grid">${(opts.drafts || []).map((dr) => {
           const st = statusInfo(dr);
           const acts = Array.isArray(dr.allowedActions) ? dr.allowedActions : [];
           const reviewActs = acts.filter((a) => ['CONFIRM_FOR_ADMISSION', 'RETURN_FOR_REVISION', 'REJECT'].includes(a));
           const canUpdate = acts.includes('UPDATE');
+          const canLink = acts.includes('LINK_ENROLLMENT');
           return `<article class="geapa-record" data-admin-prereg="${esc(dr.draftId)}">
             <div class="geapa-record-head">
               <h4>${esc(dr.candidateDisplayName)}</h4>
               ${statusBadge(st.label, st.tone)}
             </div>
-            <p class="geapa-detail-note">${esc(dr.candidateEmail)} · Curso: ${esc(dr.courseCode)} · Vínculo criado: não · Convite enviado: não${dr.linkedEnrollmentId ? ' · Ingresso vinculado' : ''}</p>
+            <p class="geapa-detail-note">${esc(dr.candidateEmail)} · Curso: ${esc(dr.courseCode)} · ${esc(linkedSummary(dr))}</p>
             <p>${esc(dr.notes)}</p>
             ${dr.legacyStatusIncompatible || dr.status === 'CONFIRMED_AWAITING_PRESIDENCY' ? `<p class="geapa-detail-note">Registro histórico preservado somente para leitura. A avaliação presidencial no ingresso ordinário foi revogada.</p>` : ''}
+            ${canLink ? `<div class="geapa-perm-actions"><button type="button" class="primary-button compact-button geapa-perm-btn" data-prereg-continue-admission="${esc(dr.draftId)}">${icon('checkCircle', 16)}<span>Prosseguir para ingresso do candidato</span></button></div>` : ''}
             ${reviewActs.length ? `<form class="geapa-perm-form" data-admin-prereg-review-form>
               <input type="hidden" name="draftId" value="${esc(dr.draftId)}">
               <input type="hidden" name="expectedRevision" value="${dr.revision}">
@@ -834,7 +858,7 @@ export function renderPresidencyTasksAndPreregPanel(opts: {
               <div class="geapa-perm-actions geapa-perm-field--wide"><button type="submit" class="primary-button compact-button geapa-perm-btn" data-admin-prereg-update-btn="${esc(dr.draftId)}">${icon('check', 16)}<span>Reenviar pré-cadastro ao RH</span></button></div>
             </form>` : ''}
           </article>`;
-        }).join('')}</div>`
+        }).join('')}</div>` : '')
       )
     );
   }
@@ -1038,6 +1062,7 @@ let loadedGrants: PermissionGrantSummary[] | null = null;
 let loadedTransitions: AdvisoryTransitionSummary[] | null = null;
 let loadedTasks: PresidencyTaskSummary[] | null = null;
 let loadedPreregDrafts: PreregDraftSummary[] | null = null;
+let loadedPreregDirectRegister = false;
 let loadedHistory: PermissionsHistoryEvent[] | null = null;
 let historyFilter = '';
 let historyAreaFilter = '';
@@ -1061,6 +1086,7 @@ function clear() {
   loadedTransitions = null;
   loadedTasks = null;
   loadedPreregDrafts = null;
+  loadedPreregDirectRegister = false;
   loadedHistory = null;
   historyCursor = null;
   historyHasMore = false;
@@ -1137,7 +1163,8 @@ function paintWorkspace() {
         options: loadedOptions,
         tasks: loadedTasks,
         drafts: loadedPreregDrafts,
-        canAssign: loadedOptions?.canAssignPresidencyTask === true
+        canAssign: loadedOptions?.canAssignPresidencyTask === true,
+        canDirectRegisterAdmission: loadedPreregDirectRegister
       });
   } else {
     panelHtml = renderHistoryPanel({
@@ -1233,7 +1260,8 @@ async function loadTabData(tab: AccessCatalogTabId) {
       try {
         const drRes = (await client.read({ view: 'PREREG_DRAFTS' })) as PermissionsReadPreregDrafts;
         loadedPreregDrafts = drRes.drafts || [];
-      } catch { loadedPreregDrafts = []; }
+        loadedPreregDirectRegister = drRes.canDirectRegisterAdmission === true;
+      } catch { loadedPreregDrafts = []; loadedPreregDirectRegister = false; }
     } else if (tab === 'historico') {
       await loadHistoryPage(true);
     }
@@ -1369,6 +1397,27 @@ if (typeof document !== 'undefined') {
         panelError = humanErrorMessage((err as { code?: string })?.code);
       }
       paintWorkspace();
+      return;
+    }
+    if (e.target.closest('[data-prereg-direct-admission]')) {
+      document.dispatchEvent(new CustomEvent('portal:open-member-registration'));
+      return;
+    }
+    const contBtn = e.target.closest<HTMLButtonElement>('[data-prereg-continue-admission]');
+    if (contBtn) {
+      const draftId = contBtn.dataset.preregContinueAdmission || '';
+      const dr = (loadedPreregDrafts || []).find((x) => x.draftId === draftId);
+      if (dr) {
+        document.dispatchEvent(new CustomEvent('portal:open-member-registration', {
+          detail: {
+            sourcePreregDraftId: dr.draftId,
+            nomeCompleto: dr.candidateDisplayName,
+            emailPrincipal: dr.candidateEmail,
+            courseCode: dr.courseCode,
+            notes: dr.notes
+          }
+        }));
+      }
       return;
     }
     if (e.target.closest('[data-admin-perm-discard]')) {
@@ -1773,5 +1822,9 @@ if (typeof document !== 'undefined') {
       selectedGrantKind = e.target.value === 'ADDITIONAL_GRANT' ? 'ADDITIONAL_GRANT' : 'ADVISOR_DELEGATION';
       pendingPreview = null;
     }
+  });
+  document.addEventListener('portal:memberregistered', () => {
+    if (!active() || activeTab !== 'assessorias') return;
+    void loadTabData('assessorias');
   });
 }

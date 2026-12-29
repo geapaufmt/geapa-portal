@@ -274,7 +274,10 @@ export function renderMemberPermissionsHtml(
     : '';
 
   const draftsList = selfData.preregDrafts || [];
-  const preregCreateForm = selfData.canCreatePreregDraft
+  const preregDirectBtn = selfData.canDirectRegisterAdmission
+    ? `<div class="geapa-perm-actions" data-prereg-direct-box><button type="button" class="primary-button compact-button geapa-perm-btn" data-prereg-direct-admission>${icon('plus', 16)}<span>Registrar ingresso direto (RH)</span></button><p class="geapa-detail-note">Como titular de RH, utilize o ingresso direto — o preparo em rascunho é exclusivo do assessor delegado.</p></div>`
+    : '';
+  const preregCreateForm = selfData.canCreatePreregDraft && !selfData.canDirectRegisterAdmission
     ? `<form class="geapa-perm-form" data-prereg-draft-form>
         <div class="geapa-perm-field">
           <label for="prereg-name">Nome completo do candidato</label>
@@ -300,10 +303,27 @@ export function renderMemberPermissionsHtml(
     : '';
   const preregStatusInfo = (dr: PreregDraftSummary): { label: string; tone: 'completed' | 'pending' | 'unavailable' | 'info' } => {
     if (dr.legacyStatusIncompatible || dr.status === 'CONFIRMED_AWAITING_PRESIDENCY') return { label: 'Legado (etapa presidencial revogada)', tone: 'info' };
-    if (dr.status === 'CONFIRMED_BY_RH') return { label: dr.linkedEnrollmentId ? 'Vinculado ao ingresso' : 'Confirmado pelo RH', tone: 'completed' };
+    if (dr.status === 'CONFIRMED_BY_RH') {
+      if (dr.linkedMemberActive) return { label: 'Vínculo institucional ativo', tone: 'completed' };
+      if (dr.linkedEnrollmentStatus === 'ACCEPTED') return { label: 'Aceito — em conclusão cadastral', tone: 'pending' };
+      if (dr.linkedEnrollmentStatus === 'DECLINED') return { label: 'Convite recusado pelo candidato', tone: 'unavailable' };
+      if (dr.linkedEnrollmentStatus === 'CANCELLED') return { label: 'Ingresso cancelado', tone: 'unavailable' };
+      if (dr.linkedInvitationSent) return { label: 'Convite disponível no Portal', tone: 'pending' };
+      return { label: dr.linkedEnrollmentId ? 'Vinculado ao ingresso' : 'Confirmado pelo RH', tone: 'completed' };
+    }
     if (dr.status === 'RETURNED_FOR_REVISION') return { label: 'Devolvido para ajuste', tone: 'pending' };
     if (dr.status === 'REJECTED') return { label: 'Recusado definitivamente', tone: 'unavailable' };
     return { label: 'Aguarda conferência do RH', tone: 'pending' };
+  };
+  const preregLinkedSummary = (dr: PreregDraftSummary): string => {
+    if (!dr.linkedEnrollmentId) return 'Vínculo criado: não · Convite enviado: não';
+    const parts = [dr.linkedMemberActive ? 'Vínculo criado: ativo' : 'Vínculo criado: pendente'];
+    if (dr.linkedEnrollmentStatus === 'DECLINED') parts.push('Convite: recusado pelo candidato');
+    else if (dr.linkedEnrollmentStatus === 'CANCELLED') parts.push('Ingresso: cancelado');
+    else if (dr.linkedEnrollmentStatus === 'ACCEPTED') parts.push('Convite: aceito');
+    else if (dr.linkedInvitationSent) parts.push('Convite: disponível no Portal');
+    else parts.push('Convite: não enviado');
+    return parts.join(' · ');
   };
   const preregActionLabels: Record<string, string> = {
     CONFIRM_FOR_ADMISSION: 'Confirmar pré-cadastro para ingresso (RH)',
@@ -316,14 +336,16 @@ export function renderMemberPermissionsHtml(
         const acts = Array.isArray(dr.allowedActions) ? dr.allowedActions : [];
         const reviewActs = acts.filter((a) => ['CONFIRM_FOR_ADMISSION', 'RETURN_FOR_REVISION', 'REJECT'].includes(a));
         const canUpdate = acts.includes('UPDATE');
+        const canLink = acts.includes('LINK_ENROLLMENT');
         return `<article class="geapa-record" data-prereg-draft="${esc(dr.draftId)}">
           <div class="geapa-record-head">
             <h4>${esc(dr.candidateDisplayName)}</h4>
             ${statusBadge(st.label, st.tone)}
           </div>
-          <p class="geapa-detail-note">${esc(dr.candidateEmail)} · Curso: ${esc(dr.courseCode)} · Vínculo criado: não · Convite enviado: não${dr.linkedEnrollmentId ? ' · Ingresso vinculado' : ''}</p>
+          <p class="geapa-detail-note">${esc(dr.candidateEmail)} · Curso: ${esc(dr.courseCode)} · ${esc(preregLinkedSummary(dr))}</p>
           <p>${esc(dr.notes)}</p>
           ${dr.legacyStatusIncompatible || dr.status === 'CONFIRMED_AWAITING_PRESIDENCY' ? `<p class="geapa-detail-note">Registro histórico preservado somente para leitura. A avaliação presidencial no ingresso ordinário foi revogada.</p>` : ''}
+          ${canLink ? `<div class="geapa-perm-actions"><button type="button" class="primary-button compact-button geapa-perm-btn" data-prereg-continue-admission="${esc(dr.draftId)}">${icon('checkCircle', 16)}<span>Prosseguir para ingresso do candidato</span></button></div>` : ''}
           ${reviewActs.length ? `<form class="geapa-perm-form" data-prereg-review-form>
             <input type="hidden" name="draftId" value="${esc(dr.draftId)}">
             <input type="hidden" name="expectedRevision" value="${dr.revision}">
@@ -344,8 +366,8 @@ export function renderMemberPermissionsHtml(
         </article>`;
       }).join('')}</div>`
     : '';
-  const preregSection = (selfData.canCreatePreregDraft || selfData.canReviewPreregDraft || draftsList.length)
-    ? detailSection('Pré-cadastros de ingresso (RH)', preregCreateForm + preregCards)
+  const preregSection = (selfData.canCreatePreregDraft || selfData.canReviewPreregDraft || selfData.canDirectRegisterAdmission || draftsList.length)
+    ? detailSection('Pré-cadastros de ingresso (RH)', preregDirectBtn + preregCreateForm + preregCards)
     : '';
 
   return `<div class="geapa-perm-self" data-member-permissions-root>
@@ -753,6 +775,29 @@ export function mountMemberPermissionsSection(
       return;
     }
 
+    if (el.closest('[data-prereg-direct-admission]')) {
+      document.dispatchEvent(new CustomEvent('portal:open-member-registration'));
+      return;
+    }
+
+    const contBtn = el.closest<HTMLButtonElement>('[data-prereg-continue-admission]');
+    if (contBtn) {
+      const draftId = contBtn.dataset.preregContinueAdmission || '';
+      const dr = (selfData.preregDrafts || []).find((x) => x.draftId === draftId);
+      if (dr) {
+        document.dispatchEvent(new CustomEvent('portal:open-member-registration', {
+          detail: {
+            sourcePreregDraftId: dr.draftId,
+            nomeCompleto: dr.candidateDisplayName,
+            emailPrincipal: dr.candidateEmail,
+            courseCode: dr.courseCode,
+            notes: dr.notes
+          }
+        }));
+      }
+      return;
+    }
+
     if (el.closest('[data-perm-cancel-preview]')) {
       pendingPreview = null;
       paint();
@@ -776,9 +821,16 @@ export function mountMemberPermissionsSection(
     }
   };
 
+  const onMemberRegistered = () => {
+    if (!isAlive()) return;
+    cachedSelf = null;
+    void load(true);
+  };
+
   target.addEventListener('change', onChange);
   target.addEventListener('submit', onSubmit);
   target.addEventListener('click', onClick);
+  document.addEventListener('portal:memberregistered', onMemberRegistered);
   void load(false);
 
   return () => {
@@ -786,6 +838,7 @@ export function mountMemberPermissionsSection(
     target.removeEventListener('change', onChange);
     target.removeEventListener('submit', onSubmit);
     target.removeEventListener('click', onClick);
+    document.removeEventListener('portal:memberregistered', onMemberRegistered);
   };
 }
 

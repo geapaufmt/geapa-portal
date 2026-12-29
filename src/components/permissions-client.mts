@@ -248,6 +248,10 @@ export type PreregDraftSummary = {
   createsMemberLink: boolean;
   sendsInvitation: boolean;
   linkedEnrollmentId?: string | null;
+  linkedEnrollmentStatus?: string | null;
+  linkedAdmissionConfirmed?: boolean;
+  linkedInvitationSent?: boolean;
+  linkedMemberActive?: boolean;
   legacyStatusIncompatible?: boolean;
   allowedActions?: string[];
   createdAt: number;
@@ -259,6 +263,9 @@ export type PermissionsReadPreregDrafts = {
   schemaVersion: string;
   view: 'PREREG_DRAFTS';
   drafts: PreregDraftSummary[];
+  canCreate?: boolean;
+  canReview?: boolean;
+  canDirectRegisterAdmission?: boolean;
 };
 
 export type PermissionsReadPresidencyTasks = {
@@ -384,6 +391,7 @@ export type PermissionsReadSelf = {
   preregDrafts?: PreregDraftSummary[];
   canCreatePreregDraft?: boolean;
   canReviewPreregDraft?: boolean;
+  canDirectRegisterAdmission?: boolean;
 };
 
 export type PermissionsReadPerson = {
