@@ -31,7 +31,8 @@ const moduleUrl=pathToFileURL(resolve('dist/dev/assets/act-ui/institutional-dire
 after(()=>{event('portal:act-session-cleared');w.close();});
 test('governance route isolates readers, pagination, components, history and keyboard navigation',async()=>{
  await import(moduleUrl);event('portal:navigationchange');await tick();
- assert.deepEqual([...d.querySelectorAll('[role=tab]')].map(b=>b.textContent),['Procedimentos','Atas','Registros administrativos','Acervo']);
+ assert.deepEqual([...d.querySelectorAll('[data-governance-tab]')].map(b=>b.textContent),['Procedimentos','Atas','Registros administrativos','Acervo']);
+ assert.deepEqual([...d.querySelectorAll('[data-governance-proc-bucket]')].map(b=>b.textContent),['Pendentes de mim','Em andamento','Concluídos','Histórico']);
  assert.deepEqual(calls.map(q=>q.section),['procedures']);
  assert.equal(tab('procedures').getAttribute('aria-selected'),'true');
  assert.ok(d.querySelector('[data-board-procedures]'));assert.equal(d.querySelector('[data-minutes-area],[data-governance-new],[data-institutional-search]'),null);

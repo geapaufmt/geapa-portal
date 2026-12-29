@@ -36,8 +36,9 @@ test('candidate filtering allows MEMBRO_INGRESSANTE for ADVISOR_APPOINTMENT and 
  a(!dirFields.includes('P_INGRESSANTE'));
  a(!dirFields.includes('PES_BLOQUEADO'));
  const tempFields=m.procedureFields('TEMPORARY_OFFICE',people,opts,'DIR-1');
- a(tempFields.includes('PES_EFETIVO'));
- a(!tempFields.includes('P_INGRESSANTE'));
+ a(!tempFields.includes('name="personId"'));
+ a(!tempFields.includes('name="linkId"'));
+ a(tempFields.includes('name="roleName"'));
  const advEndFields=m.procedureFields('ADVISOR_END',people,opts,'DIR-1');
  a(advEndFields.includes('P_INGRESSANTE'));
  a(!advEndFields.includes('PES_EFETIVO'));
