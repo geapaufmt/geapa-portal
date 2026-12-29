@@ -84,4 +84,110 @@ test('procedureRecoveryFeedback offers Retomar efetivação when create succeede
   const html = m.procedureRecoveryFeedback('Falha na efetivação', 'GOV_' + '1'.repeat(32));
   a.ok(html.includes('Retomar efetivação'));
   a.ok(html.includes('data-procedure-retry-enact="GOV_'));
+  const gHtml = m.procedureRecoveryFeedback('Falha nas delegações', undefined, true);
+  a.ok(gHtml.includes('Retomar concessão de permissões'));
+  a.ok(gHtml.includes('data-procedure-retry-grants'));
+});
+
+test('groupedProcedureOptions collapses extensions into EXTEND_EXERCISE and disciplinary into DISCIPLINARY_PROCEDURE', async () => {
+  const m = await load('board-procedures');
+  const html = m.groupedProcedureOptions([
+    { id: 'ORDINARY_EXTENSION', label: 'Prorrogação ordinária' },
+    { id: 'EXTRAORDINARY_EXTENSION', label: 'Prorrogação extraordinária' },
+    { id: 'DIRECTOR_WARNING', label: 'Advertência' },
+    { id: 'DIRECTOR_SUSPENSION', label: 'Suspensão' },
+    { id: 'DIRECTOR_DISMISSAL', label: 'Destituição' }
+  ]);
+  a.ok(html.includes('value="EXTEND_EXERCISE"'));
+  a.ok(html.includes('Prorrogar exercício'));
+  a.equal(html.includes('value="ORDINARY_EXTENSION"'), false);
+  a.equal(html.includes('value="EXTRAORDINARY_EXTENSION"'), false);
+  a.ok(html.includes('value="DISCIPLINARY_PROCEDURE"'));
+  a.ok(html.includes('Instaurar procedimento disciplinar'));
+  a.equal(html.includes('value="DIRECTOR_WARNING"'), false);
+});
+
+test('resolveExtensionModality picks ordinary, extraordinary, or blocked from canonical ceiling dates', async () => {
+  const m = await load('board-procedures');
+  const info = {
+    state: 'CALCULATED', currentEnd: '2026-12-31', boardEnd: '2027-12-31',
+    ordinaryCeilingDate: '2027-02-28', extraordinaryCeilingDate: '2027-08-31',
+    ordinaryRemaining: { months: 2, residualDays: 0 }, extraordinaryRemaining: { months: 6, residualDays: 0 }
+  };
+  a.equal(m.resolveExtensionModality(info, '2027-02-28').modality, 'ORDINARY_EXTENSION');
+  a.equal(m.resolveExtensionModality(info, '2027-03-15').modality, 'EXTRAORDINARY_EXTENSION');
+  a.equal(m.resolveExtensionModality(info, '2027-09-15').code, 'TENURE_LIMIT_EXCEEDED');
+  a.equal(m.resolveExtensionModality(info, '2026-12-30').code, 'EXTENSION_INVALID');
+  a.equal(m.resolveExtensionModality(info, '2028-01-01').code, 'TERM_OUTSIDE_BOARD');
+});
+
+test('DISCIPLINARY_PROCEDURE form keeps suspension dates hidden until suspension is selected', async () => {
+  const m = await load('board-procedures');
+  const html = m.procedureFields('DISCIPLINARY_PROCEDURE', [], undefined, '', ['DIRECTOR_WARNING', 'DIRECTOR_SUSPENSION', 'DIRECTOR_DISMISSAL']);
+  a.ok(html.includes('name="disciplinaryMeasure"'));
+  a.ok(html.includes('value="DIRECTOR_WARNING"'));
+  a.ok(html.includes('value="DIRECTOR_SUSPENSION"'));
+  a.ok(html.includes('value="DIRECTOR_DISMISSAL"'));
+  a.ok(html.includes('data-suspension-dates-wrap hidden'));
+});
+
+test('ADVISOR_APPOINTMENT hides responsible select when ordinary director has 1 own area and separates Presidential intervention', async () => {
+  const m = await load('board-procedures');
+  const ordOpts = {
+    roles: [], callerPersonId: 'PES_ADM', callerIsPresident: false,
+    responsibleFunctions: [{ id: 'FN_ADM', label: 'Dir Adm', boardId: 'DIR-1', personId: 'PES_ADM', scopeKey: 'ADMINISTRACAO', endDate: '2027-05-31' }],
+    callerOwnResponsibleFunctions: [{ id: 'FN_ADM', label: 'Dir Adm', boardId: 'DIR-1', personId: 'PES_ADM', scopeKey: 'ADMINISTRACAO', endDate: '2027-05-31' }],
+    otherResponsibleFunctions: []
+  };
+  const ordHtml = m.procedureFields('ADVISOR_APPOINTMENT', [], ordOpts, 'DIR-1');
+  a.equal(ordHtml.includes('<select name="responsibleFunctionId"'), false);
+  a.ok(ordHtml.includes('data-responsible-readonly'));
+  a.ok(ordHtml.includes('data-inline-permissions-section'));
+  a.equal(ordHtml.includes('data-presidential-intervention-toggle'), false);
+
+  const presOpts = {
+    roles: [], callerPersonId: 'PES_PRES', callerIsPresident: true,
+    responsibleFunctions: [
+      { id: 'FN_PRES', label: 'Presidente', boardId: 'DIR-1', personId: 'PES_PRES', scopeKey: 'PRESIDENCIA', endDate: '2027-05-31' },
+      { id: 'FN_ADM', label: 'Dir Adm', boardId: 'DIR-1', personId: 'PES_ADM', scopeKey: 'ADMINISTRACAO', endDate: '2027-05-31' }
+    ],
+    callerOwnResponsibleFunctions: [{ id: 'FN_PRES', label: 'Presidente', boardId: 'DIR-1', personId: 'PES_PRES', scopeKey: 'PRESIDENCIA', endDate: '2027-05-31' }],
+    otherResponsibleFunctions: [{ id: 'FN_ADM', label: 'Dir Adm', boardId: 'DIR-1', personId: 'PES_ADM', scopeKey: 'ADMINISTRACAO', endDate: '2027-05-31' }]
+  };
+  const presHtml = m.procedureFields('ADVISOR_APPOINTMENT', [], presOpts, 'DIR-1');
+  a.ok(presHtml.includes('data-presidential-intervention-toggle'));
+  a.ok(presHtml.includes('data-other-responsible-wrap hidden'));
+});
+
+test('coordinated substitution modals and advisor checkbox update modal render cleanly', async () => {
+  const m = await load('board-competencies');
+  const adv = {
+    functionId: 'VIG_ADV_1', personId: 'PES_OUT', name: 'Assessor Atual', boardId: 'DIR-1',
+    scopeKey: 'ADMINISTRACAO', responsibleFunctionId: 'FN_ADM', responsiblePersonId: 'PES_ADM',
+    startDate: '2026-12-01', endDate: '2027-05-31', maxEndDate: '2027-05-31', purpose: 'Apoiar', duties: 'Atas',
+    attributions: ['ADM_MINUTES_DRAFT'], activeGrantsCount: 1,
+    activeGrants: [{ id: 'GR_1', capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], expiresAt: Date.parse('2027-05-31T23:59:59Z') }],
+    contextualActions: ['ADVISOR_UPDATE', 'ADVISOR_REPLACE', 'ADVISOR_END', 'MANAGE_PERMISSIONS']
+  };
+  const cat = {
+    revision: 1, records: [], boards: [{ id: 'DIR-1', name: 'Gestão 2026-2027', endDate: '2027-05-31' }],
+    procedurePeople: [{ personId: 'PES_IN', name: 'Sucessor Sintético', state: 'MEMBRO_INGRESSANTE', eligible: false, eligibleTypes: ['ADVISOR_APPOINTMENT', 'DIRECTOR_APPOINTMENT'], links: [{ id: 'L_IN', type: 'MEMBRO_INGRESSANTE' }], functions: [] }],
+    procedureOptions: { roles: [], responsibleFunctions: [{ id: 'FN_ADM', label: 'Dir Adm', boardId: 'DIR-1', personId: 'PES_ADM', scopeKey: 'ADMINISTRACAO', endDate: '2027-05-31' }], callerPersonId: 'PES_ADM', callerIsPresident: false }
+  };
+  const updHtml = m.renderAdvisorUpdateModal(adv, cat);
+  a.ok(updHtml.includes('type="checkbox" name="attributions" value="ADM_MINUTES_DRAFT" checked'));
+  a.ok(updHtml.includes('Delegações dependentes desta assessoria'));
+
+  const repHtml = m.renderCoordinatedAdvisorReplaceModal(adv, cat);
+  a.ok(repHtml.includes('1. Saída do assessor atual'));
+  a.ok(repHtml.includes('2. Nomeação do sucessor'));
+  a.ok(repHtml.includes('Sucessor Sintético'));
+  a.ok(repHtml.includes('sem transferência automática'));
+
+  const dirHtml = m.renderCoordinatedDirectorReplaceModal({
+    personId: 'PES_OUT', name: 'Diretor Atual', roleId: 'CARGO_COM', roleKey: 'DIRETOR_COMUNICACAO', roleName: 'Diretor de Comunicação',
+    boardId: 'DIR-1', startDate: '2026-06-01', endDate: '2027-05-31', duties: { source: 'Regimento', summary: 'Com', verified: true }, permissions: []
+  }, { ...cat, records: [{ id: 'GOV_EXIT', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: { type: 'VOLUNTARY_EXIT', boardId: 'DIR-1', state: 'RECORDED', target: { personId: 'PES_OUT' }, reason: '', object: '', basis: '', contentHash: '', contentVersion: 1, proposer: 'PES_OUT', createdAt: 1, openedAt: null, deadline: null, closedAt: null, rule: 'NOTICE', electorate: null, votes: [], enactment: { state: 'ENACTED' } } }] });
+  a.ok(dirHtml.includes('Renúncia voluntária já registrada'));
+  a.ok(dirHtml.includes('integralmente preservada'));
 });

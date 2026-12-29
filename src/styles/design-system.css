@@ -4700,4 +4700,85 @@ body:has([data-axis-public]) #session-retry,
     width: fit-content;
     margin-bottom: var(--geapa-space-3);
   }
+
+  .geapa-readonly-context {
+    display: grid;
+    gap: var(--geapa-space-1);
+    padding: var(--geapa-space-3);
+    border: 1px solid var(--geapa-border-subtle);
+    border-radius: var(--geapa-radius-md);
+    background: var(--geapa-surface-subtle);
+    color: var(--geapa-text-primary);
+  }
+
+  .geapa-readonly-context span {
+    font-size: var(--geapa-text-sm);
+    color: var(--geapa-text-secondary);
+  }
+
+  .geapa-extension-summary,
+  .geapa-inline-permissions,
+  .geapa-coord-step {
+    display: grid;
+    gap: var(--geapa-space-2);
+    padding: var(--geapa-space-3);
+    border: 1px solid var(--geapa-border-subtle);
+    border-radius: var(--geapa-radius-md);
+    background: var(--geapa-surface-subtle);
+  }
+
+  .geapa-coord-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: var(--geapa-space-3);
+  }
+
+  .geapa-check-row {
+    display: flex;
+    align-items: center;
+    gap: var(--geapa-space-2);
+    min-height: 2.75rem;
+    cursor: pointer;
+  }
+
+  .geapa-check-row input[type="checkbox"] {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: 0 0 auto;
+    margin: 0;
+  }
+
+  .geapa-inline-perm-row {
+    display: grid;
+    gap: var(--geapa-space-1);
+    padding: var(--geapa-space-2) 0;
+    border-bottom: 1px solid var(--geapa-border-subtle);
+  }
+
+  .geapa-inline-perm-row:last-child {
+    border-bottom: none;
+  }
+
+  .geapa-field-error {
+    margin: var(--geapa-space-1) 0 var(--geapa-space-2);
+    font-size: var(--geapa-text-sm);
+    color: var(--geapa-status-error-fg);
+  }
+
+  [aria-invalid="true"] {
+    border-color: var(--geapa-status-error-border);
+  }
+
+  .geapa-preview-perms {
+    padding: var(--geapa-space-2) var(--geapa-space-3);
+    border-radius: var(--geapa-radius-sm);
+    background: var(--geapa-surface-card);
+    border: 1px solid var(--geapa-border-subtle);
+  }
+
+  @media (max-width: 640px) {
+    .geapa-coord-steps {
+      grid-template-columns: 1fr;
+    }
+  }
 }
