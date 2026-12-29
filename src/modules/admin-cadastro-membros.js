@@ -14,7 +14,8 @@
 
   function canSendInvitation() {
     var perms = memberPermissions();
-    return !!(perms && perms.canSendInvitation !== false && !perms.presidencyReviewRequired);
+    // PERM-19 rectified: legacy presidencyReviewRequired never blocks invitation dispatch.
+    return !!(perms && perms.canSendInvitation !== false);
   }
 
   function notificationMode() {
@@ -221,14 +222,20 @@
     node.setAttribute('data-geapa-protect-draft','');node.setAttribute('data-members-dialog','');document.body.appendChild(node); return node;
   }
 
-  function open() {
+  function open(initialValues) {
     if (busy) return toast('error', 'Operação em processamento. Aguarde a conclusão antes de iniciar outro registro.');
     if (!enabled()) {
       var availability = registrationAvailability();
       return toast('error', availability.message || 'O cadastro de membros não está disponível para esta sessão.');
     }
+    var vals = initialValues && typeof initialValues === 'object' ? Object.assign({}, initialValues) : null;
+    if (vals && vals.nomeCompleto && !vals.givenNames) {
+      var parts = String(vals.nomeCompleto).trim().replace(/\s+/g, ' ').split(' ');
+      vals.givenNames = parts[0] || '';
+      vals.familyNames = parts.slice(1).join(' ');
+    }
     mode='registration';pendingReconciliation=false;onboardingProgress=null;var epoch=++viewEpoch;var node = ensureModal();node.querySelector('#member-registration-title').textContent='Registrar ingresso'; show(node);
-    renderForm();
+    renderForm(vals || undefined);
   }
 
   // Invitation commands must retain their view epoch while the session proof renews.
@@ -254,24 +261,6 @@
         pendingInvitationNotice = null;
       }
       syncInvitationState();
-      if(content().querySelector('[data-batch-review]')){
-        var batch=document.createElement('button');batch.type='button';batch.textContent='Registrar ciência dos selecionados';
-        batch.addEventListener('click',async function(){
-          if(busy)return;busy=true;batch.disabled=true;
-          var selected=Array.from(content().querySelectorAll('[data-batch-review]:checked'));
-          var count=0;
-          try{
-            for(var checkbox of selected){
-              if(epoch!==viewEpoch||!canSeeInvitations())return;
-              var item=invitations.find(function(row){return row.enrollmentId===checkbox.closest('[data-enrollment-id]').dataset.enrollmentId;});
-              var answer=await api.apiPost('/admin/ingressos-membros/convite',{payload:JSON.stringify({enrollmentId:item.enrollmentId,revision:item.revision,action:'ACKNOWLEDGE',reason:'Ciência da Presidência'})});
-              if(!answer.ok)throw Error(answer.message);count++;
-            }
-            if(epoch===viewEpoch)toast('success','Ciência registrada em '+count+' pré-cadastro(s).');
-          }catch(error){if(epoch===viewEpoch)toast('error',count+' registro(s) confirmado(s). '+error.message);}
-          finally{if(epoch===viewEpoch){busy=false;openInvitations(false);}}
-        });content().querySelector('.portal-modal-actions').prepend(batch);
-      }
     }).catch(function(error) {
       if (epoch === viewEpoch && canSeeInvitations()) renderError(error);
     });
@@ -364,7 +353,7 @@
       syncInvitationState();
       return;
     }
-    var reason=action==='ACKNOWLEDGE'?'Ciência da Presidência':'Envio administrativo de convite de ingresso';
+    var reason='Envio administrativo de convite de ingresso';
     var patch={};
     if(action==='CONFIRM_ADMISSION'){
       if(!v.canConfirmAdmission){
@@ -399,7 +388,7 @@
       reason=decision.querySelector('[data-admission-reason]').value.trim();
       patch={membershipType:decision.querySelector('[data-admission-category]').value,approvedOn:decision.querySelector('[data-admission-date]').value,confirmed:decision.querySelector('[data-admission-confirmed]').checked};
     }
-    if(['CANCEL','AMEND','REQUEST_CORRECTION','RESOLVE_CORRECTION'].includes(action)){
+    if(['CANCEL','AMEND','RESOLVE_CORRECTION'].includes(action)){
       var field=card.querySelector('[data-invitation-cancel-reason]');
       if(!field||field.dataset.action!==action){if(field)field.parentElement.remove();modal().setAttribute('data-geapa-protect-draft','');var label=document.createElement('label');label.innerHTML='<span>Motivo ou correção cadastral</span><input type="text" maxlength="500" required data-invitation-cancel-reason>';if(action==='AMEND'){
         var hasStruct=Object.hasOwn(v,'givenNames')||Boolean(v.registration&&Object.hasOwn(v.registration,'givenNames'));
@@ -503,7 +492,6 @@
           '<div class="member-registration-modalities" role="radiogroup" aria-label="Modalidade do ingresso">',
           modalityChoices.join(''),
           '</div>',
-          (!canSendInvitation() ? '<p class="section-note">A revisão prévia da Presidência está exigida no momento: após confirmar a admissão, a disponibilização do convite dependerá de ciência presidencial.</p>' : ''),
           '<div class="member-registration-grid" data-registration-admission-fields>',
           '<label><span>Categoria de entrada</span><select name="admissionCategory" data-registration-admission-category required><option value="">Selecione a categoria</option><option value="MEMBRO_INGRESSANTE">Membro ingressante</option><option value="MEMBRO_EFETIVO">Membro efetivo</option></select></label>',
           '<label><span>Data da decisão</span><input name="admissionDate" type="date" data-registration-admission-date min="1900-01-01" max="' + esc(maxDate) + '" required><span class="geapa-admission-field-hint">Aceita a data real da decisão, inclusive anterior ao pré-cadastro.</span></label>',
@@ -518,6 +506,7 @@
     content().innerHTML = [
       '<form data-member-registration-form data-allows-admission="' + (allowAdmission ? 'true' : 'false') + '" novalidate>',
       '<div class="geapa-dialog-body member-registration-scroll">',
+      (vals.sourcePreregDraftId ? '<input type="hidden" name="sourcePreregDraftId" value="' + esc(vals.sourcePreregDraftId) + '"><p class="section-note" data-prereg-origin-banner>Continuidade do pré-cadastro conferido pelo RH' + (vals.courseCode ? ' · Curso indicado: ' + esc(vals.courseCode) : '') + (vals.notes ? ' · ' + esc(vals.notes) : '') + '</p>' : ''),
       (allowAdmission ? '<section class="member-registration-section"><h3>1. Dados iniciais da pessoa</h3><div class="member-registration-grid">' : '<div class="member-registration-grid">'),
       field('givenNames', 'Nome(s)', 'text', false, '', vals.givenNames),
       field('familyNames', 'Sobrenome(s) (opcional se monônimo)', 'text', false, '', vals.familyNames),
@@ -654,6 +643,8 @@
     if (instAcad) out.instituicaoAcademica = instAcad;
     if (campAcad) out.campusAcademico = campAcad;
     if (methAcad) out.metodoIdentificacaoCurso = methAcad;
+    var sourceDraftId = String(data.get('sourcePreregDraftId') || '').trim();
+    if (sourceDraftId) out.sourcePreregDraftId = sourceDraftId;
     return out;
   }
 
@@ -881,5 +872,6 @@
   document.addEventListener('portal:dialog-session-state',function(event){if(event.target===modal()){syncRegistrationState();syncInvitationState();}});
   document.addEventListener('portal:act-session-cleared',function(){viewEpoch++;busy=false;sessionSuspended=false;membersUnavailable=false;pendingReconciliation=false;pendingInvitationReconciliation=false;pendingInvitationNotice=null;onboardingProgress=null;refreshInvitationsWhenReady=false;invitations=[];invitationCursor=null;var node=modal();if(node){global.PortalDesign.closeDetailDialog(node,true);node.removeAttribute('aria-busy');node.querySelector('[data-member-registration-content]').replaceChildren();}document.body.classList.remove('modal-open');});
   document.addEventListener('portal:navigationchange',function(){if(modal()&&!modal().hidden)global.PortalDesign.closeDetailDialog(modal(),true);});
+  document.addEventListener('portal:open-member-registration', function(event) { open(event && event.detail ? event.detail : undefined); });
   global.PortalGeapaMemberRegistration = Object.freeze({ renderAction: renderAction, open: open });
 })(window);

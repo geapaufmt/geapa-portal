@@ -1134,6 +1134,22 @@
       "generated": "build/typescript/access-catalog.mjs"
     },
     {
+      "url": "/assets/act-ui/permissions-client.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/permissions-client.mjs"
+    },
+    {
+      "url": "/assets/act-ui/member-permissions-section.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/member-permissions-section.mjs"
+    },
+    {
       "url": "/assets/act-ui/public-pages.mjs",
       "environments": [
         "dev",
