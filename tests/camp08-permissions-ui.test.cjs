@@ -298,4 +298,69 @@ test('CAMP-08 Portal: public-admin-editor supports PAGE_APPROVE_DRAFT and delega
   const minutesSrc = fs.readFileSync(path.join(ROOT, 'src/components/institutional-minutes.mts'), 'utf8');
   assert(minutesSrc.includes("r.actions.map(a=>`<button"));
   assert(minutesSrc.includes("A permissão de edição não foi confirmada nesta atualização."));
+  assert(minutesSrc.includes('data-minute-catalog-decision'));
+  assert(minutesSrc.includes('GRANT_REVOKED'));
+  assert(minutesSrc.includes('MINUTE_RESTRICTED_FOR_ADVISOR'));
+
+  const dirSrc = fs.readFileSync(path.join(ROOT, 'src/components/institutional-directory.mts'), 'utf8');
+  assert(dirSrc.includes('delegatedMinuteOnly===true'));
+  assert(dirSrc.includes('Minutas atribuídas à minha assessoria'));
+});
+
+test('CAMP-08 Round 4 UI: Layer 1 disclosure, subdelegable default false, sourceGrantId, formal Presidential Intervention, PERM-09 task ack, and PERM-07/19 prereg UI', async () => {
+  const accessMod = await loadMod('build/typescript/access-catalog.mjs');
+  const accessSrc = fs.readFileSync(path.join(ROOT, 'src/components/access-catalog.mts'), 'utf8');
+  assert(accessSrc.includes('exatamente 5 campos do Diretório'));
+  assert(accessSrc.includes('PEOPLE_CADASTRAL_READ'));
+  assert(accessSrc.includes('THEME_REGULARIZE_ADMIN'));
+
+  const panelHtml = accessMod.renderIndividualPermissionsPanel({
+    personId: '', opFilter: '', grants: [], available: true,
+    options: {
+      schemaVersion: 'member-permissions-options-v1', view: 'OPTIONS', selectedBoardId: 'DIR-001',
+      boards: [{ id: 'DIR-001', name: 'Gestão 2026', startDate: '2026-06-01', endDate: '2027-05-31' }],
+      areas: ['ADMINISTRACAO'],
+      recipients: [{ personId: 'PES_A', displayName: 'Assessor Sintético', institutionalCode: 'GEAPA-010', functionId: 'FN_A', roleKey: 'ASSESSOR_ADMINISTRATIVO', group: 'ASSESSORIA', scopeKey: 'ADMINISTRACAO', boardId: 'DIR-001', endDate: '2027-05-31' }],
+      resources: [],
+      capabilities: [{ code: 'INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED', label: 'Minuta atribuída', areaScopeKey: 'ADMINISTRACAO', operationalTargetAvailable: true }],
+      institutionalActs: [],
+      availableModes: [{ code: 'DATE', label: 'Por prazo', requiresScopeRef: false, requiresResource: false }],
+      canIntervene: true,
+      canAssignPresidencyTask: true,
+      subdelegableGrants: [{ id: 'GR_ORIGIN_1', grantorPersonId: 'PES_PRES', capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], scopeKeys: ['ADMINISTRACAO'], expiresAt: Date.now() + 86400000, targets: null, suspended: false }]
+    }
+  });
+  assert(panelHtml.includes('name="subdelegable"'));
+  assert(!panelHtml.includes('name="subdelegable" value="true" checked'), 'subdelegable must default to unchecked (false)');
+  assert(panelHtml.includes('name="sourceGrantId"'));
+  assert(panelHtml.includes('GR_ORIGIN_1'));
+  assert(panelHtml.includes('data-presidential-intervention-box'));
+  assert(panelHtml.includes('name="formalPresidentialIntervention"'));
+  assert(panelHtml.includes('name="interventionJustification"'));
+
+  const taskPanel = accessMod.renderPresidencyTasksAndPreregPanel({
+    canAssign: true,
+    options: {
+      schemaVersion: 'member-permissions-options-v1', view: 'OPTIONS', selectedBoardId: 'DIR-001',
+      boards: [], areas: ['PRESIDENCIA'],
+      recipients: [{ personId: 'PES_ADV', displayName: 'Assessor Pres', institutionalCode: 'GEAPA-014', functionId: 'FN_ADV', roleKey: 'ASSESSOR_PRESIDENCIA', group: 'ASSESSORIA', scopeKey: 'PRESIDENCIA', boardId: 'DIR-001', endDate: '2027-05-31' }],
+      resources: [], capabilities: [], institutionalActs: [], availableModes: []
+    },
+    tasks: [], drafts: []
+  });
+  assert(taskPanel.includes('data-presidency-task-form'));
+  assert(taskPanel.includes('nunca concede poderes presidenciais'));
+
+  const mpMod = await loadMod('build/typescript/member-permissions-section.mjs');
+  const mpHtml = mpMod.renderMemberPermissionsHtml({
+    schemaVersion: 'member-permissions-read-v1', view: 'SELF', personId: 'PES_ADV', state: 'MEMBRO_EFETIVO',
+    selfAccess: { origin: 'SELF_ACCESS', active: true }, automaticFunctions: [], grants: [], requests: [], eligibleCapabilities: [],
+    assignedPresidencyTasks: [{ taskId: 'TK_1', revision: 1, boardId: 'DIR-001', assigneePersonId: 'PES_ADV', assigneeFunctionId: 'FN_ADV', assignedByPersonId: 'PES_VICE', title: 'Consolidar pauta', scopeRef: 'PAUTA_1', status: 'ASSIGNED', grantsPresidentialPowers: false, createdAt: Date.now() }],
+    preregDrafts: [{ draftId: 'DR_1', revision: 1, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Candidato Sintético', candidateEmail: 'c@example.invalid', courseCode: 'AGRO', notes: 'Triagem sintética', status: 'DRAFT_PENDING_RH_REVIEW', createsMemberLink: false, sendsInvitation: false, createdAt: Date.now() }],
+    canCreatePreregDraft: true,
+    canReviewPreregDraft: true
+  }, null);
+  assert(mpHtml.includes('data-task-ack="TK_1"'));
+  assert(mpHtml.includes('data-prereg-draft-form'));
+  assert(mpHtml.includes('data-prereg-review-form'));
 });

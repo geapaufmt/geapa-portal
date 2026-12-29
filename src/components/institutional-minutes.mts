@@ -43,8 +43,12 @@ export type MinuteAckDeadline={schemaVersion?:string;parameterId?:string;paramet
 export type MinuteMyStatus={presence:string|null;requiredAction:string|null;state:string;needsMyAction:boolean;authUnavailable?:boolean;priorVersionManifested?:boolean;at?:number|null;dueAt?:number|null};
 export type MinuteBoardRow={personId:string;name:string;functions:{id?:string;roleKey:string;scopeKey?:string}[];presence:string|null;requiredAction:string|null;status:string;at:number|null;contentRevision:number};
 export type MinuteSummary={presentTotal:number;presentSigned:number;absentTotal:number;absentAcked:number;mandatoryTotal:number;mandatoryDone:number;pendingCount:number;hasOpenCorrection?:boolean;allPresentSigned?:boolean;allAbsentAcked?:boolean;deadlineState?:string;ackDeadline?:MinuteAckDeadline|null;archiveOrigin?:string|null};
-export type Minute={documentaryState?:string;attachments?:DocumentFile[];documentaryEvidence?:DocumentaryEvidence;id:string;revision:number;title:string;meetingDate:string;body:string;sourceRecordId:string|null;references:MinuteReference[];actions:string[];pending:string[];myStatus?:MinuteMyStatus;manifestationBoard?:MinuteBoardRow[];summary?:MinuteSummary;versions:{contentRevision:number;record:Minute}[];minutes:{fullText?:string;documentLayoutVersion?:string;images?:MinuteImage[];number:string;meetingType:string;boardId:string;startTime:string;endTime:string;location:string;modality:string;agenda:string;decisions:string;outcomes:string;access:string;rectifiesId:string|null;state:string;contentRevision:number;writerPersonId:string;composition:{boardId:string;boardName:string;people:Person[]};attendance:{personId:string;presence:string}[];manifestations:Manifestation[];ackDeadline?:MinuteAckDeadline|null;archive:{at:number;contentHash:string;origin?:string;deadlineApplied?:MinuteAckDeadline|null;unacknowledgedAbsent?:{personId:string;name:string;functions?:{roleKey:string}[]}[]}|null}};
-export type MinutesView={routineDraftSaveEnabled?:boolean;pagination?:{page:number;pages:number;total:number};documentFilesEnabled?:boolean;normativeVersions?:NormVersionOption[];revision:number;canCreateMinute?:boolean;boards?:{id:string;name:string}[];records:unknown[];history:unknown[]};
+export type CatalogDeliberationProposalOption={proposalId:string;revision:number;sourceVersionId:string;targetVersionId:string;effectiveFrom:string;expiresAt:number;approvedContentHash:string;justification?:string};
+export type CatalogDeliberationCatalogOption={versionId:string;revision:number;active:boolean;approvalHash:string};
+export type CatalogDeliberationOptions={proposals:CatalogDeliberationProposalOption[];catalogs:CatalogDeliberationCatalogOption[]};
+export type MinuteCatalogDecision={schemaVersion:'catalog-collegial-decision-v1';action:'CATALOG_ENACT'|'CATALOG_ROLLBACK';outcome:'AGENDA_ONLY'|'REJECTED'|'APPROVED';proposalId?:string;proposalRevision?:number;sourceVersionId:string;rollbackToVersionId?:string;targetVersionId:string;approvedContentHash:string;effectiveFrom?:string;expiresAt?:number};
+export type Minute={documentaryState?:string;attachments?:DocumentFile[];documentaryEvidence?:DocumentaryEvidence;catalogDecision?:MinuteCatalogDecision|null;id:string;revision:number;title:string;meetingDate:string;body:string;sourceRecordId:string|null;references:MinuteReference[];actions:string[];pending:string[];myStatus?:MinuteMyStatus;manifestationBoard?:MinuteBoardRow[];summary?:MinuteSummary;versions:{contentRevision:number;record:Minute}[];minutes:{fullText?:string;documentLayoutVersion?:string;images?:MinuteImage[];number:string;meetingType:string;boardId:string;startTime:string;endTime:string;location:string;modality:string;agenda:string;decisions:string;outcomes:string;access:string;rectifiesId:string|null;state:string;contentRevision:number;writerPersonId:string;composition:{boardId:string;boardName:string;people:Person[]};attendance:{personId:string;presence:string}[];manifestations:Manifestation[];ackDeadline?:MinuteAckDeadline|null;archive:{at:number;contentHash:string;origin?:string;deadlineApplied?:MinuteAckDeadline|null;unacknowledgedAbsent?:{personId:string;name:string;functions?:{roleKey:string}[]}[]}|null}};
+export type MinutesView={routineDraftSaveEnabled?:boolean;pagination?:{page:number;pages:number;total:number};documentFilesEnabled?:boolean;normativeVersions?:NormVersionOption[];catalogDeliberationOptions?:CatalogDeliberationOptions|null;delegatedMinuteView?:boolean;revision:number;canCreateMinute?:boolean;boards?:{id:string;name:string}[];records:unknown[];history:unknown[]};
 type Host=Window&{PortalGeapaApi?:{apiPost:(route:string,params:{payload:string})=>Promise<{ok:boolean;data:any;message?:string}>}};
 const MAX_REFERENCES=10;
 const states:Record<string,string>={DRAFT:'Em redação',IN_REVIEW:'Em conferência',CORRECTIONS_REQUESTED:'Correções solicitadas',ARCHIVED:'Arquivada'};
@@ -256,6 +260,14 @@ export function minuteDocument(r:Minute):string{
    ['Versão do texto',String(m.contentRevision)],
    ['Acesso',m.access==='COMPOSITION'?'Composição da reunião':'Diretoria da gestão']
   ])+
+  (r.catalogDecision?detailSection('Deliberação colegiada estruturada de catálogo',detailFacts([
+   ['Ação',r.catalogDecision.action==='CATALOG_ROLLBACK'?'Reversão de catálogo':'Promulgação de proposta'],
+   ['Resultado',r.catalogDecision.outcome==='APPROVED'?'Aprovada':r.catalogDecision.outcome==='REJECTED'?'Rejeitada':'Apenas pautada'],
+   ['Versão de origem',r.catalogDecision.sourceVersionId],
+   ['Versão alvo',r.catalogDecision.targetVersionId],
+   ...(r.catalogDecision.proposalId?[['Proposta',`${r.catalogDecision.proposalId} (rev. ${r.catalogDecision.proposalRevision})`]] as [string,string][]:[]),
+   ...(r.catalogDecision.rollbackToVersionId?[['Restaurar versão',r.catalogDecision.rollbackToVersionId]] as [string,string][]:[])
+  ])):'')+
   (m.fullText?detailSection('Texto integral da ata',prose(m.fullText)):'')+
   detailSection('Pauta',prose(m.agenda))+
   detailSection('Assuntos discutidos',prose(r.body))+
@@ -317,6 +329,16 @@ export function minuteForm(v:MinutesView,r?:Minute,rectifies?:Minute):string{
    <p class="minute-inline-hint" data-minute-attach-empty>Nenhum anexo adicionado.</p>
   </section>
   ${documentaryFields(v.normativeVersions||[],r?.documentaryEvidence,true)}
+  ${!v.delegatedMinuteView&&v.catalogDeliberationOptions&&(v.catalogDeliberationOptions.proposals.length||v.catalogDeliberationOptions.catalogs.length)?`<fieldset class="minute-section-card" data-minute-catalog-decision>
+   <legend>Deliberação colegiada de competências (opcional — apenas ata de Diretoria)</legend>
+   <p class="minute-inline-hint">Vincula esta ata a uma proposta ou reversão estruturada do catálogo de competências. O texto livre nunca substitui este registro.</p>
+   <div class="minute-grid">
+    <label>Tipo de deliberação<select name="catalogDecisionMode"><option value="">Nenhuma deliberação de catálogo</option>${v.catalogDeliberationOptions.proposals.length?`<option value="CATALOG_ENACT"${r?.catalogDecision?.action==='CATALOG_ENACT'?' selected':''}>Promulgar proposta de catálogo</option>`:''}${v.catalogDeliberationOptions.catalogs.length>=2?`<option value="CATALOG_ROLLBACK"${r?.catalogDecision?.action==='CATALOG_ROLLBACK'?' selected':''}>Reverter catálogo para versão anterior</option>`:''}</select></label>
+    <label>Resultado da deliberação<select name="catalogDecisionOutcome"><option value="AGENDA_ONLY"${r?.catalogDecision?.outcome==='AGENDA_ONLY'?' selected':''}>Apenas pautada (sem aprovação)</option><option value="REJECTED"${r?.catalogDecision?.outcome==='REJECTED'?' selected':''}>Rejeitada</option><option value="APPROVED"${r?.catalogDecision?.outcome==='APPROVED'?' selected':''}>Aprovada</option></select></label>
+    ${v.catalogDeliberationOptions.proposals.length?`<label>Proposta aberta<select name="catalogDecisionProposalId"><option value="">Selecione a proposta</option>${v.catalogDeliberationOptions.proposals.map(p=>`<option value="${esc(p.proposalId)}"${r?.catalogDecision?.proposalId===p.proposalId?' selected':''}>${esc(p.proposalId)} → ${esc(p.targetVersionId)} (rev. ${p.revision})</option>`).join('')}</select></label>`:''}
+    ${v.catalogDeliberationOptions.catalogs.length>=2?`<label>Versão atual (origem da reversão)<select name="catalogDecisionSourceVersionId">${v.catalogDeliberationOptions.catalogs.map(c=>`<option value="${esc(c.versionId)}"${r?.catalogDecision?.sourceVersionId===c.versionId?' selected':''}>${esc(c.versionId)} (rev. ${c.revision})</option>`).join('')}</select></label><label>Reverter para versão anterior<select name="catalogDecisionRollbackToVersionId">${v.catalogDeliberationOptions.catalogs.map(c=>`<option value="${esc(c.versionId)}"${r?.catalogDecision?.rollbackToVersionId===c.versionId?' selected':''}>${esc(c.versionId)} (rev. ${c.revision})</option>`).join('')}</select></label><label>ID da nova versão de reversão<input name="catalogDecisionTargetVersionId" type="text" maxlength="48" placeholder="Ex.: CAT_RB_V3" value="${esc(r?.catalogDecision?.action==='CATALOG_ROLLBACK'?r.catalogDecision.targetVersionId:'')}"></label>`:''}
+   </div>
+  </fieldset>`:''}
   <details class="minute-subpanel" ${r?.minutes.images?.length?'open':''}>
    <summary>Fotografias para o PDF da ata (opcional)</summary>
    <div class="minute-subpanel-body">
@@ -565,14 +587,15 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
    const rawMsg=e instanceof Error?e.message:'Falha na operação.';
    const rawCode=typeof (e as {code?:unknown})?.code==='string'?(e as {code:string}).code:'';
    const codeKey=`${rawCode} ${rawMsg}`;
-   const friendly=/NO_EFFECTIVE_CHANGE/.test(codeKey)?'Nenhuma alteração efetiva foi encontrada em relação à versão atual. Altere algum campo antes de criar nova versão.':/ACK_DEADLINE_EXPIRED/.test(codeKey)?'O prazo operacional para registrar ciência nesta versão já foi encerrado. A ata aguarda arquivamento.':/COMPOSITION_CHANGED/.test(codeKey)?'A composição histórica da Diretoria nesta data diverge da versão registrada na ata. Nenhuma alteração foi gravada; revise os vínculos ou solicite análise administrativa antes de arquivar.':/MANIFESTATIONS_PENDING/.test(codeKey)?'Ainda há manifestações obrigatórias pendentes ou uma solicitação de correção em aberto para esta versão da ata. Atualize a consulta para conferir o quadro atual.':/MINUTE_IMMUTABLE/.test(codeKey)?'Esta ata já está arquivada e não pode ser alterada. Para corrigir um texto arquivado, registre uma retificação.':/DUPLICATE_MANIFESTATION/.test(codeKey)?'Sua manifestação já foi registrada para esta versão da ata. Atualize a consulta.':rawMsg;
-   const noRecover=/NO_EFFECTIVE_CHANGE|ACK_DEADLINE_EXPIRED|COMPOSITION_CHANGED|MANIFESTATIONS_PENDING|MINUTE_IMMUTABLE|MINUTE_STATE_INVALID|DUPLICATE_MANIFESTATION|NOT_MEETING_DIRECTOR|ABSENT_SIGNATURE_DENIED|PRESENT_REQUIRES_SIGNATURE|CORRECTION_EXCERPT_REQUIRED/.test(codeKey);
-   if(alive&&feedback)feedback.textContent=friendly+(noRecover?'':' Se a confirmação foi enviada, consulte o último envio antes de repetir.');
+   const friendly=/GRANT_REVOKED/.test(codeKey)?'Esta delegação foi revogada antes do salvamento. Nenhuma alteração foi gravada; seu texto permanece nesta tela apenas para consulta.':/GRANT_SUSPENDED/.test(codeKey)?'Esta delegação está suspensa no momento. Nenhuma alteração foi gravada.':/MINUTE_NOT_ASSIGNED/.test(codeKey)?'Esta minuta não está mais atribuída à sua conta. Nenhuma alteração foi gravada.':/MINUTE_RESTRICTED_FOR_ADVISOR/.test(codeKey)?'Esta minuta foi reclassificada como restrita à composição e não pode mais ser editada por assessoria. Nenhuma alteração foi gravada.':/GRANT_EXPIRED/.test(codeKey)?'O prazo desta delegação expirou. Nenhuma alteração foi gravada.':/NO_EFFECTIVE_CHANGE/.test(codeKey)?'Nenhuma alteração efetiva foi encontrada em relação à versão atual. Altere algum campo antes de criar nova versão.':/ACK_DEADLINE_EXPIRED/.test(codeKey)?'O prazo operacional para registrar ciência nesta versão já foi encerrado. A ata aguarda arquivamento.':/COMPOSITION_CHANGED/.test(codeKey)?'A composição histórica da Diretoria nesta data diverge da versão registrada na ata. Nenhuma alteração foi gravada; revise os vínculos ou solicite análise administrativa antes de arquivar.':/MANIFESTATIONS_PENDING/.test(codeKey)?'Ainda há manifestações obrigatórias pendentes ou uma solicitação de correção em aberto para esta versão da ata. Atualize a consulta para conferir o quadro atual.':/MINUTE_IMMUTABLE/.test(codeKey)?'Esta ata já está arquivada e não pode ser alterada. Para corrigir um texto arquivado, registre uma retificação.':/DUPLICATE_MANIFESTATION/.test(codeKey)?'Sua manifestação já foi registrada para esta versão da ata. Atualize a consulta.':rawMsg;
+   const noRecover=/GRANT_REVOKED|GRANT_SUSPENDED|MINUTE_NOT_ASSIGNED|MINUTE_RESTRICTED_FOR_ADVISOR|GRANT_EXPIRED|NO_EFFECTIVE_CHANGE|ACK_DEADLINE_EXPIRED|COMPOSITION_CHANGED|MANIFESTATIONS_PENDING|MINUTE_IMMUTABLE|MINUTE_STATE_INVALID|DUPLICATE_MANIFESTATION|NOT_MEETING_DIRECTOR|ABSENT_SIGNATURE_DENIED|PRESENT_REQUIRES_SIGNATURE|CORRECTION_EXCERPT_REQUIRED/.test(codeKey);
+   if(alive&&feedback){feedback.setAttribute('role','alert');feedback.textContent=friendly+(noRecover?'':' Se a confirmação foi enviada, consulte o último envio antes de repetir.');}
    if(alive&&feedback&&!noRecover)feedback.insertAdjacentHTML('beforeend',' <button type="button" data-minute-recover>Consultar último envio</button>');
   }finally{busy=false;opened?.removeAttribute('aria-busy');controls.forEach(({e,disabled})=>e.disabled=disabled);}
  };
  const scheduleAutoComposition=()=>{
   clearTimeout(compositionTimer);
+  if(v.delegatedMinuteView===true)return;
   const f=dialog?.querySelector<HTMLFormElement>('[data-minute-form]');
   if(!f)return;
   const date=f.querySelector<HTMLInputElement>('[name=meetingDate]')?.value||'';
@@ -810,6 +833,11 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   open(r?'Revisar ata em nova versão':origin?'Registrar retificação':'Registrar ata',minuteForm(v,r,origin),true);
   dialogKind='form';
   renderImages();
+  if(v.delegatedMinuteView===true&&r?.minutes?.composition?.people?.length){
+   roster=r.minutes.composition.people;
+   rosterKey=r.meetingDate+'|'+r.minutes.boardId;
+   renderRoster(roster);
+  }
   if(dialog){
    const onMutation=()=>{syncAttachSummary();dialog?.setAttribute('data-geapa-dirty','true');prepared=undefined;remember();};
    fileEditor=mountFileFields(dialog,r?.attachments,v.documentFilesEnabled,{onChange:onMutation});
@@ -1043,10 +1071,28 @@ export function mountMinutes(host:HTMLElement,v:MinutesView,reload:()=>Promise<v
   if(!omitDoc){
    try{documentaryEvidence=documentaryInput(f,v.normativeVersions||[],selected?.documentaryEvidence);}catch(err){f.querySelector('[data-minute-feedback]')!.textContent=(err as Error).message;return;}
   }
+  let catalogDecision:MinuteCatalogDecision|undefined;
+  const cdMode=value('catalogDecisionMode');
+  if(cdMode&&v.catalogDeliberationOptions&&!v.delegatedMinuteView){
+   if(value('access')!=='BOARD'){f.querySelector('[data-minute-feedback]')!.textContent='Deliberações de catálogo exigem ata acessível à Diretoria da gestão.';return;}
+   const cdOutcome=(value('catalogDecisionOutcome')||'AGENDA_ONLY') as MinuteCatalogDecision['outcome'];
+   if(cdMode==='CATALOG_ENACT'){
+    const pid=value('catalogDecisionProposalId');
+    const prop=v.catalogDeliberationOptions.proposals.find(p=>p.proposalId===pid);
+    if(!prop){f.querySelector('[data-minute-feedback]')!.textContent='Selecione uma proposta aberta para vincular à deliberação.';return;}
+    catalogDecision={schemaVersion:'catalog-collegial-decision-v1',action:'CATALOG_ENACT',outcome:cdOutcome,proposalId:prop.proposalId,proposalRevision:prop.revision,sourceVersionId:prop.sourceVersionId,targetVersionId:prop.targetVersionId,approvedContentHash:prop.approvedContentHash,effectiveFrom:prop.effectiveFrom,expiresAt:prop.expiresAt};
+   }else if(cdMode==='CATALOG_ROLLBACK'){
+    const srcId=value('catalogDecisionSourceVersionId'),rbId=value('catalogDecisionRollbackToVersionId'),tgtId=value('catalogDecisionTargetVersionId');
+    const priorCat=v.catalogDeliberationOptions.catalogs.find(c=>c.versionId===rbId);
+    if(!srcId||!rbId||srcId===rbId||!tgtId||!priorCat){f.querySelector('[data-minute-feedback]')!.textContent='Informe versão atual, versão anterior distinta e ID da nova versão de reversão.';return;}
+    catalogDecision={schemaVersion:'catalog-collegial-decision-v1',action:'CATALOG_ROLLBACK',outcome:cdOutcome,sourceVersionId:srcId,rollbackToVersionId:rbId,targetVersionId:tgtId,approvedContentHash:priorCat.approvalHash};
+   }
+  }
   const routine=v.routineDraftSaveEnabled===true&&!selected?.sourceRecordId&&!rectifies&&!selected?.minutes.rectifiesId&&(!selected||selected.documentaryState==='DRAFT'&&selected.minutes.state==='DRAFT');
   const payload:Record<string,unknown>={
    attachments,
    ...(omitDoc?{}:{documentaryEvidence}),
+   ...(catalogDecision?{catalogDecision}:{}),
    ...(submitAfterSave?{submitAfterSave:true}:{}),
    id:selected?.id||'',
    expectedRevision:v.revision,

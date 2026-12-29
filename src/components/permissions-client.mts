@@ -13,7 +13,11 @@ export type PermissionsAction =
   | 'CATALOG_ROLLBACK'
   | 'REQUEST_CREATE'
   | 'REQUEST_CANCEL'
-  | 'REQUEST_DECIDE';
+  | 'REQUEST_DECIDE'
+  | 'PREREG_DRAFT_CREATE'
+  | 'PREREG_DRAFT_REVIEW'
+  | 'PRESIDENCY_TASK_ASSIGN'
+  | 'PRESIDENCY_TASK_ACK';
 
 export type PermissionGrantSummary = {
   id: string;
@@ -199,6 +203,65 @@ export type PermissionsOptionMode = {
   requiresResource: boolean;
 };
 
+export type SubdelegableGrantOption = {
+  id: string;
+  grantorPersonId: string;
+  capabilities: string[];
+  scopeKeys: string[];
+  expiresAt: number;
+  targets: {
+    allowedResources: string[];
+    allowedPersons: string[];
+    allowedBoards: string[];
+    targetScopeKeys: string[];
+  } | null;
+  suspended: boolean;
+};
+
+export type PresidencyTaskSummary = {
+  taskId: string;
+  revision: number;
+  boardId: string;
+  assigneePersonId: string;
+  assigneeFunctionId: string;
+  assignedByPersonId: string;
+  title: string;
+  scopeRef: string;
+  status: 'ASSIGNED' | 'ACKNOWLEDGED' | string;
+  grantsPresidentialPowers: boolean;
+  createdAt: number;
+  acknowledgedAt?: number | null;
+};
+
+export type PreregDraftSummary = {
+  draftId: string;
+  revision: number;
+  boardId: string;
+  preparedByPersonId: string;
+  candidateDisplayName: string;
+  candidateEmail: string;
+  courseCode: string;
+  notes: string;
+  status: 'DRAFT_PENDING_RH_REVIEW' | 'CONFIRMED_AWAITING_PRESIDENCY' | 'RETURNED_FOR_REVISION' | string;
+  createsMemberLink: boolean;
+  sendsInvitation: boolean;
+  createdAt: number;
+  reviewedAt?: number | null;
+  reviewReason?: string | null;
+};
+
+export type PermissionsReadPreregDrafts = {
+  schemaVersion: string;
+  view: 'PREREG_DRAFTS';
+  drafts: PreregDraftSummary[];
+};
+
+export type PermissionsReadPresidencyTasks = {
+  schemaVersion: string;
+  view: 'PRESIDENCY_TASKS';
+  tasks: PresidencyTaskSummary[];
+};
+
 export type PermissionsReadOptions = {
   schemaVersion: 'member-permissions-options-v1';
   view: 'OPTIONS';
@@ -210,6 +273,9 @@ export type PermissionsReadOptions = {
   capabilities: PermissionsOptionCapability[];
   institutionalActs: PermissionsCanonicalAct[];
   availableModes: PermissionsOptionMode[];
+  canIntervene?: boolean;
+  canAssignPresidencyTask?: boolean;
+  subdelegableGrants?: SubdelegableGrantOption[];
   nextRecipientCursor?: string | null;
   hasMoreRecipients?: boolean;
   nextActivityCursor?: string | null;
@@ -309,6 +375,10 @@ export type PermissionsReadSelf = {
   grants: PermissionGrantSummary[];
   requests: PermissionRequestSummary[];
   eligibleCapabilities: EligibleCapability[];
+  assignedPresidencyTasks?: PresidencyTaskSummary[];
+  preregDrafts?: PreregDraftSummary[];
+  canCreatePreregDraft?: boolean;
+  canReviewPreregDraft?: boolean;
 };
 
 export type PermissionsReadPerson = {
@@ -378,6 +448,8 @@ export interface PermissionsClientPort {
     activityLimit?: number;
   }): Promise<PermissionsReadOptions>;
   read(query: { view: 'CATALOG' }): Promise<PermissionsReadCatalog>;
+  read(query: { view: 'PREREG_DRAFTS'; boardId?: string }): Promise<PermissionsReadPreregDrafts>;
+  read(query: { view: 'PRESIDENCY_TASKS'; boardId?: string }): Promise<PermissionsReadPresidencyTasks>;
   read(query: { view: 'HISTORY'; limit?: number; cursor?: string | null; areaScopeKey?: string; action?: string; targetId?: string }): Promise<PermissionsReadHistory>;
   read(query: Record<string, unknown>): Promise<Record<string, unknown>>;
   preview(input: Record<string, unknown>, operationId?: string): Promise<PermissionsPreviewResult>;
@@ -409,7 +481,11 @@ export const ACTION_LABELS: Record<string, string> = {
   CATALOG_ROLLBACK: 'Reversão rastreável de versão do catálogo',
   REQUEST_CREATE: 'Solicitação de permissão enviada',
   REQUEST_CANCEL: 'Solicitação cancelada pelo titular',
-  REQUEST_DECIDE: 'Decisão sobre solicitação de permissão'
+  REQUEST_DECIDE: 'Decisão sobre solicitação de permissão',
+  PREREG_DRAFT_CREATE: 'Pré-cadastro preparado pela assessoria de RH',
+  PREREG_DRAFT_REVIEW: 'Conferência de pré-cadastro pelo RH',
+  PRESIDENCY_TASK_ASSIGN: 'Tarefa de apoio atribuída pela Presidência',
+  PRESIDENCY_TASK_ACK: 'Confirmação de recebimento de tarefa'
 };
 
 export const REQUEST_STATUS_LABELS: Record<string, string> = {
@@ -488,7 +564,14 @@ export function humanErrorMessage(code: unknown): string {
     REQUEST_NOT_CANCELLABLE: 'Apenas solicitações pendentes podem ser canceladas pelo titular.',
     REQUEST_INELIGIBLE: 'Sua função vigente não permite solicitar esta permissão.',
     GRANTEE_FUNCTION_INACTIVE: 'A função ou conta do destinatário não está mais ativa.',
-    GRANTEE_STATE_INELIGIBLE: 'A situação cadastral atual do destinatário não permite esta concessão.',
+    GRANTEE_STATE_INELIGIBLE: 'A situação cadastral atual ou o grupo do destinatário não permite este tipo de concessão.',
+    ADVISOR_SUBDELEGATION_FORBIDDEN: 'Delegações de assessoria não permitem repasse (subdelegação). Apenas concessões adicionais da Presidência podem autorizá-lo.',
+    SUBDELEGATION_DEPTH_EXCEEDED: 'O limite de repasse foi excedido (máximo de um nível adicional).',
+    DELEGATION_CYCLE_FORBIDDEN: 'Não é permitido criar vínculo circular entre delegações.',
+    PARENT_GRANT_LOST: 'A concessão de origem não está mais ativa ou disponível para este repasse.',
+    RESPONSIBLE_DIRECTOR_MISMATCH: 'Apenas o diretor responsável pela assessoria (ou intervenção presidencial justificada) pode conceder esta delegação.',
+    TEMPORARY_BOARD_AUTHORIZATION_REQUIRED: 'Esta diretoria temporária exige referência explícita ao ato de criação com autorização de assessoria.',
+    M13_AUTHZ_DENIED: 'Os dados da concessão não atendem aos requisitos regimentais de autorização. Confira tipo, escopo, recurso e justificativa.',
     PRESIDENTIAL_INTERVENTION_JUSTIFICATION_REQUIRED: 'Informe uma justificativa detalhada (mínimo 10 caracteres) para intervenção presidencial.',
     PRESIDENT_REQUIRED: 'Esta ação exige autoridade da Presidência (ou Vice-Presidência em substituição formal).',
     REVISION_CONFLICT: 'Os dados mudaram desde a prévia. Atualize a consulta e gere uma nova prévia antes de confirmar.',

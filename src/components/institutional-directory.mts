@@ -13,7 +13,7 @@ import {isManifestationBlockedResult,renderManifestationRestrictionNotice,watchM
 import {mountCourseCatalog} from './course-catalog.mjs';
 import {renderRegistryWorkspace,REGISTRY_TABS,type InstitutionalRegistryView,type RegistryTab} from './institutional-registry-workspace.mjs';
 export type InstitutionalRecord={parameter?:Parameter;parameterEvidence?:unknown;id:string;title:string;kind:string;status:string;classification:string;fields:{label:string;value:string}[];sources:{document:string;sheet:string;row:number;hash:string}[];issues:string[];canonical:null|{path:string;status:string;evidence:string}};
-export type InstitutionalDirectory={schemaVersion:'institutional-consultation-v1'|'institutional-instruments-view-v1';governance?:Governance;normManagement?:NormManagementView|null;registry?:InstitutionalRegistryView|null;section:string;revision:number;nature:string;sourceHash:string;items:InstitutionalRecord[];total:number;page:number;pages:number;kinds:string[];editingEnabled:boolean;editableFields?:string[];validUntil:number};
+export type InstitutionalDirectory={schemaVersion:'institutional-consultation-v1'|'institutional-instruments-view-v1';governance?:Governance;normManagement?:NormManagementView|null;registry?:InstitutionalRegistryView|null;section:string;revision:number;nature:string;sourceHash:string;items:InstitutionalRecord[];total:number;page:number;pages:number;kinds:string[];editingEnabled:boolean;editableFields?:string[];validUntil:number;delegatedMinuteOnly?:boolean};
 export const institutionalSections=[['identity','Identidade e referências institucionais'],['parameters','Parâmetros operacionais'],['norms','Normas e documentos'],['governance','Governança e deliberações']] as const;
 const classifications:Record<string,string>={EDITORIAL:'Editorial',CONFIGURABLE:'Operacional configurável',NORMATIVE_CONDITIONAL:'Normativamente condicionado',TECHNICAL_RESTRICTED:'Técnico / restrito'};
 let registryTab:RegistryTab='identity';
@@ -71,6 +71,17 @@ function governanceView(v:Governance):Governance {
 }
 function paintGovernance(panel:HTMLElement,data:InstitutionalDirectory){
  panel.replaceChildren();
+ if(data.delegatedMinuteOnly===true&&data.governance?.delegatedMinuteView===true){
+  const root=document.getElementById('placeholder-content')||panel;
+  root.replaceChildren();
+  const headerHost=document.createElement('div');
+  headerHost.innerHTML=header('Minutas atribuídas à minha assessoria','Acesso restrito exclusivamente à redação da minuta comum delegada. Nenhum acesso geral ao Diretório institucional foi concedido.','<button type="button" data-institutional-refresh>Atualizar consulta</button>');
+  const rows=document.createElement('div');
+  root.append(headerHost,rows);
+  const refreshAfterSave=async()=>{const expected=generation+1;await load();return generation===expected&&!!current;};
+  governanceCleanup=mountMinutes(rows,data.governance as any,refreshAfterSave,'',root);
+  return;
+ }
  if(governanceTab==='archive'&&archiveCollection==='index'){
   panel.innerHTML=data.schemaVersion==='institutional-instruments-view-v1'?renderNormView(data as unknown as NormView,query,visibility,true):renderInstitutionalDirectory(data,query,kind);
   return;

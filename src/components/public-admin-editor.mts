@@ -538,7 +538,7 @@ function renderPageEditor(pageId: PageId): string {
     `<button type="submit" data-editor-action="save" ${isLocked ? 'disabled' : ''}>Salvar rascunho</button>` +
     `<button type="button" data-editor-action="preview" ${state.dirty || !hasSavedSource || isLocked ? 'disabled' : ''}>Pré-visualizar rascunho</button>` +
     (canApprove && rec?.hasDraft && draftHash && !isDraftApproved ? `<button type="button" data-editor-action="approve-draft" ${state.dirty || isLocked ? 'disabled' : ''}>Aprovar rascunho</button>` : '') +
-    (!isDelegatedOnly ? `<button type="button" data-editor-action="publish" ${state.dirty || !hasSavedSource || isLocked ? 'disabled' : ''}>Publicar</button>` : '') +
+    (!isDelegatedOnly ? `<button type="button" data-editor-action="publish" ${state.dirty || !hasSavedSource || (rec?.hasDraft && draftHash && !isDraftApproved) || isLocked ? 'disabled' : ''}${rec?.hasDraft && draftHash && !isDraftApproved ? ' title="Aprove o rascunho atual antes de publicar."' : ''}>Publicar</button>` : '') +
     (!isDelegatedOnly ? `<button type="button" data-editor-action="unpublish" ${state.dirty || !isPublished || isLocked ? 'disabled' : ''}>Despublicar</button>` : '') +
     `<button type="button" data-editor-action="verify" ${isLocked ? 'disabled' : ''}>Conferir página pública</button>` +
     `<button type="button" data-editor-action="reload" ${isLocked ? 'disabled' : ''}>Recarregar</button>` +

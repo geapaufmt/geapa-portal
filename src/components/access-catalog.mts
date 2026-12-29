@@ -33,7 +33,11 @@ import {
   type PermissionsPreviewResult,
   type PermissionsReadCatalog,
   type PermissionsReadHistory,
-  type PermissionsReadOptions
+  type PermissionsReadOptions,
+  type PermissionsReadPreregDrafts,
+  type PermissionsReadPresidencyTasks,
+  type PreregDraftSummary,
+  type PresidencyTaskSummary
 } from './permissions-client.mjs';
 
 type Permission = {
@@ -94,6 +98,9 @@ const PROPOSAL_STATUS_LABELS: Record<string, string> = {
   ENACTED: 'Promulgada',
   REJECTED: 'Recusada'
 };
+
+const cuiabaDateIso = (offsetDays = 0, baseMs = Date.now()): string =>
+  new Date(baseMs - 4 * 3600000 + offsetDays * 86400000).toISOString().slice(0, 10);
 
 const EDITABLE_DIRECTOR_ROLES: readonly string[] = [
   'DIRETOR_COMUNICACAO',
@@ -413,17 +420,17 @@ export function renderCatalogGovernanceSection(
               <input id="cat-prop-target" name="targetVersionId" type="text" placeholder="Ex.: CAT_2027_01" required>
             </div>
             <div class="geapa-perm-field geapa-perm-field--wide">
-              <span class="geapa-detail-note">Campos visíveis no Diretório ativo para o cargo (obrigatórios mantidos automaticamente: ${esc(lockedNote)}; CPF completo, RGA e academicReference permanecem fora desta ficha):</span>
+              <span class="geapa-detail-note"><strong>Escopo editável pelo colegiado (exatamente 5 campos do Diretório):</strong> <code>state</code>, <code>categories</code>, <code>functions</code>, <code>relations</code> e <code>history</code>. Campos obrigatórios bloqueados na Camada 1: ${esc(lockedNote)}. Permanecem estritamente reservados (vedados a este editor): competências regimentais (<code>PEOPLE_CADASTRAL_READ</code>, <code>MEMBERS_PRIVATE_AUDIT</code>, <code>MEMBERS_BINDING_MANAGE</code>, <code>MEMBERS_DISCIPLINE_EXECUTE</code>, <code>INSTITUTIONAL_BOARD_ENACT</code>, <code>INSTITUTIONAL_NORM_MANAGE</code>, <code>INSTITUTIONAL_PARAMETER_DECIDE</code>, <code>THEME_REGULARIZE_ADMIN</code>), acesso próprio (<code>SELF</code>), CPF completo, <code>rga</code> e <code>academicReference</code>.</span>
               <div class="geapa-perm-checks">${maskCheckboxes}</div>
             </div>
             <div class="geapa-perm-field geapa-perm-field--wide" data-cat-diff-host>${renderLiveCatalogDiff(chosenRoleKey, beforeMask, currentMask, baseRoleEntry?.scopes || [])}</div>
             <div class="geapa-perm-field">
               <label for="cat-prop-start">Início da vigência</label>
-              <input id="cat-prop-start" name="effectiveFrom" type="date" value="${esc(new Date().toISOString().slice(0, 10))}" required>
+              <input id="cat-prop-start" name="effectiveFrom" type="date" value="${esc(cuiabaDateIso(0))}" required>
             </div>
             <div class="geapa-perm-field">
               <label for="cat-prop-end">Fim da vigência</label>
-              <input id="cat-prop-end" name="expiresDate" type="date" value="${esc(new Date(Date.now() + 365 * 86400000).toISOString().slice(0, 10))}" required>
+              <input id="cat-prop-end" name="expiresDate" type="date" value="${esc(cuiabaDateIso(365))}" required>
             </div>
             <div class="geapa-perm-field">
               <label for="cat-prop-basis">Base normativa</label>
@@ -532,6 +539,8 @@ export function renderIndividualPermissionsPanel(opts: {
   selectedArea?: string;
   selectedCapability?: string;
   selectedMode?: string;
+  selectedRecipientKey?: string;
+  selectedGrantKind?: 'ADVISOR_DELEGATION' | 'ADDITIONAL_GRANT';
   recipientSearch?: string;
   activitySearch?: string;
 }): string {
@@ -551,8 +560,11 @@ export function renderIndividualPermissionsPanel(opts: {
         .map((r) => {
           const code = r.institutionalCode ? ` · ${r.institutionalCode}` : '';
           const end = r.endDate ? ` (até ${formatDatePtBr(r.endDate, '')})` : '';
-          const selected = opts.personId && r.personId === opts.personId ? ' selected' : '';
-          return `<option value="${esc(r.personId)}|${esc(r.functionId)}|${esc(r.boardId)}"${selected}>${esc(r.displayName)}${esc(code)} — ${esc(personLabel(r.roleKey))}${esc(end)}</option>`;
+          const key = `${r.personId}|${r.functionId}|${r.boardId}`;
+          const selected = opts.selectedRecipientKey
+            ? key === opts.selectedRecipientKey
+            : Boolean(opts.personId && r.personId === opts.personId);
+          return `<option value="${esc(key)}"${selected ? ' selected' : ''}>${esc(r.displayName)}${esc(code)} — ${esc(personLabel(r.roleKey))}${esc(end)}</option>`;
         })
         .join('')
     : '<option value="">Nenhum destinatário elegível carregado</option>';
@@ -664,9 +676,9 @@ export function renderIndividualPermissionsPanel(opts: {
       </div>
       <div class="geapa-perm-field">
         <label for="gi-kind">Natureza da concessão</label>
-        <select id="gi-kind" name="grantKind" required>
-          <option value="ADVISOR_DELEGATION">Delegação de assessoria</option>
-          <option value="ADDITIONAL_GRANT">Concessão adicional da Presidência</option>
+        <select id="gi-kind" name="grantKind" data-perm-kind-select required>
+          <option value="ADVISOR_DELEGATION"${opts.selectedGrantKind !== 'ADDITIONAL_GRANT' ? ' selected' : ''}>Delegação de assessoria</option>
+          <option value="ADDITIONAL_GRANT"${opts.selectedGrantKind === 'ADDITIONAL_GRANT' ? ' selected' : ''}>Concessão adicional da Presidência</option>
         </select>
       </div>
       <div class="geapa-perm-field">
@@ -686,7 +698,7 @@ export function renderIndividualPermissionsPanel(opts: {
       ${chosenModeObj.requiresResource || matchingResources.length ? `<div class="geapa-perm-field geapa-perm-field--wide"><label for="gi-resource">Recurso autorizado (título e data)</label><div class="geapa-perm-actions"><input id="gi-activity-search" type="search" value="${esc(opts.activitySearch || '')}" placeholder="Buscar atividade ou recurso" data-perm-activity-search-input><button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-activity-search-btn>${icon('search', 16)}<span>Buscar</span></button>${options.hasMoreActivities ? `<button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-activity-more><span>Carregar mais atividades</span></button>` : ''}</div><select id="gi-resource" name="resource"${chosenModeObj.requiresResource ? ' required' : ''}>${matchingResources.length ? matchingResources.map((r) => `<option value="${esc(r.resource)}">${esc(r.title)}${r.date ? ' — ' + esc(formatDatePtBr(r.date, '')) : ''}</option>`).join('') : '<option value="">Nenhum recurso elegível encontrado</option>'}</select></div>` : ''}
       <div class="geapa-perm-field">
         <label for="gi-expires">Prazo solicitado até</label>
-        <input id="gi-expires" name="expiresDate" type="date" value="${esc(new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10))}" required>
+        <input id="gi-expires" name="expiresDate" type="date" value="${esc(cuiabaDateIso(7))}" required>
       </div>
       <div class="geapa-perm-field">
         <label for="gi-approval">Referência a ato institucional</label>
@@ -698,6 +710,26 @@ export function renderIndividualPermissionsPanel(opts: {
         <label for="gi-reason">Justificativa institucional</label>
         <input id="gi-reason" name="reason" type="text" maxlength="300" placeholder="Descreva brevemente a finalidade desta permissão">
       </div>
+      ${(options.subdelegableGrants || []).length
+        ? `<div class="geapa-perm-field geapa-perm-field--wide">
+            <label for="gi-source-grant">Concessão de origem para repasse (opcional — PERM-15)</label>
+            <select id="gi-source-grant" name="sourceGrantId">
+              <option value="">Concessão direta pela função vigente (sem repasse)</option>
+              ${(options.subdelegableGrants || []).map((sg) => `<option value="${esc(sg.id)}">${esc(sg.id)} · ${esc(sg.capabilities.map(humanCapability).join(', '))} · até ${esc(formatDatePtBr(sg.expiresAt, '—'))}${sg.suspended ? ' (suspensa)' : ''}</option>`).join('')}
+            </select>
+          </div>`
+        : ''}
+      <div class="geapa-perm-field geapa-perm-field--wide">
+        <label class="geapa-perm-check-inline"><input type="checkbox" name="subdelegable" value="true"> Permitir repasse pelo responsável (subdelegação desabilitada por padrão)</label>
+      </div>
+      ${options.canIntervene
+        ? `<fieldset class="geapa-perm-field geapa-perm-field--wide geapa-record" data-presidential-intervention-box>
+            <legend>Intervenção Presidencial Formal (distinta de justificativa comum — PERM-04)</legend>
+            <label class="geapa-perm-check-inline"><input type="checkbox" name="formalPresidentialIntervention" value="true"> Registrar formalmente como intervenção presidencial excepcional na área</label>
+            <label for="gi-intervention-justification">Fundamentação específica da intervenção presidencial</label>
+            <textarea id="gi-intervention-justification" name="interventionJustification" rows="2" maxlength="500" placeholder="Obrigatória quando marcada a intervenção formal. Não substitui nem se confunde com o motivo comum acima."></textarea>
+          </fieldset>`
+        : ''}
       <div class="geapa-perm-actions geapa-perm-field--wide">
         <button type="submit" class="primary-button compact-button geapa-perm-btn"${capUnavailable ? ' disabled' : ''}>${icon('shield', 16)}<span>Gerar prévia de impacto</span></button>
       </div>
@@ -710,6 +742,75 @@ export function renderIndividualPermissionsPanel(opts: {
   </details>`;
 
   return detailSection('Consultar permissões individuais', toolbar + issueForm + body);
+}
+
+export function renderPresidencyTasksAndPreregPanel(opts: {
+  options: PermissionsReadOptions | null;
+  tasks: PresidencyTaskSummary[] | null;
+  drafts: PreregDraftSummary[] | null;
+  canAssign: boolean;
+}): string {
+  const parts: string[] = [];
+  if (opts.canAssign && opts.options) {
+    const recOpts = (opts.options.recipients || [])
+      .map((r) => `<option value="${esc(r.personId + '|' + r.functionId + '|' + r.boardId)}">${esc(r.displayName)}${r.institutionalCode ? ' (' + esc(r.institutionalCode) + ')' : ''} — ${esc(personLabel(r.roleKey))}</option>`)
+      .join('');
+    parts.push(
+      detailSection(
+        'Distribuir tarefa de apoio da Presidência (PERM-09)',
+        `<p class="geapa-detail-note">A tarefa organiza demandas operacionais de assessoria e <strong>nunca concede poderes presidenciais</strong>.</p>
+        <form class="geapa-perm-form" data-presidency-task-form>
+          <div class="geapa-perm-field geapa-perm-field--wide">
+            <label for="pt-assignee">Assessor ou destinatário</label>
+            <select id="pt-assignee" name="assigneeKey" required>${recOpts || '<option value="">Nenhum destinatário elegível</option>'}</select>
+          </div>
+          <div class="geapa-perm-field">
+            <label for="pt-title">Título da tarefa</label>
+            <input id="pt-title" name="title" type="text" minlength="5" maxlength="160" placeholder="Ex.: Consolidar pauta de acompanhamento" required>
+          </div>
+          <div class="geapa-perm-field">
+            <label for="pt-scope-ref">Referência de pauta ou demanda</label>
+            <input id="pt-scope-ref" name="scopeRef" type="text" minlength="3" maxlength="80" placeholder="Ex.: PAUTA_2026_12" required>
+          </div>
+          <div class="geapa-perm-actions geapa-perm-field--wide">
+            <button type="submit" class="primary-button compact-button geapa-perm-btn" data-pt-assign-submit>${icon('plus', 16)}<span>Atribuir tarefa de apoio</span></button>
+          </div>
+        </form>` +
+          ((opts.tasks || []).length
+            ? `<div class="geapa-record-grid">${(opts.tasks || []).map((tk) => `<article class="geapa-record" data-assigned-task="${esc(tk.taskId)}">
+                <div class="geapa-record-head">
+                  <h4>${esc(tk.title)}</h4>
+                  ${statusBadge(tk.status === 'ACKNOWLEDGED' ? 'Recebimento confirmado' : 'Aguardando confirmação', tk.status === 'ACKNOWLEDGED' ? 'completed' : 'pending')}
+                </div>
+                <p class="geapa-detail-note">Ref.: ${esc(tk.scopeRef)} · Poderes presidenciais: não</p>
+              </article>`).join('')}</div>`
+            : '')
+      )
+    );
+  }
+  if ((opts.drafts || []).length) {
+    parts.push(
+      detailSection(
+        'Pré-cadastros aguardando conferência do RH (PERM-19)',
+        `<div class="geapa-record-grid">${(opts.drafts || []).map((dr) => `<article class="geapa-record" data-admin-prereg="${esc(dr.draftId)}">
+          <div class="geapa-record-head">
+            <h4>${esc(dr.candidateDisplayName)}</h4>
+            ${statusBadge(dr.status === 'CONFIRMED_AWAITING_PRESIDENCY' ? 'Conferido — aguarda Presidência' : dr.status === 'RETURNED_FOR_REVISION' ? 'Devolvido' : 'Aguarda conferência', dr.status === 'CONFIRMED_AWAITING_PRESIDENCY' ? 'completed' : 'pending')}
+          </div>
+          <p class="geapa-detail-note">${esc(dr.candidateEmail)} · Curso: ${esc(dr.courseCode)} · Vínculo criado: não · Convite enviado: não</p>
+          <p>${esc(dr.notes)}</p>
+          ${dr.status !== 'CONFIRMED_AWAITING_PRESIDENCY' ? `<form class="geapa-perm-form" data-admin-prereg-review-form>
+            <input type="hidden" name="draftId" value="${esc(dr.draftId)}">
+            <input type="hidden" name="expectedRevision" value="${dr.revision}">
+            <div class="geapa-perm-field"><label for="apr-dec-${esc(dr.draftId)}">Decisão</label><select id="apr-dec-${esc(dr.draftId)}" name="decision"><option value="CONFIRM_FOR_PRESIDENCY">Confirmar e encaminhar à Presidência</option><option value="RETURN_FOR_REVISION">Devolver para ajuste</option></select></div>
+            <div class="geapa-perm-field geapa-perm-field--wide"><label for="apr-rsn-${esc(dr.draftId)}">Motivo</label><input id="apr-rsn-${esc(dr.draftId)}" name="reason" type="text" minlength="10" maxlength="300" required></div>
+            <div class="geapa-perm-actions geapa-perm-field--wide"><button type="submit" class="primary-button compact-button geapa-perm-btn" data-admin-prereg-review-btn="${esc(dr.draftId)}">${icon('checkCircle', 16)}<span>Registrar conferência</span></button></div>
+          </form>` : ''}
+        </article>`).join('')}</div>`
+      )
+    );
+  }
+  return parts.join('');
 }
 
 export function renderAdvisoriesPanel(opts: {
@@ -896,6 +997,8 @@ let lookupOpFilter = '';
 let selectedArea = '';
 let selectedCapability = '';
 let selectedMode = 'DATE';
+let selectedRecipientKey = '';
+let selectedGrantKind: 'ADVISOR_DELEGATION' | 'ADDITIONAL_GRANT' = 'ADVISOR_DELEGATION';
 let optionsRecipientSearch = '';
 let optionsActivitySearch = '';
 let catEditRoleKey = '';
@@ -905,6 +1008,8 @@ let loadedCatalog: PermissionsReadCatalog | null = null;
 let catalogError = '';
 let loadedGrants: PermissionGrantSummary[] | null = null;
 let loadedTransitions: AdvisoryTransitionSummary[] | null = null;
+let loadedTasks: PresidencyTaskSummary[] | null = null;
+let loadedPreregDrafts: PreregDraftSummary[] | null = null;
 let loadedHistory: PermissionsHistoryEvent[] | null = null;
 let historyFilter = '';
 let historyAreaFilter = '';
@@ -926,6 +1031,8 @@ function clear() {
   catalogError = '';
   loadedGrants = null;
   loadedTransitions = null;
+  loadedTasks = null;
+  loadedPreregDrafts = null;
   loadedHistory = null;
   historyCursor = null;
   historyHasMore = false;
@@ -933,6 +1040,8 @@ function clear() {
   pendingPreview = null;
   feedbackHtml = '';
   panelError = '';
+  selectedRecipientKey = '';
+  selectedGrantKind = 'ADVISOR_DELEGATION';
   clearTimeout(timer);
 }
 
@@ -988,11 +1097,20 @@ function paintWorkspace() {
       selectedArea,
       selectedCapability,
       selectedMode,
+      selectedRecipientKey,
+      selectedGrantKind,
       recipientSearch: optionsRecipientSearch,
       activitySearch: optionsActivitySearch
     });
   } else if (activeTab === 'assessorias') {
-    panelHtml = renderAdvisoriesPanel({ transitions: loadedTransitions, available, errorMessage: panelError });
+    panelHtml =
+      renderAdvisoriesPanel({ transitions: loadedTransitions, available, errorMessage: panelError }) +
+      renderPresidencyTasksAndPreregPanel({
+        options: loadedOptions,
+        tasks: loadedTasks,
+        drafts: loadedPreregDrafts,
+        canAssign: loadedOptions?.canAssignPresidencyTask === true
+      });
   } else {
     panelHtml = renderHistoryPanel({
       events: loadedHistory,
@@ -1073,6 +1191,21 @@ async function loadTabData(tab: AccessCatalogTabId) {
       const res = await client.read({ view: 'ADVISORIES' });
       if (epoch !== generation || !active()) return;
       loadedTransitions = res.transitions || [];
+      if (!loadedOptions) {
+        try {
+          loadedOptions = await client.read({ view: 'OPTIONS' });
+        } catch { /* optional */ }
+      }
+      if (loadedOptions?.canAssignPresidencyTask) {
+        try {
+          const tkRes = (await client.read({ view: 'PRESIDENCY_TASKS' })) as PermissionsReadPresidencyTasks;
+          loadedTasks = tkRes.tasks || [];
+        } catch { loadedTasks = []; }
+      }
+      try {
+        const drRes = (await client.read({ view: 'PREREG_DRAFTS' })) as PermissionsReadPreregDrafts;
+        loadedPreregDrafts = drRes.drafts || [];
+      } catch { loadedPreregDrafts = []; }
     } else if (tab === 'historico') {
       await loadHistoryPage(true);
     }
@@ -1299,9 +1432,18 @@ if (typeof document !== 'undefined') {
       const expiresDate = String(fd.get('expiresDate') || '').trim();
       const approvalRef = String(fd.get('approvalRef') || '').trim();
       const reason = String(fd.get('reason') || '').trim();
+      const sourceGrantId = String(fd.get('sourceGrantId') || '').trim();
+      const subdelegable = fd.get('subdelegable') === 'true';
+      const formalIntervention = fd.get('formalPresidentialIntervention') === 'true';
+      const interventionJustification = String(fd.get('interventionJustification') || '').trim();
       const expiresMs = expiresDate ? Date.parse(expiresDate + 'T23:59:59-04:00') : NaN;
       if (!granteePersonId || !granteeFunctionId || !boardId || !Number.isFinite(expiresMs) || expiresMs <= Date.now()) {
         feedbackHtml = callout({ tone: 'pending', message: 'Selecione um destinatário elegível e uma data futura válida.', role: 'alert' });
+        paintWorkspace();
+        return;
+      }
+      if (formalIntervention && interventionJustification.length < 10) {
+        feedbackHtml = callout({ tone: 'pending', message: 'Informe a fundamentação específica da intervenção presidencial formal (mínimo 10 caracteres).', role: 'alert' });
         paintWorkspace();
         return;
       }
@@ -1316,11 +1458,19 @@ if (typeof document !== 'undefined') {
         scopeKeys: [targetAreaScopeKey],
         targetAreaScopeKey,
         capabilities: [capability],
-        subdelegable: false,
+        subdelegable,
         grantScopeMode,
         expiresAt: expiresMs,
         singleUse: grantScopeMode === 'SINGLE_USE'
       };
+      if (sourceGrantId) payload.sourceGrantId = sourceGrantId;
+      if (formalIntervention) {
+        payload.presidentialIntervention = {
+          justification: interventionJustification,
+          areaScopeKey: targetAreaScopeKey,
+          basis: approvalRef || 'Estatuto e Regimento vigente'
+        };
+      }
       if (scopeRef) payload.scopeRef = scopeRef;
       if (reason) payload.reason = reason;
       if (resource) {
@@ -1428,6 +1578,47 @@ if (typeof document !== 'undefined') {
       paintWorkspace();
       return;
     }
+    if (e.target.matches('[data-presidency-task-form]')) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      const [assigneePersonId = '', assigneeFunctionId = '', boardId = ''] = String(fd.get('assigneeKey') || '').split('|');
+      try {
+        const prev = await client.preview({
+          action: 'PRESIDENCY_TASK_ASSIGN',
+          taskId: makeInternalId('TK'),
+          boardId: boardId || loadedOptions?.selectedBoardId || 'DIR-001',
+          assigneePersonId,
+          assigneeFunctionId,
+          title: String(fd.get('title') || '').trim(),
+          scopeRef: String(fd.get('scopeRef') || '').trim()
+        });
+        pendingPreview = { preview: prev, summary: 'Atribuição de tarefa de apoio (não concede poderes presidenciais).' };
+        feedbackHtml = '';
+      } catch (err) {
+        feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+      }
+      paintWorkspace();
+      return;
+    }
+    if (e.target.matches('[data-admin-prereg-review-form]')) {
+      e.preventDefault();
+      const fd = new FormData(e.target);
+      try {
+        const prev = await client.preview({
+          action: 'PREREG_DRAFT_REVIEW',
+          draftId: String(fd.get('draftId') || '').trim(),
+          expectedRevision: Number(fd.get('expectedRevision') || '0'),
+          decision: String(fd.get('decision') || 'CONFIRM_FOR_PRESIDENCY'),
+          reason: String(fd.get('reason') || '').trim()
+        });
+        pendingPreview = { preview: prev, summary: 'Conferência do pré-cadastro pelo RH (aprovação presidencial permanece separada).' };
+        feedbackHtml = '';
+      } catch (err) {
+        feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+      }
+      paintWorkspace();
+      return;
+    }
     if (e.target.matches('[data-perm-history-filter]')) {
       e.preventDefault();
       const fd = new FormData(e.target);
@@ -1516,6 +1707,16 @@ if (typeof document !== 'undefined') {
       selectedMode = e.target.value;
       pendingPreview = null;
       paintWorkspace();
+      return;
+    }
+    if (e.target.matches('#gi-recipient')) {
+      selectedRecipientKey = e.target.value;
+      pendingPreview = null;
+      return;
+    }
+    if (e.target.matches('#gi-kind')) {
+      selectedGrantKind = e.target.value === 'ADDITIONAL_GRANT' ? 'ADDITIONAL_GRANT' : 'ADVISOR_DELEGATION';
+      pendingPreview = null;
     }
   });
 }

@@ -4603,6 +4603,10 @@ body:has([data-axis-public]) #session-retry,
   .geapa-perm-field input:not([type="checkbox"]),
   .geapa-perm-field select,
   .geapa-perm-field textarea {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     min-height: 44px;
     padding: var(--geapa-space-2) var(--geapa-space-3);
     border: 1px solid var(--geapa-border-control);
@@ -4632,6 +4636,22 @@ body:has([data-axis-public]) #session-retry,
   }
 
   .geapa-perm-checks input[type="checkbox"] {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: 0 0 auto;
+    margin: 0;
+  }
+
+  .geapa-perm-check-inline {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--geapa-space-2);
+    min-height: 44px;
+    color: var(--geapa-text-primary);
+    cursor: pointer;
+  }
+
+  .geapa-perm-check-inline input[type="checkbox"] {
     width: 1.125rem;
     height: 1.125rem;
     flex: 0 0 auto;

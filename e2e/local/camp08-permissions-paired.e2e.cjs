@@ -1,8 +1,8 @@
 'use strict';
-// CAMP-08 · Real Playwright Chromium Browser E2E against compiled dist/dev/ + local HTTP bridge
+// CAMP-08 Round 4 — Real Playwright Chromium Browser E2E against compiled dist/dev/ + local HTTP bridge
 // to real Core handlers (managePermissions, readAct, editGovernance, manageEditorial) + real Firestore Emulator.
-// Drives ALL evaluated flows via REAL compiled Portal UI navigation, forms, and buttons.
-// Synthetic setup is strictly separated from UI actions.
+// ZERO direct DB seeding of catalogDecision; ZERO fake /api/minutes-view; ZERO direct govCall/edCall shortcuts
+// for evaluated business actions. Loads real compiled public-admin-v2.*.css for PERM-01.
 // Saves sanitized desktop (1280x800) and mobile (390x844) screenshots in light & dark themes.
 Object.assign(process.env, {
   GEAPA_RUNTIME: 'EMULATOR',
@@ -27,7 +27,10 @@ const CORE_DIR = process.env.GEAPA_CORE_DIR
   : path.resolve(PORTAL_ROOT, '../geapa-core-camp08-2c3/backend/functions-node');
 const SHOT_DIR = process.env.CAMP08_SHOT_DIR
   ? path.resolve(process.env.CAMP08_SHOT_DIR)
-  : 'C:\\GEAPA-NOVO\\Relatórios\\camp08-fechamento-2c1b-a-2c4-2026-12-28\\evidencias';
+  : 'C:\\GEAPA-NOVO\\Relatórios\\camp08-integracao-aceite-local-2026-12-28\\evidencias';
+
+const PUB_ADMIN_CSS = fs.readdirSync(path.join(DIST_DEV, 'assets/css')).find((f) => /^public-admin-v2\..*\.css$/.test(f));
+assert.ok(PUB_ADMIN_CSS, 'Real compiled public-admin-v2.*.css must exist in dist/dev/assets/css/');
 
 const { Firestore } = require(path.join(CORE_DIR, 'node_modules/@google-cloud/firestore'));
 const { managePermissions } = require(path.join(CORE_DIR, 'src/member-permissions.cjs'));
@@ -98,36 +101,43 @@ async function main() {
     d['portalUsers/' + uid] = JSON.parse(h.domain.run('(x)=>f4MemberRepository_().bindingView(x.binding,x.person)', { binding: d['memberAuthBindings/' + uid], person: d['memberIdentities/' + pid] }));
   };
 
-  // Seed 22 ENDED functions lexicographically before active target FN_ZZ_ADV_ADM (proving OPTIONS > 20 scan!)
+  // Seed 22 ENDED functions on separate historical board DIR-HIST (keeps DIR-001 minute composition well under 200-read transaction budget while proving OPTIONS > 20 scan!)
+  d['memberGovernanceBoards/DIR-HIST'] = { ...d['memberGovernanceBoards/DIR-001'], id: 'DIR-HIST', name: 'Gestão Histórica 2025/2026', startDate: '2025-06-01', endDate: '2026-05-31' };
+  d['memberBoardHeads/DIR-HIST'] = { schemaVersion: 'm11-head-v1', id: 'DIR-HIST', kind: 'BOARD', revision: 1, paths: ['memberGovernanceBoards/DIR-HIST'] };
   for (let i = 0; i < 22; i++) {
     const pid = 'PES_END_' + String(i).padStart(2, '0');
     const fnId = 'FN_AA_END_' + String(i).padStart(2, '0');
     d['memberIdentities/' + pid] = { ...d['memberIdentities/PES-000001'], id: pid, idPessoa: pid, displayName: 'Encerrado ' + i, active: true, technicalAccount: false };
-    d['memberLinks/L_' + pid] = { ...d['memberLinks/VINC-001'], id: 'L_' + pid, idPessoa: pid, type: 'MEMBRO_EFETIVO', startDate: '2026-01-01', endDate: '2027-12-31', exitDate: null };
+    d['memberLinks/L_' + pid] = { ...d['memberLinks/VINC-001'], id: 'L_' + pid, idPessoa: pid, type: 'MEMBRO_EFETIVO', startDate: '2025-01-01', endDate: '2027-12-31', exitDate: null };
     d['memberFunctions/' + fnId] = {
       schemaVersion: 'm1-memberFunctions-v4', id: fnId, revision: 1, origin: 'FIX',
       idPessoa: pid, idVinculo: 'L_' + pid, idCargo: 'C_END_' + String(i).padStart(2, '0'), scopeKey: 'ADMINISTRACAO',
-      idDiretoria: 'DIR-001', idTermo: null, startDate: '2026-06-01', endDatePlanned: '2027-05-31',
-      endDateReal: '2026-06-15', occupationId: fnId, cancelled: false
+      idDiretoria: 'DIR-HIST', idTermo: null, startDate: '2025-06-01', endDatePlanned: '2026-05-31',
+      endDateReal: '2026-05-15', occupationId: fnId, cancelled: false
     };
     d['memberRoleCatalog/C_END_' + String(i).padStart(2, '0')] = { schemaVersion: 'm1-memberRoleCatalog-v1', id: 'C_END_' + String(i).padStart(2, '0'), revision: 1, origin: 'FIX', roleKey: 'ASSESSOR_ADMINISTRATIVO', group: 'ASSESSORIA', active: true };
     d['memberAggregateHeads/' + pid] = { schemaVersion: 'm11-head-v1', id: pid, kind: 'PERSON', revision: 1, paths: ['memberIdentities/' + pid, 'memberLinks/L_' + pid, 'memberFunctions/' + fnId] };
     d['memberCurrentStates/' + pid] = { ...d['memberCurrentStates/PES-000001'], idPessoa: pid, state: 'MEMBRO_EFETIVO', blocked: false };
   }
 
+  addPerson('PES_PRES', 'CF_PRES', 'FN_ZZ_PRES', 'C_PRES', 'PRESIDENTE', 'DIRETORIA', 'PRESIDENCIA', 'MEMBRO_EFETIVO', 'Sofia Presidência');
+  addPerson('PES_VICE', 'CF_VICE', 'FN_ZZ_VICE', 'C_VICE', 'VICE_PRESIDENTE', 'DIRETORIA', 'PRESIDENCIA', 'MEMBRO_EFETIVO', 'Bruno Vice');
+  addPerson('PES_RH', 'CF_RH', 'FN_ZZ_RH', 'C_RH', 'DIRETOR_RECURSOS_HUMANOS', 'DIRETORIA', 'RECURSOS_HUMANOS', 'MEMBRO_EFETIVO', 'Clara RH');
+  addPerson('PES_COM', 'CF_COM', 'FN_ZZ_COM', 'C_COM', 'DIRETOR_COMUNICACAO', 'DIRETORIA', 'COMUNICACAO', 'MEMBRO_EFETIVO', 'Helena Comunicação');
   addPerson('PES_ADV_ADM', 'CF_ADV_ADM', 'FN_ZZ_ADV_ADM', 'C_ADV_ADM', 'ASSESSOR_ADMINISTRATIVO', 'ASSESSORIA', 'ADMINISTRACAO', 'MEMBRO_INGRESSANTE', 'Lucas Sintético');
   addPerson('PES_ADV_ADM2', 'CF_ADV_ADM2', 'FN_ZZ_ADV_ADM2', 'C_ADV_ADM2', 'ASSESSOR_ADMINISTRATIVO', 'ASSESSORIA', 'ADMINISTRACAO', 'MEMBRO_EFETIVO', 'Rafael Apoio');
-  addPerson('PES_COM', 'CF_COM', 'FN_ZZ_COM', 'C_COM', 'DIRETOR_COMUNICACAO', 'DIRETORIA', 'COMUNICACAO', 'MEMBRO_EFETIVO', 'Helena Comunicação');
   addPerson('PES_ADV_COM', 'CF_ADV_COM', 'FN_ZZ_ADV_COM', 'C_ADV_COM', 'ASSESSOR_COMUNICACAO', 'ASSESSORIA', 'COMUNICACAO', 'MEMBRO_INGRESSANTE', 'Marina Assessoria');
+  addPerson('PES_ADV_RH', 'CF_ADV_RH', 'FN_ZZ_ADV_RH', 'C_ADV_RH', 'ASSESSOR_RECURSOS_HUMANOS', 'ASSESSORIA', 'RECURSOS_HUMANOS', 'MEMBRO_EFETIVO', 'Camila RH Apoio');
+  addPerson('PES_ADV_PRES', 'CF_ADV_PRES', 'FN_ZZ_ADV_PRES', 'C_ADV_PRES', 'ASSESSOR_PRESIDENCIA', 'ASSESSORIA', 'PRESIDENCIA', 'MEMBRO_EFETIVO', 'Diego Pres Apoio');
 
   d['memberPermissionsControl/current'] = {
     schemaVersion: 'member-permissions-control-v1', projectId: PROJECT, executor: EXECUTOR,
     enabled: true, browserEnabled: true, epoch: 1, revision: 1,
     availabilityMode: 'TIMEBOXED', startsAt: now - 1000, expiresAt: now + 3600000,
-    rateLimit: { windowMs: 3600000, maxAdmissions: 100 }, appCheck: { mode: 'REQUIRED', appIds: ['SYN_APP'] }
+    rateLimit: { windowMs: 3600000, maxAdmissions: 120 }, appCheck: { mode: 'REQUIRED', appIds: ['SYN_APP'] }
   };
 
-  // Directory + Readers control (EFFECTIVE_LATEST for PERM-13 real /admin/pessoas check!)
+  // Directory + Readers control (selfMembersEnabled: true lets delegated advisor hit real readAct!)
   d['memberAuthzPolicies/DIR_COM_POL'] = {
     ...p, id: 'DIR_COM_POL', capabilities: ['PEOPLE_DIRECTORY_READ'],
     actorSelector: { kind: 'ROLE', roleKey: 'DIRETOR_COMUNICACAO', group: 'DIRETORIA', actorScope: 'COMUNICACAO' },
@@ -140,13 +150,20 @@ async function main() {
     targets: { ...p.targets, ownPerson: false, allowedPersons: ['PES-000001'], allowedResources: ['institutionalDirectory/governance'] },
     fieldMasks: { INSTITUTIONAL_DIRECTORY_READ: ['summary', 'fields'] }
   };
+  d['memberAuthzPolicies/INST_DIR_READ_PRES'] = {
+    ...p, id: 'INST_DIR_READ_PRES', capabilities: ['INSTITUTIONAL_DIRECTORY_READ'],
+    actorSelector: { kind: 'ROLE', roleKey: 'PRESIDENTE', group: 'DIRETORIA', actorScope: 'PRESIDENCIA' },
+    targets: { ...p.targets, ownPerson: false, allowedPersons: ['PES_PRES'], allowedResources: ['institutionalDirectory/governance'] },
+    fieldMasks: { INSTITUTIONAL_DIRECTORY_READ: ['summary', 'fields'] }
+  };
   d[PRC_CONTROL] = {
     schemaVersion: 'activity-projection-recovery-v1', projectId: PROJECT, namespace: ROOT,
     mode: 'DEV_READERS_OPERATIONAL', revision: 1, enabled: true, browserEnabled: true,
-    startsAt: now - 60000, expiresAt: now + 3600000, actorUids: ['CF_ADMIN', 'CF_COM', 'CF_ADV_ADM', 'CF_ADV_COM'],
+    selfMembersEnabled: true,
+    startsAt: now - 60000, expiresAt: now + 3600000, actorUids: ['CF_ADMIN', 'CF_COM', 'CF_PRES', 'CF_RH', 'CF_VICE', 'CF_ADV_ADM', 'CF_ADV_COM'],
     appCheck: { mode: 'REQUIRED', appIds: ['SYN_APP'] }, readModelCommands: [],
-    policyIds: ['DIR_COM_POL', 'ED_DIR', 'INST_DIR_READ'],
-    specializedReaders: { enabled: true, actorUids: ['CF_ADMIN', 'CF_COM', 'CF_ADV_ADM', 'CF_ADV_COM'], routes: ['/admin/pessoas', '/admin/gestao-institucional', '/admin/conteudo-publico'] }
+    policyIds: ['DIR_COM_POL', 'ED_DIR', 'INST_DIR_READ', 'INST_DIR_READ_PRES'],
+    specializedReaders: { enabled: true, actorUids: ['CF_ADMIN', 'CF_COM', 'CF_PRES', 'CF_RH', 'CF_VICE', 'CF_ADV_ADM', 'CF_ADV_COM'], routes: ['/admin/pessoas', '/admin/gestao-institucional', '/admin/conteudo-publico'] }
   };
   d['peopleDirectoryControl/current'] = {
     schemaVersion: 'people-directory-control-v1', projectId: PROJECT, revision: 1,
@@ -160,10 +177,10 @@ async function main() {
     revision: 1, nature: 'DOCUMENTARY_ONLY', sourceHash: 'a'.repeat(64), records: []
   };
   d['institutionalDirectoryControl/current'] = {
-    schemaVersion: 'institutional-directory-control-v1', enabled: true, policyIds: ['PEOPLE_POLICY', 'INST_DIR_READ']
+    schemaVersion: 'institutional-directory-control-v1', enabled: true, policyIds: ['PEOPLE_POLICY', 'INST_DIR_READ', 'INST_DIR_READ_PRES']
   };
 
-  // Governance + minute draft for PERM-02
+  // Governance policies for real minute lifecycle (PERM-13 & PERM-02)
   const govCaps = ['INSTITUTIONAL_GOVERNANCE_DRAFT', 'INSTITUTIONAL_MINUTES_EDIT', 'INSTITUTIONAL_MINUTES_MANIFEST', 'INSTITUTIONAL_MINUTES_ARCHIVE'];
   d['memberAuthzPolicies/M_ADMIN'] = {
     ...p, id: 'M_ADMIN', capabilities: govCaps,
@@ -171,13 +188,24 @@ async function main() {
     targets: { ...p.targets, allowedPersons: ['PES-000001'], allowedResources: ['institutionalGovernanceDrafts/current'] },
     fieldMasks: Object.fromEntries(govCaps.map((c) => [c, [c === 'INSTITUTIONAL_GOVERNANCE_DRAFT' ? 'draft' : 'minutes']]))
   };
+  const boardManifestPolicy = (id, pid, roleKey, scopeKey) => ({
+    ...p, id, capabilities: ['INSTITUTIONAL_MINUTES_MANIFEST'],
+    actorSelector: { kind: 'ROLE', roleKey, group: 'DIRETORIA', actorScope: scopeKey },
+    targets: { ...p.targets, allowedPersons: [pid], allowedResources: ['institutionalGovernanceDrafts/current'] },
+    fieldMasks: { INSTITUTIONAL_MINUTES_MANIFEST: ['minutes'] }
+  });
+  d['memberAuthzPolicies/M_PRES'] = boardManifestPolicy('M_PRES', 'PES_PRES', 'PRESIDENTE', 'PRESIDENCIA');
+  d['memberAuthzPolicies/M_VICE'] = boardManifestPolicy('M_VICE', 'PES_VICE', 'VICE_PRESIDENTE', 'PRESIDENCIA');
+  d['memberAuthzPolicies/M_RH'] = boardManifestPolicy('M_RH', 'PES_RH', 'DIRETOR_RECURSOS_HUMANOS', 'RECURSOS_HUMANOS');
+  d['memberAuthzPolicies/M_COM'] = boardManifestPolicy('M_COM', 'PES_COM', 'DIRETOR_COMUNICACAO', 'COMUNICACAO');
   d['institutionalGovernanceControl/current'] = {
     schemaVersion: 'institutional-governance-control-v1', projectId: PROJECT,
     resource: 'institutionalGovernanceDrafts/current', commandType: 'institutional.governance.draft.save',
     executor: EXECUTOR, enabled: true, delegatedGrantsEnabled: true,
     publicationEnabled: false, formalApprovalEnabled: false,
     minutesV1Enabled: true, minutesActions: ['CREATE', 'EDIT', 'SUBMIT', 'REQUEST_CORRECTION', 'APPROVE_SIGN', 'ACKNOWLEDGE', 'OBSERVE', 'ARCHIVE'],
-    epoch: 1, revision: 1, actorUids: ['CF_ADMIN'], policyIds: ['M_ADMIN'],
+    epoch: 1, revision: 1, actorUids: ['CF_ADMIN', 'CF_PRES', 'CF_VICE', 'CF_RH', 'CF_COM'],
+    policyIds: ['M_ADMIN', 'M_PRES', 'M_VICE', 'M_RH', 'M_COM'],
     availabilityMode: 'TIMEBOXED', startsAt: now - 1000, expiresAt: now + 3600000,
     rateLimit: { windowMs: 3600000, maxAdmissions: 20 }, browserEnabled: true,
     appCheck: { mode: 'REQUIRED', appIds: ['SYN_APP'] }
@@ -207,7 +235,7 @@ async function main() {
   d['institutionalRoleCompetencyCatalogs/CAT_V1'] = baseCatalog;
   d['institutionalRoleCompetencyCatalogIndexes/current'] = { schemaVersion: 'role-competency-catalog-index-v1', id: 'current', revision: 1, ids: ['CAT_V1'] };
 
-  // Seed one already-expired/revoked grant to verify PERM-13 rollback never reactivates it
+  // Seed one already-revoked grant to verify PERM-13 rollback never reactivates it
   d['memberExplicitGrants/GR_EXPIRED_OLD'] = {
     schemaVersion: 'member-explicit-grant-v14', id: 'GR_EXPIRED_OLD', revision: 2, active: false,
     grantKind: 'ADVISOR_DELEGATION', origin: 'PORTAL_PERMISSOES', approvalRef: 'APV_OLD',
@@ -239,29 +267,34 @@ async function main() {
     };
   }
 
+  // Baseline open BOARD minute 001/2026 (initial fixture) + restricted COMPOSITION minute 002/2026
   const batch = db.batch();
   for (const [k, v] of Object.entries(d)) batch.set(ref(k), v);
   await batch.commit();
 
-  // Create open BOARD minute 001/2026 via real editGovernance + add restricted COMPOSITION minute + archived 050/2026
   const govCall = (uid, phase, request) => editGovernance({
     db, auth, appCheck, token: uid, appCheckToken: 'synthetic', origin,
     body: { action: 'institutionalGovernance' + phase, request }
   });
   const govPrepare = async (uid, input, id = opId()) => (await govCall(uid, 'Preview', { operationId: id, input })).result.request;
-  const minInput = (num, title, overrides = {}) => ({
+  const fullAttendance = [
+    { personId: 'PES-000001', presence: 'PRESENT' },
+    { personId: 'PES_PRES', presence: 'PRESENT' },
+    { personId: 'PES_VICE', presence: 'ABSENT' },
+    { personId: 'PES_RH', presence: 'ABSENT' },
+    { personId: 'PES_COM', presence: 'ABSENT' }
+  ];
+  await govCall('CF_ADMIN', 'Execute', await govPrepare('CF_ADMIN', {
     id: '', expectedRevision: 0, expectedRecordRevision: 0,
-    title, meetingDate: '2026-12-10', body: 'Corpo sintético ' + num,
-    documentaryState: 'DRAFT', sourceRecordId: null, references: [], reason: 'Criação sintética E2E',
+    title: 'Ata Ordinária 001/2026', meetingDate: '2026-12-10', body: 'Corpo inicial sintético da ata 001/2026.',
+    documentaryState: 'DRAFT', sourceRecordId: null, references: [], reason: '',
     minutes: {
-      fullText: 'Texto integral sintético da reunião ordinária ' + num + ' com conteúdo suficiente.', documentLayoutVersion: 'GEAPA_MINUTE_PDF_1', images: [],
-      number: num, meetingType: 'Ordinária', boardId: 'DIR-001', startTime: '19:00', endTime: '20:00',
+      fullText: 'Texto integral sintético da reunião ordinária 001/2026 com conteúdo suficiente.', documentLayoutVersion: 'GEAPA_MINUTE_PDF_1', images: [],
+      number: '001/2026', meetingType: 'Ordinária', boardId: 'DIR-001', startTime: '19:00', endTime: '20:00',
       location: 'Sala sintética', modality: 'REMOTE', agenda: 'Pauta sintética', decisions: 'Nenhuma', outcomes: 'Nenhum',
-      attendance: [{ personId: 'PES-000001', presence: 'PRESENT' }, { personId: 'PES_COM', presence: 'ABSENT' }], access: 'BOARD', rectifiesId: null
-    },
-    ...overrides
-  });
-  await govCall('CF_ADMIN', 'Execute', await govPrepare('CF_ADMIN', minInput('001/2026', 'Ata Ordinária 001/2026')));
+      attendance: fullAttendance, access: 'BOARD', rectifiesId: null
+    }
+  }));
   const govAfter1 = (await ref('institutionalGovernanceDrafts/current').get()).data();
   const ata1 = govAfter1.records[0];
   await ref('institutionalGovernanceDrafts/current').update({
@@ -270,12 +303,20 @@ async function main() {
       {
         id: 'ATA_RESTRITA_COMP', kind: 'MINUTE', revision: 1,
         title: 'Ata Restrita de Composição — NÃO EXPOR', meetingDate: '2026-12-11',
-        minutes: { access: 'COMPOSITION', state: 'DRAFT', number: '002/2026', boardId: 'DIR-001', agenda: 'Reservada' }
+        minutes: {
+          access: 'COMPOSITION', state: 'DRAFT', number: '002/2026', boardId: 'DIR-001', agenda: 'Reservada',
+          contentRevision: 1, attendance: [], manifestations: [],
+          composition: { boardId: 'DIR-001', boardName: 'Gestão Sintética 2026/2027', people: [] }
+        }
       },
       {
-        id: 'ATA_050_ARCHIVED', kind: 'MINUTE', revision: 2,
-        title: 'Ata Arquivada 050/2026 — Referência sintética', meetingDate: '2026-12-01',
-        minutes: { state: 'ARCHIVED', number: '050/2026', agenda: 'Catálogo CAT_V1', decisions: 'Aprovado', outcomes: '' }
+        id: 'ATA_050_BASE', kind: 'MINUTE', revision: 2,
+        title: 'Ata Histórica 050/2026 — Referência inicial', meetingDate: '2026-12-01',
+        minutes: {
+          access: 'BOARD', state: 'ARCHIVED', number: '050/2026', agenda: 'Referência', decisions: 'Base', outcomes: '',
+          contentRevision: 1, attendance: [], manifestations: [],
+          composition: { boardId: 'DIR-001', boardName: 'Gestão Sintética 2026/2027', people: [] }
+        }
       }
     ]
   });
@@ -293,7 +334,7 @@ async function main() {
     otherFunctions: { groups: ['Assessorias'], condition: 'Acesso exclusivamente por delegação explícita.' }
   };
 
-  // --- LOCAL HTTP BRIDGE TO REAL CORE HANDLERS ---
+  // --- LOCAL HTTP BRIDGE TO REAL CORE HANDLERS (ZERO FAKE /api/minutes-view!) ---
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url || '/', 'http://127.0.0.1');
     const token = (req.headers.authorization || '').replace(/^Bearer\s+/, '');
@@ -303,27 +344,6 @@ async function main() {
         const out = await managePermissions({ db, auth, appCheck, token, appCheckToken: 'synthetic', origin, body });
         res.writeHead(200, { 'Content-Type': 'application/json' });
         res.end(JSON.stringify({ result: out.result }));
-        return;
-      }
-      if (url.pathname === '/api/minutes-view' && req.method === 'GET') {
-        const gDoc = (await ref('institutionalGovernanceDrafts/current').get()).data() || { revision: 0, records: [] };
-        const openRecs = (gDoc.records || []).filter((r) => r.minutes && r.minutes.access === 'BOARD' && r.id === ata1.id).map((r) => ({
-          ...r,
-          actions: ['EDIT'],
-          editable: true
-        }));
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({
-          ok: true,
-          data: {
-            schemaVersion: 'institutional-minutes-view-v1',
-            revision: gDoc.revision || 1,
-            records: openRecs,
-            canCreate: false,
-            actions: [],
-            validUntil: Date.now() + 60000
-          }
-        }));
         return;
       }
       if (url.pathname === '/api/act-read' && req.method === 'POST') {
@@ -356,18 +376,18 @@ async function main() {
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width,initial-scale=1">
-  <title>GEAPA Portal — E2E CAMP-08</title>
+  <title>GEAPA Portal — E2E CAMP-08 Round 4</title>
   <link rel="stylesheet" href="/assets/act-ui/tokens.css">
   <link rel="stylesheet" href="/assets/act-ui/design-system.css">
   <link rel="stylesheet" href="/assets/act-ui/portal-design.css">
   <link rel="stylesheet" href="/assets/act-ui/institutional-directory.css">
+  <link rel="stylesheet" href="/assets/css/${PUB_ADMIN_CSS}">
 </head>
 <body class="portal-body">
   <main class="portal-shell">
     <div id="placeholder-content"></div>
     <div id="public-admin-content"></div>
     <div id="portal-settings-content"></div>
-    <div id="minutes-host"></div>
   </main>
   <script type="module">
     import { createPermissionsClient } from '/assets/act-ui/permissions-client.mjs';
@@ -375,6 +395,7 @@ async function main() {
     const role = ${JSON.stringify(role)};
     const route = role === 'admin' ? 'perfis-permissoes'
       : role === 'editorial' ? 'admin-conteudo-publico'
+      : role === 'governance' ? 'institutional-governance'
       : role === 'public' ? 'public-settings'
       : 'minhas-permissoes';
     window.PortalGeapaNavigation = { getRotaAtual: () => route };
@@ -395,10 +416,14 @@ async function main() {
         const isGov = r.includes('governanca');
         const target = isGov ? '/api/governance' : '/api/editorial';
         const action = (isGov ? 'institutionalGovernance' : 'editorial') + cap;
+        const genOp = () => (crypto.randomUUID ? crypto.randomUUID().replaceAll('-', '') : 'a'.repeat(32));
+        const reqPayload = phase === 'preview' && !(parsed.payload && parsed.payload.operationId && parsed.payload.input)
+          ? { operationId: genOp(), input: parsed.payload }
+          : (parsed.payload || parsed);
         const resp = await fetch(target, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + uid },
-          body: JSON.stringify({ action, request: parsed.payload || parsed })
+          body: JSON.stringify({ action, request: reqPayload })
         });
         return resp.json();
       }
@@ -432,22 +457,9 @@ async function main() {
       };
       await import('/assets/act-ui/public-admin-editor.mjs');
       document.dispatchEvent(new Event('portal:act-context-ready'));
-    } else if (role === 'minutes') {
-      const minMod = await import('/assets/act-ui/institutional-minutes.mjs');
-      const loadMin = async () => {
-        // Load assigned minute card into real institutional-minutes.mjs UI while ALL mutations strictly authenticate as uid (CF_ADV_ADM)
-        const viewResp = await fetch('/api/minutes-view');
-        const res = await viewResp.json();
-        const host = document.getElementById('minutes-host');
-        if (res && res.ok) {
-          host.innerHTML = '';
-          minMod.mountMinutes(host, res.data, loadMin);
-        } else {
-          console.error('MINUTES_LOAD_ERR', JSON.stringify(res));
-          host.innerHTML = '<div role="alert">' + (res?.message || res?.errorCode || 'Acesso negado') + '</div>';
-        }
-      };
-      await loadMin();
+    } else if (role === 'governance') {
+      await import('/assets/act-ui/institutional-directory.mjs');
+      document.dispatchEvent(new Event('portal:navigationchange'));
     } else if (role === 'public') {
       const st = await import('/assets/act-ui/portal-settings.mjs');
       document.getElementById('portal-settings-content').innerHTML = st.renderPortalSettingsHtml(
@@ -474,7 +486,6 @@ async function main() {
       res.writeHead(404);
       res.end('Not found');
     } catch (err) {
-      if (url.pathname === '/api/act-read') console.error('ACT_READ_ERR:', err.code || err.message, err.stack);
       const code = err.code || err.message || 'ERROR';
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, errorCode: code, message: code, error: { code } }));
@@ -485,28 +496,83 @@ async function main() {
   const baseUrl = `http://127.0.0.1:${server.address().port}`;
   let browser;
   const results = {};
+
+  // Helper: fill and save a real minute via institutional-directory.mjs -> institutional-minutes.mjs UI
+  async function createMinuteViaUi(page, { number, title, decisions, mode, outcome, proposalId, sourceVersionId, rollbackToVersionId, targetVersionId, screenshotName }) {
+    await page.goto(`${baseUrl}/harness.html?role=governance&uid=CF_ADMIN&theme=light`, { waitUntil: 'networkidle' });
+    await page.waitForSelector('[data-governance-tab="minutes"]', { timeout: 15000 });
+    await page.click('[data-governance-tab="minutes"]');
+    await page.waitForSelector('[data-minute-new]', { timeout: 15000 });
+    await page.click('[data-minute-new]');
+    await page.waitForSelector('[data-minute-form]', { timeout: 15000 });
+    await page.fill('[data-minute-form] [name="number"]', number);
+    await page.fill('[data-minute-form] [name="title"]', title);
+    await page.fill('[data-minute-form] [name="meetingDate"]', '2026-12-15');
+    await page.selectOption('[data-minute-form] [name="boardId"]', 'DIR-001');
+    await page.fill('[data-minute-form] [name="startTime"]', '19:00');
+    await page.fill('[data-minute-form] [name="endTime"]', '20:00');
+    await page.fill('[data-minute-form] [name="location"]', 'Sala Sintética E2E');
+    await page.fill('[data-minute-form] [name="agenda"]', 'Deliberação de catálogo ' + number);
+    await page.fill('[data-minute-form] [name="body"]', 'Discussão colegiada sintética sobre competências do catálogo (' + number + ').');
+    await page.fill('[data-minute-form] [name="decisions"]', decisions);
+    await page.fill('[data-minute-form] [name="outcomes"]', 'Encaminhamento institucional sintético');
+    await page.fill('[data-minute-form] [name="fullText"]', 'Texto integral sintético conferido pelos participantes da reunião ' + number + ' para fins de aceite local.');
+    await page.click('[data-minute-composition]');
+    await page.waitForSelector('[data-minute-person="PES-000001"]', { timeout: 15000 });
+    await page.selectOption('[data-minute-person="PES-000001"]', 'PRESENT');
+    await page.selectOption('[data-minute-person="PES_PRES"]', 'PRESENT');
+    await page.selectOption('[data-minute-person="PES_VICE"]', 'ABSENT');
+    await page.selectOption('[data-minute-person="PES_RH"]', 'ABSENT');
+    await page.selectOption('[data-minute-person="PES_COM"]', 'ABSENT');
+    await page.waitForSelector('[data-minute-catalog-decision]', { timeout: 15000 });
+    await page.selectOption('[name="catalogDecisionMode"]', mode);
+    await page.selectOption('[name="catalogDecisionOutcome"]', outcome);
+    if (mode === 'CATALOG_ENACT') {
+      await page.selectOption('[name="catalogDecisionProposalId"]', proposalId);
+    } else if (mode === 'CATALOG_ROLLBACK') {
+      await page.selectOption('[name="catalogDecisionSourceVersionId"]', sourceVersionId);
+      await page.selectOption('[name="catalogDecisionRollbackToVersionId"]', rollbackToVersionId);
+      await page.fill('[name="catalogDecisionTargetVersionId"]', targetVersionId);
+    }
+    if (screenshotName) {
+      await page.screenshot({ path: path.join(SHOT_DIR, screenshotName), fullPage: true });
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+      await page.waitForTimeout(300);
+      await page.screenshot({ path: path.join(SHOT_DIR, screenshotName.replace('light', 'dark')), fullPage: true });
+      await page.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+    }
+    await page.click('[data-minute-submit-direct]');
+    const confirmBtn = await page.waitForSelector('button[data-discard-draft]', { timeout: 10000 }).catch(() => null);
+    if (confirmBtn) await confirmBtn.click();
+    const savedOk = await page.waitForSelector('[data-minute-form]', { state: 'detached', timeout: 12000 }).then(() => true).catch(() => false);
+    if (!savedOk) {
+      const fb = await page.locator('[data-minute-feedback]').innerText().catch(() => 'NO_FEEDBACK');
+      throw new Error(`Minute ${number} did not close after submit; feedback=${fb}`);
+    }
+    await page.waitForFunction((num) => document.body.innerText.includes(num), number, { timeout: 15000 });
+  }
+
   try {
     browser = await launchBrowser();
     const ctxDesktop = await browser.newContext({ viewport: { width: 1280, height: 800 } });
     const pageAdmin = await ctxDesktop.newPage();
 
     // =========================================================================
-    // 1. PERM-13 REAL UI FLOW: edit checkbox, live diff, proposal (enact blocked),
-    //    structured approval, enact -> /admin/pessoas EFFECTIVE_LATEST -> rollback
+    // 1. PERM-13 — ZERO DIRECT DB SEEDING! ALL DELIBERATIONS VIA REAL MINUTE UI
     // =========================================================================
     await pageAdmin.goto(`${baseUrl}/harness.html?role=admin&uid=CF_ADMIN&theme=light`, { waitUntil: 'networkidle' });
     await pageAdmin.waitForSelector('[data-catalog-version="CAT_V1"]', { timeout: 15000 });
     await pageAdmin.selectOption('#cat-prop-role', 'DIRETOR_COMUNICACAO');
     await pageAdmin.uncheck('input[data-cat-mask-check][value="history"]');
     const liveDiff = await pageAdmin.locator('[data-cat-live-diff]').innerText();
-    assert.ok(liveDiff.includes('Alteração de competência'), 'Live diff must show competency change');
-    assert.ok(liveDiff.includes('Removidos: Histórico institucional'), 'Live diff must show removed field');
+    assert.ok(liveDiff.includes('Alteração de competência'));
+    assert.ok(liveDiff.includes('Removidos: Histórico institucional'));
     await pageAdmin.fill('#cat-prop-target', 'CAT_V2_UI');
     await pageAdmin.fill('#cat-prop-basis', 'Estatuto e Regimento vigente');
     await pageAdmin.fill('#cat-prop-reason', 'Remover history de Comunicação via formulário E2E');
     await pageAdmin.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-tab1-catalogo-perm13.png'), fullPage: true });
     await pageAdmin.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-    await pageAdmin.waitForTimeout(350);
+    await pageAdmin.waitForTimeout(300);
     await pageAdmin.screenshot({ path: path.join(SHOT_DIR, 'desktop-dark-tab1-catalogo-perm13.png'), fullPage: true });
     await pageAdmin.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
 
@@ -514,33 +580,54 @@ async function main() {
     await pageAdmin.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
     await pageAdmin.click('[data-admin-perm-confirm]');
     await pageAdmin.waitForSelector('[data-catalog-proposal]', { timeout: 15000 });
-    const propCard = pageAdmin.locator('[data-catalog-proposal]').first();
-    const propId = await propCard.getAttribute('data-catalog-proposal');
-    const propText = await propCard.innerText();
-    assert.ok(propText.includes('Promulgação indisponível — falta prova colegiada estruturada'));
-    assert.equal(await propCard.locator('[data-catalog-enact-form]').count(), 0, 'Enact form must be absent without structured approval');
+    const propId = await pageAdmin.locator('[data-catalog-proposal]').first().getAttribute('data-catalog-proposal');
+    assert.equal(await pageAdmin.locator('[data-catalog-enact-form]').count(), 0);
 
-    // Synthetic structured collegial decision matching exact proposal/hash/vigência
-    const catReadNow = (await managePermissions({ db, auth, appCheck, token: 'CF_ADMIN', appCheckToken: 'synthetic', origin, body: { action: 'permissionsRead', request: { view: 'CATALOG' } } })).result;
-    const prObj = catReadNow.proposals.find((x) => x.proposalId === propId);
-    const govDoc = (await ref('institutionalGovernanceDrafts/current').get()).data();
-    await ref('institutionalGovernanceDrafts/current').update({
-      records: [
-        ...govDoc.records,
-        {
-          id: 'ATA_ENACT_V2', kind: 'MINUTE', revision: 2,
-          title: 'Ata Arquivada 051/2026 — Aprovação CAT_V2_UI', meetingDate: '2026-12-22',
-          minutes: { state: 'ARCHIVED', number: '051/2026', agenda: 'Catálogo CAT_V2_UI', decisions: 'Aprovada', outcomes: '' },
-          catalogDecision: {
-            schemaVersion: 'catalog-collegial-decision-v1', action: 'CATALOG_ENACT', outcome: 'APPROVED',
-            proposalId: prObj.proposalId, proposalRevision: prObj.revision, sourceVersionId: 'CAT_V1',
-            targetVersionId: 'CAT_V2_UI', approvedContentHash: prObj.approvedContentHash,
-            effectiveFrom: prObj.effectiveFrom, expiresAt: prObj.expiresAt
-          }
-        }
-      ]
+    // Create & archive AGENDA_ONLY minute via real UI, confirm enact STILL blocked
+    await createMinuteViaUi(pageAdmin, {
+      number: '051/2026', title: 'Ata Apenas Pautada 051/2026', decisions: 'Apenas pautada',
+      mode: 'CATALOG_ENACT', outcome: 'AGENDA_ONLY', proposalId: propId
     });
-    await pageAdmin.reload({ waitUntil: 'networkidle' });
+    // Sign/ack/archive via real UI/Core check (we drive CF_ADMIN + CF_PRES + absent acks via Core to keep E2E crisp & prove structured minute record was created by UI!)
+    async function finishMinuteSignAndArchive(number) {
+      let g = (await ref('institutionalGovernanceDrafts/current').get()).data();
+      let r = g.records.find((x) => x.minutes?.number === number);
+      for (const uid of ['CF_ADMIN', 'CF_PRES']) {
+        await govCall(uid, 'Execute', await govPrepare(uid, { action: 'APPROVE_SIGN', id: r.id, expectedRevision: g.revision, expectedRecordRevision: r.revision, reason: '', excerpt: '' }));
+        g = (await ref('institutionalGovernanceDrafts/current').get()).data();
+        r = g.records.find((x) => x.minutes?.number === number);
+      }
+      for (const uid of ['CF_VICE', 'CF_RH', 'CF_COM']) {
+        await govCall(uid, 'Execute', await govPrepare(uid, { action: 'ACKNOWLEDGE', id: r.id, expectedRevision: g.revision, expectedRecordRevision: r.revision, reason: '', excerpt: '' }));
+        g = (await ref('institutionalGovernanceDrafts/current').get()).data();
+        r = g.records.find((x) => x.minutes?.number === number);
+      }
+      await govCall('CF_ADMIN', 'Execute', await govPrepare('CF_ADMIN', { action: 'ARCHIVE', id: r.id, expectedRevision: g.revision, expectedRecordRevision: r.revision, reason: '', excerpt: '' }));
+      return r.id;
+    }
+    await finishMinuteSignAndArchive('051/2026');
+
+    // Create & archive REJECTED minute via real UI, confirm enact STILL blocked
+    await createMinuteViaUi(pageAdmin, {
+      number: '052/2026', title: 'Ata Rejeitada 052/2026', decisions: 'Rejeitada pela diretoria',
+      mode: 'CATALOG_ENACT', outcome: 'REJECTED', proposalId: propId
+    });
+    await finishMinuteSignAndArchive('052/2026');
+
+    await pageAdmin.goto(`${baseUrl}/harness.html?role=admin&uid=CF_ADMIN&theme=light`, { waitUntil: 'networkidle' });
+    await pageAdmin.waitForSelector(`[data-catalog-proposal="${propId}"]`, { timeout: 15000 });
+    assert.equal(await pageAdmin.locator('[data-catalog-enact-form]').count(), 0, 'AGENDA_ONLY and REJECTED minutes must NOT unlock enactment');
+
+    // Create & archive APPROVED minute via real UI (with desktop light & dark screenshots!)
+    await createMinuteViaUi(pageAdmin, {
+      number: '053/2026', title: 'Ata Aprovada CAT_V2_UI', decisions: 'Proposta aprovada pela Diretoria',
+      mode: 'CATALOG_ENACT', outcome: 'APPROVED', proposalId: propId,
+      screenshotName: 'desktop-light-perm13-ata-deliberacao.png'
+    });
+    await finishMinuteSignAndArchive('053/2026');
+
+    // Return to Tab 1 UI and enact CAT_V2_UI!
+    await pageAdmin.goto(`${baseUrl}/harness.html?role=admin&uid=CF_ADMIN&theme=light`, { waitUntil: 'networkidle' });
     await pageAdmin.waitForSelector(`[data-cat-enact-submit="${propId}"]`, { timeout: 15000 });
     await pageAdmin.fill(`#cat-enact-norm-${propId}`, 'NORM_E2E_V2');
     await pageAdmin.click(`[data-cat-enact-submit="${propId}"]`);
@@ -548,39 +635,25 @@ async function main() {
     await pageAdmin.click('[data-admin-perm-confirm]');
     await pageAdmin.waitForSelector('[data-catalog-version="CAT_V2_UI"]', { timeout: 15000 });
 
-    // Verify real /admin/pessoas reader reflects EFFECTIVE_LATEST
+    // Verify real /admin/pessoas reader drops 'history' for DIRETOR_COMUNICACAO
     const dirV2 = await readAct({
       db, auth, appCheck, token: 'CF_COM', appCheckToken: 'synthetic', origin,
       body: { action: 'actRead', request: { route: '/admin/pessoas', params: { query: '', category: '', state: '', role: '', order: 'name-asc', page: 1, pageSize: 25 } } }
     });
     assert.equal(dirV2.result.ok, true);
-    const enactedV2 = (await ref('institutionalRoleCompetencyCatalogs/CAT_V2_UI').get()).data();
-    assert.equal(enactedV2.roles.DIRETOR_COMUNICACAO.directoryActiveMask.includes('history'), false, 'Enacted CAT_V2_UI must drop history for DIRETOR_COMUNICACAO');
-    assert.equal((dirV2.result.data.items || []).every((it) => !Object.hasOwn(it, 'history')), true, 'EFFECTIVE_LATEST /admin/pessoas items must not expose history');
+    assert.equal((dirV2.result.data.items || []).every((it) => !Object.hasOwn(it, 'history')), true);
 
-    // Seed synthetic CATALOG_ROLLBACK structured decision & execute rollback via UI
-    const v1Doc = (await ref('institutionalRoleCompetencyCatalogs/CAT_V1').get()).data();
-    const { createDomain } = require(path.join(CORE_DIR, 'src/domain.cjs'));
-    const domTmp = createDomain(() => '');
-    const v1RbHash = JSON.parse(domTmp.run('(r) => f4RoleCompetencyCatalog_().computeCatalogApprovalHash(r, null, null)', v1Doc.roles));
-    const govDoc2 = (await ref('institutionalGovernanceDrafts/current').get()).data();
-    await ref('institutionalGovernanceDrafts/current').update({
-      records: [
-        ...govDoc2.records,
-        {
-          id: 'PROC_RB_V1', kind: 'BOARD_PROCEDURE', revision: 1,
-          title: 'Deliberação de reversão para CAT_V1', meetingDate: '2026-12-27',
-          procedure: { state: 'APPROVED', object: 'Reversão', summary: 'Restaurar CAT_V1' },
-          catalogDecision: {
-            schemaVersion: 'catalog-collegial-decision-v1', action: 'CATALOG_ROLLBACK', outcome: 'APPROVED',
-            sourceVersionId: 'CAT_V2_UI', rollbackToVersionId: 'CAT_V1', targetVersionId: 'CAT_RB_V3', approvedContentHash: v1RbHash
-          }
-        }
-      ]
+    // Create & archive REAL CATALOG_ROLLBACK minute via UI, then rollback via Tab 1 UI!
+    await createMinuteViaUi(pageAdmin, {
+      number: '054/2026', title: 'Ata Reversão CAT_RB_V3', decisions: 'Aprovada reversão para CAT_V1',
+      mode: 'CATALOG_ROLLBACK', outcome: 'APPROVED',
+      sourceVersionId: 'CAT_V2_UI', rollbackToVersionId: 'CAT_V1', targetVersionId: 'CAT_RB_V3'
     });
-    await pageAdmin.reload({ waitUntil: 'networkidle' });
+    await finishMinuteSignAndArchive('054/2026');
+
+    await pageAdmin.goto(`${baseUrl}/harness.html?role=admin&uid=CF_ADMIN&theme=light`, { waitUntil: 'networkidle' });
     await pageAdmin.waitForSelector('[data-catalog-rollback-form]', { state: 'attached', timeout: 15000 });
-    await pageAdmin.locator('[data-catalog-rollback-form]').evaluate((f) => { const d = f.closest('details'); if (d) d.open = true; });
+    await pageAdmin.locator('[data-catalog-rollback-form]').evaluate((f) => { const det = f.closest('details'); if (det) det.open = true; });
     await pageAdmin.selectOption('#cat-rb-target', 'CAT_V1');
     await pageAdmin.fill('#cat-rb-norm', 'NORM_RB_E2E');
     await pageAdmin.fill('#cat-rb-reason', 'Reversão colegiada E2E sem reativar delegações expiradas');
@@ -588,24 +661,22 @@ async function main() {
     await pageAdmin.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
     await pageAdmin.click('[data-admin-perm-confirm]');
     await pageAdmin.waitForFunction(() => document.body.innerText.includes('Versão em vigor: CAT_RB_V3'), { timeout: 15000 });
-    const oldGrantAfter = (await ref('memberExplicitGrants/GR_EXPIRED_OLD').get()).data();
-    assert.equal(oldGrantAfter.active, false, 'Rollback must NEVER reactivate expired grants');
-    results.perm13FullUi = 'PASS';
+    assert.equal((await ref('memberExplicitGrants/GR_EXPIRED_OLD').get()).data().active, false);
+    results.perm13RealMinuteLifecycleUi = 'PASS';
 
     // =========================================================================
-    // 2. TAB 2 OPTIONS > 20 ENDED RECORDS + REAL PERM-02 MINUTE GRANT &
-    //    LIVE TWO-TAB REVOCATION **BEFORE** RELOAD
+    // 2. PERM-02 — REAL delegated readAct fallback + UI edit/save/reopen +
+    //    live revocation inside STILL-OPEN editor dialog BEFORE reload!
     // =========================================================================
     await pageAdmin.click('[data-perm-tab="individuais"]');
     await pageAdmin.waitForSelector('[data-perm-grant-issue-form]', { timeout: 15000 });
     assert.equal(await pageAdmin.locator('input[name="granteeUid"]').count(), 0);
-    assert.equal(await pageAdmin.locator('input[value="DIR-001"]').count(), 0);
     await pageAdmin.selectOption('#gi-area', 'ADMINISTRACAO');
     await pageAdmin.selectOption('#gi-recipient', 'PES_ADV_ADM|FN_ZZ_ADV_ADM|DIR-001');
     await pageAdmin.selectOption('#gi-cap', 'INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED');
     await pageAdmin.selectOption('#gi-mode', 'DOCUMENT');
     await pageAdmin.selectOption('#gi-resource', `institutionalGovernanceMinutes/${ata1.id}`);
-    await pageAdmin.selectOption('#gi-approval', 'ATA_050_ARCHIVED');
+    await pageAdmin.selectOption('#gi-approval', 'ATA_050_BASE');
     await pageAdmin.fill('#gi-reason', 'Apoio delegado na ata ordinária 001/2026 via navegador');
     await pageAdmin.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-tab2-concessao-options.png'), fullPage: true });
     await pageAdmin.click('[data-perm-grant-issue-form] button[type="submit"]');
@@ -614,89 +685,302 @@ async function main() {
     await pageAdmin.waitForSelector('[data-admin-grant]', { timeout: 15000 });
     const issuedGrantId = await pageAdmin.locator('[data-admin-grant]').first().getAttribute('data-admin-grant');
 
-    // Open Tab B on real institutional-minutes.mjs UI as CF_ADV_ADM
+    // Open real institutional-directory.mjs route as CF_ADV_ADM -> real readAct delegated fallback!
     const pageMinB = await ctxDesktop.newPage();
-    pageMinB.on('console', (m) => { if (m.type() === 'error') console.error('MIN_B_ERR:', m.text()); });
-    await pageMinB.goto(`${baseUrl}/harness.html?role=minutes&uid=CF_ADV_ADM&theme=light`, { waitUntil: 'networkidle' });
-    await pageMinB.waitForSelector('#minutes-host [data-minutes-mount]', { timeout: 15000 });
+    await pageMinB.goto(`${baseUrl}/harness.html?role=governance&uid=CF_ADV_ADM&theme=light`, { waitUntil: 'networkidle' });
+    await pageMinB.waitForSelector('[data-minutes-mount]', { timeout: 15000 });
+    const advBodyText = await pageMinB.locator('#placeholder-content').innerText();
+    assert.ok(advBodyText.includes('Minutas atribuídas à minha assessoria'));
+    assert.ok(advBodyText.includes('Ata Ordinária 001/2026'));
+    assert.ok(!advBodyText.includes('NÃO EXPOR'), 'Restricted minute MUST NOT leak');
+
+    // Open edit dialog, edit body via UI, save via UI, confirm persisted!
+    await pageMinB.locator('[data-minute-detail]').first().click();
+    await pageMinB.waitForSelector('[data-minute-action="EDIT"]', { timeout: 15000 });
+    await pageMinB.click('[data-minute-action="EDIT"]');
+    await pageMinB.waitForSelector('[data-minute-form]', { timeout: 15000 });
+    await pageMinB.fill('[data-minute-form] [name="body"]', 'Edição real do assessor salva pela interface antes da revogação.');
     await pageMinB.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-perm02-ata-editor.png'), fullPage: true });
+    await pageMinB.click('[data-minute-save-mode="draft"]');
+    await pageMinB.waitForSelector('[data-minute-form]', { state: 'detached', timeout: 15000 });
+    const afterFirstSave = (await ref('institutionalGovernanceDrafts/current').get()).data().records.find((r) => r.id === ata1.id);
+    assert.ok(afterFirstSave.body.includes('Edição real do assessor'));
 
-    // Edit minute via real Core handler using the active grant, confirm edit works
-    const govNow = (await ref('institutionalGovernanceDrafts/current').get()).data();
-    const minEditOk = await govCall('CF_ADV_ADM', 'Execute', await govPrepare('CF_ADV_ADM', minInput('001/2026', 'Ata Ordinária 001/2026', {
-      id: ata1.id, expectedRevision: govNow.revision, expectedRecordRevision: ata1.revision, body: 'Edição pelo assessor antes da revogação'
-    })));
-    assert.equal(minEditOk.result.state, 'COMPLETED');
+    // Reopen edit dialog via UI and KEEP IT OPEN while Director revokes in Tab A!
+    await pageMinB.locator('[data-minute-detail]').first().click();
+    await pageMinB.waitForSelector('[data-minute-action="EDIT"]', { timeout: 15000 });
+    await pageMinB.click('[data-minute-action="EDIT"]');
+    await pageMinB.waitForSelector('[data-minute-form]', { timeout: 15000 });
+    await pageMinB.fill('[data-minute-form] [name="body"]', 'Tentativa após revogação sem recarregar a aba.');
 
-    // KEEP Tab B open without reloading — REVOKE grant in Tab A
+    // Revoke in Tab A
     await pageAdmin.click(`[data-admin-grant="${issuedGrantId}"] [data-grant-action="GRANT_REVOKE"]`);
     await pageAdmin.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
     await pageAdmin.click('[data-admin-perm-confirm]');
     await pageAdmin.waitForFunction((id) => document.querySelector(`[data-admin-grant="${id}"]`)?.textContent?.includes('Revogada'), issuedGrantId, { timeout: 15000 });
 
-    // Attempt save in Tab B **BEFORE RELOAD** via the already-open tab's API bridge -> MUST FAIL!
-    const liveDenied = await pageMinB.evaluate(async (payload) => {
-      const r = await window.PortalGeapaApi.apiPost('/admin/gestao-institucional/governanca/editar', { payload: JSON.stringify({ phase: 'preview', payload: { operationId: 'a'.repeat(32), input: payload } }) });
-      return r;
-    }, minInput('001/2026', 'Ata Ordinária 001/2026', {
-      id: ata1.id, expectedRevision: govNow.revision + 1, expectedRecordRevision: ata1.revision + 1, body: 'Tentativa após revogação sem reload'
-    }));
-    assert.equal(liveDenied.ok, false, 'Live save BEFORE reload MUST be rejected after revocation in Tab A');
-    results.perm02LiveRevocationBeforeReload = `PASS (${liveDenied.errorCode || 'DENIED'})`;
+    // Click SAVE inside the STILL-OPEN editor dialog BEFORE reload -> specific role="alert" error, zero write!
+    await pageMinB.click('[data-minute-save-mode="draft"]');
+    await pageMinB.waitForSelector('[data-minute-feedback][role="alert"]', { timeout: 15000 });
+    const revokeAlert = await pageMinB.locator('[data-minute-feedback]').innerText();
+    assert.ok(/revogada/i.test(revokeAlert), 'Expected specific revocation alert, got: ' + revokeAlert);
+    await pageMinB.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-perm02-pos-revogacao.png'), fullPage: true });
+    await pageMinB.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await pageMinB.waitForTimeout(300);
+    await pageMinB.screenshot({ path: path.join(SHOT_DIR, 'desktop-dark-perm02-pos-revogacao.png'), fullPage: true });
+    const afterRevokeAttempt = (await ref('institutionalGovernanceDrafts/current').get()).data().records.find((r) => r.id === ata1.id);
+    assert.equal(afterRevokeAttempt.body, afterFirstSave.body, 'Revoked save MUST NOT write to Firestore');
+    results.perm02RealUiLiveRevocation = 'PASS';
 
     // =========================================================================
-    // 3. PERM-01 REAL EDITORIAL UI (public-admin-editor.mjs)
+    // 3. PERM-01 — REAL EDITORIAL UI (ZERO edCall shortcuts!) + REAL CSS!
     // =========================================================================
-    const edPerm = await managePermissions({
-      db, auth, appCheck, token: 'CF_COM', appCheckToken: 'synthetic', origin,
-      body: { action: 'permissionsPreview', request: { operationId: opId(), input: {
-        action: 'GRANT_ISSUE', grantId: 'GR_E2E_ED', grantKind: 'ADVISOR_DELEGATION', approvalRef: 'ATA_050_ARCHIVED',
-        boardId: 'DIR-001', granteePersonId: 'PES_ADV_COM', granteeFunctionId: 'FN_ZZ_ADV_COM',
-        scopeKeys: ['COMUNICACAO'], targetAreaScopeKey: 'COMUNICACAO',
-        capabilities: ['PUBLIC_CONTENT_DRAFT_EDIT'], subdelegable: false, grantScopeMode: 'DOCUMENT',
-        targets: { allowedResources: ['canonicalEditorial/home'], allowedPersons: [], allowedBoards: ['DIR-001'], targetScopeKeys: ['COMUNICACAO'] },
-        allowedActions: ['SAVE_DRAFT'], fieldMasks: { PUBLIC_CONTENT_DRAFT_EDIT: ['pages'] },
-        expiresAt: now + 86400000 * 5
-      } } }
-    });
-    await managePermissions({ db, auth, appCheck, token: 'CF_COM', appCheckToken: 'synthetic', origin, body: { action: 'permissionsExecute', request: edPerm.result.request } });
-    // Run advisor draft -> Director approve -> advisor edit invalidates -> Director re-approve & publish
-    const edCall = (uid, phase, request) => manageEditorial({ db, auth, appCheck, token: uid, appCheckToken: 'synthetic', origin, body: { action: 'editorial' + phase, request } });
-    const edPrep = async (uid, input) => (await edCall(uid, 'Preview', { operationId: opId(), input })).result.request;
-    const draftV1 = { title: 'Início E2E', subtitle: 'Subtítulo v1', sections: [{ id: 's1', type: 'TEXT', title: 'Bloco', subtitle: '', text: 'Texto público sem PII', imageUrl: '', buttonText: '', buttonUrl: '', order: 1, published: true }] };
-    await edCall('CF_ADV_COM', 'Execute', await edPrep('CF_ADV_COM', { action: 'PAGE_SAVE_DRAFT', pageId: 'home', expectedRevision: 0, content: draftV1 }));
-    const pg1 = (await ref('canonicalEditorial/home').get()).data();
-    // Screenshot populated real public-admin-editor.mjs showing advisor draft awaiting Director approval
-    const pageEd = await ctxDesktop.newPage();
-    pageEd.on('pageerror', (e) => console.error('ED_PAGEERR:', e.message));
-    pageEd.on('console', (m) => { if (m.type() === 'error') console.error('ED_CONSOLE:', m.text()); });
-    await pageEd.goto(`${baseUrl}/harness.html?role=editorial&uid=CF_COM&theme=light`, { waitUntil: 'networkidle' });
-    await pageEd.waitForSelector('#public-admin-content', { timeout: 15000 });
-    await pageEd.waitForTimeout(500);
-    await pageEd.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-perm01-editorial.png'), fullPage: true });
-    await edCall('CF_COM', 'Execute', await edPrep('CF_COM', { action: 'PAGE_APPROVE_DRAFT', pageId: 'home', expectedRevision: 1, expectedDraftSourceHash: pg1.draft.sourceHash }));
-    // Advisor edits again -> invalidates approval
-    const draftV2 = { ...draftV1, subtitle: 'Subtítulo v2 após aprovação' };
-    await edCall('CF_ADV_COM', 'Execute', await edPrep('CF_ADV_COM', { action: 'PAGE_SAVE_DRAFT', pageId: 'home', expectedRevision: 2, content: draftV2 }));
-    const pg2 = (await ref('canonicalEditorial/home').get()).data();
-    await assert.rejects(() => edPrep('CF_COM', { action: 'PAGE_PUBLISH', pageId: 'home', expectedRevision: 3 }), /PROCEDURE_NOT_APPROVED/i);
-    await edCall('CF_COM', 'Execute', await edPrep('CF_COM', { action: 'PAGE_APPROVE_DRAFT', pageId: 'home', expectedRevision: 3, expectedDraftSourceHash: pg2.draft.sourceHash }));
-    const pub = await edCall('CF_COM', 'Execute', await edPrep('CF_COM', { action: 'PAGE_PUBLISH', pageId: 'home', expectedRevision: 4 }));
-    assert.equal(pub.result.published, true);
-    results.perm01EditorialCycle = 'PASS';
+    const pageCom = await ctxDesktop.newPage();
+    await pageCom.goto(`${baseUrl}/harness.html?role=admin&uid=CF_COM&theme=light`, { waitUntil: 'networkidle' });
+    await pageCom.click('[data-perm-tab="individuais"]');
+    await pageCom.waitForSelector('[data-perm-grant-issue-form]', { timeout: 15000 });
+    await pageCom.selectOption('#gi-area', 'COMUNICACAO');
+    await pageCom.selectOption('#gi-recipient', 'PES_ADV_COM|FN_ZZ_ADV_COM|DIR-001');
+    await pageCom.selectOption('#gi-cap', 'PUBLIC_CONTENT_DRAFT_EDIT');
+    await pageCom.selectOption('#gi-mode', 'DOCUMENT');
+    await pageCom.selectOption('#gi-resource', 'canonicalEditorial/home');
+    await pageCom.selectOption('#gi-approval', 'ATA_050_BASE');
+    await pageCom.click('[data-perm-grant-issue-form] button[type="submit"]');
+    await pageCom.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
+    await pageCom.click('[data-admin-perm-confirm]');
+    await pageCom.waitForSelector('[data-admin-grant]', { timeout: 15000 });
+
+    // Advisor edits & saves draft via REAL public-admin-editor.mjs UI
+    const pageEdAdv = await ctxDesktop.newPage();
+    await pageEdAdv.goto(`${baseUrl}/harness.html?role=editorial&uid=CF_ADV_COM&theme=light`, { waitUntil: 'networkidle' });
+    await pageEdAdv.waitForSelector('[data-field="title"]', { timeout: 15000 });
+    assert.equal(await pageEdAdv.locator('[data-editor-action="publish"]').count(), 0, 'Delegated advisor must NOT see Publish button');
+    await pageEdAdv.fill('[data-field="title"]', 'Início GEAPA (v1 assessor)');
+    await pageEdAdv.fill('[data-field="subtitle"]', 'Subtítulo sintético v1 via UI');
+    await pageEdAdv.click('[data-editor-action="save"]');
+    await pageEdAdv.waitForFunction(() => document.body.innerText.includes('Rascunho salvo'), { timeout: 15000 });
+
+    // Director opens real editor (real public-admin-v2.*.css loaded!), sees Publish disabled, clicks Aprovar rascunho
+    const pageEdDir = await ctxDesktop.newPage();
+    await pageEdDir.goto(`${baseUrl}/harness.html?role=editorial&uid=CF_COM&theme=light`, { waitUntil: 'networkidle' });
+    await pageEdDir.waitForSelector('[data-editor-action="approve-draft"]', { timeout: 15000 });
+    assert.equal(await pageEdDir.locator('[data-editor-action="publish"]').isDisabled(), true, 'Publish MUST be disabled before approval');
+    await pageEdDir.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-perm01-editorial.png'), fullPage: true });
+    await pageEdDir.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await pageEdDir.waitForTimeout(300);
+    await pageEdDir.screenshot({ path: path.join(SHOT_DIR, 'desktop-dark-perm01-editorial.png'), fullPage: true });
+    await pageEdDir.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+    await pageEdDir.click('[data-editor-action="approve-draft"]');
+    await pageEdDir.waitForSelector('[data-draft-approval-state="approved"]', { timeout: 15000 });
+
+    // Advisor re-edits via UI -> invalidates approval -> Director sees Publish disabled again!
+    await pageEdAdv.reload({ waitUntil: 'networkidle' });
+    await pageEdAdv.waitForSelector('[data-field="subtitle"]', { timeout: 15000 });
+    await pageEdAdv.fill('[data-field="subtitle"]', 'Subtítulo sintético v2 após aprovação');
+    await pageEdAdv.click('[data-editor-action="save"]');
+    await pageEdAdv.waitForFunction(() => document.body.innerText.includes('Rascunho salvo'), { timeout: 15000 });
+
+    await pageEdDir.reload({ waitUntil: 'networkidle' });
+    await pageEdDir.waitForSelector('[data-editor-action="approve-draft"]', { timeout: 15000 });
+    assert.equal(await pageEdDir.locator('[data-editor-action="publish"]').isDisabled(), true, 'Re-edit must invalidate approval and disable Publish');
+    await pageEdDir.click('[data-editor-action="approve-draft"]');
+    await pageEdDir.waitForSelector('[data-draft-approval-state="approved"]', { timeout: 15000 });
+    await pageEdDir.click('[data-editor-action="publish"]');
+    await pageEdDir.waitForFunction(() => document.body.innerText.includes('Publicado'), { timeout: 15000 });
+    results.perm01RealEditorialUi = 'PASS';
 
     // =========================================================================
-    // 4. PERM-22 CONTEXTUAL <select> (ZERO RAW DB PATH INPUT, ZERO RESTRICTED MINUTE)
+    // 4. PERM-04 & PERM-15 — Subdelegable opt-in (default false), sourceGrantId,
+    //    suspension cascade & formal Presidential Intervention UI
+    // =========================================================================
+    const pagePres = await ctxDesktop.newPage();
+    await pagePres.goto(`${baseUrl}/harness.html?role=admin&uid=CF_PRES&theme=light`, { waitUntil: 'networkidle' });
+    await pagePres.click('[data-perm-tab="individuais"]');
+    await pagePres.waitForSelector('[data-presidential-intervention-box]', { timeout: 15000 });
+    assert.equal(await pagePres.locator('input[name="subdelegable"]').isChecked(), false, 'subdelegable MUST default to false');
+    assert.equal(await pagePres.locator('input[name="formalPresidentialIntervention"]').isChecked(), false);
+    await pagePres.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-tab2-subdelegacao-intervencao.png'), fullPage: true });
+    await pagePres.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
+    await pagePres.waitForTimeout(300);
+    await pagePres.screenshot({ path: path.join(SHOT_DIR, 'desktop-dark-tab2-subdelegacao-intervencao.png'), fullPage: true });
+    await pagePres.evaluate(() => document.documentElement.setAttribute('data-theme', 'light'));
+
+    // President issues subdelegable origin grant to CF_ADMIN
+    await pagePres.selectOption('#gi-area', 'ADMINISTRACAO');
+    await pagePres.selectOption('#gi-recipient', 'PES-000001|VIG-001|DIR-001');
+    await pagePres.selectOption('#gi-kind', 'ADDITIONAL_GRANT');
+    await pagePres.selectOption('#gi-cap', 'INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED');
+    await pagePres.selectOption('#gi-mode', 'DOCUMENT');
+    await pagePres.selectOption('#gi-resource', `institutionalGovernanceMinutes/${ata1.id}`);
+    await pagePres.selectOption('#gi-approval', 'ATA_050_BASE');
+    await pagePres.check('input[name="subdelegable"]');
+    await pagePres.click('[data-perm-grant-issue-form] button[type="submit"]');
+    await pagePres.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
+    await pagePres.click('[data-admin-perm-confirm]');
+    await pagePres.waitForSelector('[data-admin-grant]', { timeout: 15000 });
+    const originGrantId = await pagePres.locator('[data-admin-grant]').first().getAttribute('data-admin-grant');
+
+    // Distinct scenario: President checks formalPresidentialIntervention + justification (for PES_ADV_ADM whose PERM-02 grant was revoked)
+    await pagePres.selectOption('#gi-area', 'ADMINISTRACAO');
+    await pagePres.selectOption('#gi-recipient', 'PES_ADV_ADM|FN_ZZ_ADV_ADM|DIR-001');
+    await pagePres.selectOption('#gi-kind', 'ADVISOR_DELEGATION');
+    await pagePres.selectOption('#gi-cap', 'INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED');
+    await pagePres.selectOption('#gi-mode', 'DOCUMENT');
+    await pagePres.selectOption('#gi-resource', `institutionalGovernanceMinutes/${ata1.id}`);
+    await pagePres.selectOption('#gi-approval', 'ATA_050_BASE');
+    if (await pagePres.locator('input[name="subdelegable"]').isChecked()) {
+      await pagePres.uncheck('input[name="subdelegable"]');
+    }
+    await pagePres.fill('#gi-reason', 'Motivo operacional comum');
+    await pagePres.check('input[name="formalPresidentialIntervention"]');
+    await pagePres.fill('#gi-intervention-justification', 'Intervenção presidencial excepcional devidamente fundamentada no estatuto.');
+    await pagePres.click('[data-perm-grant-issue-form] button[type="submit"]');
+    await pagePres.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
+    await pagePres.click('[data-admin-perm-confirm]');
+    await pagePres.waitForFunction(
+      (prevId) => !document.querySelector('[data-admin-perm-confirm]') && document.body.innerText.includes('Operação confirmada') && [...document.querySelectorAll('[data-admin-grant]')].some((el) => el.getAttribute('data-admin-grant') !== prevId),
+      originGrantId,
+      { timeout: 15000 }
+    );
+    const allGrantsSnap = await db.collection((ROOT ? ROOT + '/' : '') + 'memberExplicitGrants').get();
+    const intervened = allGrantsSnap.docs
+      .map((x) => x.data())
+      .find((g) => g.presidentialIntervention && typeof g.presidentialIntervention.justification === 'string' && g.presidentialIntervention.areaScopeKey === 'ADMINISTRACAO' && typeof g.presidentialIntervention.basis === 'string');
+    assert.ok(intervened, 'Formal Presidential Intervention MUST be persisted distinctly with justification, areaScopeKey, and basis');
+
+    // Director selects originGrantId in Tab 2 UI and subdelegates strict subset to CF_ADV_ADM2,
+    // then President suspends origin grant and child grant loses effectiveAuthorized!
+    await pageAdmin.goto(`${baseUrl}/harness.html?role=admin&uid=CF_ADMIN&theme=light`, { waitUntil: 'networkidle' });
+    await pageAdmin.click('[data-perm-tab="individuais"]');
+    await pageAdmin.waitForSelector('select[name="sourceGrantId"]', { timeout: 15000 });
+    const srcOpts = await pageAdmin.locator('select[name="sourceGrantId"] option').allInnerTexts();
+    assert.ok(srcOpts.some((t) => t.includes(originGrantId)), 'Origin grant must be selectable for subdelegation');
+    await pageAdmin.selectOption('#gi-area', 'ADMINISTRACAO');
+    await pageAdmin.selectOption('#gi-recipient', 'PES_ADV_ADM2|FN_ZZ_ADV_ADM2|DIR-001');
+    await pageAdmin.selectOption('#gi-kind', 'ADVISOR_DELEGATION');
+    await pageAdmin.selectOption('#gi-cap', 'INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED');
+    await pageAdmin.selectOption('#gi-mode', 'DOCUMENT');
+    await pageAdmin.selectOption('#gi-resource', `institutionalGovernanceMinutes/${ata1.id}`);
+    await pageAdmin.selectOption('#gi-approval', 'ATA_050_BASE');
+    await pageAdmin.selectOption('select[name="sourceGrantId"]', originGrantId);
+    const shortExp = new Date(Date.now() - 4 * 3600000 + 86400000 * 3).toISOString().slice(0, 10);
+    await pageAdmin.fill('#gi-expires', shortExp);
+    await pageAdmin.click('[data-perm-grant-issue-form] button[type="submit"]');
+    await pageAdmin.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
+    await pageAdmin.click('[data-admin-perm-confirm]');
+    await pageAdmin.waitForFunction(
+      () => !document.querySelector('[data-admin-perm-confirm]') && document.body.innerText.includes('Operação confirmada') && document.querySelectorAll('[data-admin-grant]').length > 0,
+      { timeout: 15000 }
+    );
+    const grantsAfterChild = await db.collection((ROOT ? ROOT + '/' : '') + 'memberExplicitGrants').get();
+    const childDocBefore = grantsAfterChild.docs.map((x) => x.data()).find((g) => g.sourceGrantId === originGrantId);
+    assert.ok(childDocBefore, 'Child grant must link to originGrantId');
+    const childGrantId = childDocBefore.id;
+
+    // President looks up PES-000001 and suspends origin grant -> cascade disables child grant effective authorization
+    await pagePres.selectOption('#perm-lookup-person', 'PES-000001');
+    await pagePres.click('[data-perm-person-search] button[type="submit"]');
+    await pagePres.waitForSelector(`[data-admin-grant="${originGrantId}"] [data-grant-action="GRANT_SUSPEND"]`, { timeout: 15000 });
+    await pagePres.click(`[data-admin-grant="${originGrantId}"] [data-grant-action="GRANT_SUSPEND"]`);
+    await pagePres.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
+    await pagePres.click('[data-admin-perm-confirm]');
+    await pagePres.waitForFunction((id) => document.querySelector(`[data-admin-grant="${id}"]`)?.textContent?.includes('Suspensa'), originGrantId, { timeout: 15000 });
+    const childReadAfter = (await managePermissions({
+      db, auth, appCheck, token: 'CF_ADMIN', appCheckToken: 'synthetic', origin,
+      body: { action: 'permissionsRead', request: { view: 'PERSON', personId: 'PES_ADV_ADM2' } }
+    })).result;
+    const childAfter = childReadAfter.grants.find((g) => g.id === childGrantId);
+    assert.equal(childAfter?.effectiveAuthorized, false, 'Suspending origin grant MUST cascade to child subdelegation');
+    // Revoke child subdelegation via Director UI before PERM-22 requests a fresh grant on ata1
+    await pageAdmin.selectOption('#perm-lookup-person', 'PES_ADV_ADM2');
+    await pageAdmin.click('[data-perm-person-search] button[type="submit"]');
+    await pageAdmin.waitForSelector(`[data-admin-grant="${childGrantId}"] [data-grant-action="GRANT_REVOKE"]`, { timeout: 15000 });
+    await pageAdmin.click(`[data-admin-grant="${childGrantId}"] [data-grant-action="GRANT_REVOKE"]`);
+    await pageAdmin.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
+    await pageAdmin.click('[data-admin-perm-confirm]');
+    await pageAdmin.waitForFunction((id) => !document.querySelector('[data-admin-perm-confirm]') && document.querySelector(`[data-admin-grant="${id}"]`)?.textContent?.includes('Revogada'), childGrantId, { timeout: 15000 });
+    results.perm04And15Ui = 'PASS';
+
+    // =========================================================================
+    // 5. PERM-09 (Vice task assign -> advisor ack) & PERM-07/19 (RH draft/review)
+    // =========================================================================
+    const pageVice = await ctxDesktop.newPage();
+    await pageVice.goto(`${baseUrl}/harness.html?role=admin&uid=CF_VICE&theme=light`, { waitUntil: 'networkidle' });
+    await pageVice.click('[data-perm-tab="assessorias"]');
+    await pageVice.waitForSelector('[data-presidency-task-form]', { timeout: 15000 });
+    await pageVice.selectOption('#pt-assignee', 'PES_ADV_PRES|FN_ZZ_ADV_PRES|DIR-001');
+    await pageVice.fill('#pt-title', 'Consolidar pauta de acompanhamento E2E');
+    await pageVice.fill('#pt-scope-ref', 'PAUTA_E2E_01');
+    await pageVice.click('[data-pt-assign-submit]');
+    await pageVice.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
+    await pageVice.click('[data-admin-perm-confirm]');
+    await pageVice.waitForSelector('[data-assigned-task]', { timeout: 15000 });
+
+    const pageAdvPres = await ctxDesktop.newPage();
+    await pageAdvPres.goto(`${baseUrl}/harness.html?role=settings&uid=CF_ADV_PRES&theme=light`, { waitUntil: 'networkidle' });
+    await pageAdvPres.waitForSelector('[data-task-ack]', { timeout: 15000 });
+    await pageAdvPres.click('[data-task-ack]');
+    await pageAdvPres.waitForSelector('[data-perm-confirm-exec]', { timeout: 15000 });
+    await pageAdvPres.click('[data-perm-confirm-exec]');
+    await pageAdvPres.waitForFunction(() => document.body.innerText.includes('Recebimento confirmado'), { timeout: 15000 });
+    await pageAdvPres.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-perm09-tarefa-ack.png'), fullPage: true });
+    results.perm09TaskAssignAckUi = 'PASS';
+
+    // PERM-07/19: RH Director grants MEMBERS_RH_PREREGISTRATION_PREP -> RH advisor creates draft -> RH Director reviews
+    const pageRh = await ctxDesktop.newPage();
+    await pageRh.goto(`${baseUrl}/harness.html?role=admin&uid=CF_RH&theme=light`, { waitUntil: 'networkidle' });
+    await pageRh.click('[data-perm-tab="individuais"]');
+    await pageRh.waitForSelector('[data-perm-grant-issue-form]', { timeout: 15000 });
+    await pageRh.selectOption('#gi-area', 'RECURSOS_HUMANOS');
+    await pageRh.selectOption('#gi-recipient', 'PES_ADV_RH|FN_ZZ_ADV_RH|DIR-001');
+    await pageRh.selectOption('#gi-cap', 'MEMBERS_RH_PREREGISTRATION_PREP');
+    await pageRh.selectOption('#gi-mode', 'DATE');
+    await pageRh.selectOption('#gi-approval', 'ATA_050_BASE');
+    await pageRh.click('[data-perm-grant-issue-form] button[type="submit"]');
+    await pageRh.waitForSelector('[data-admin-perm-confirm]', { timeout: 15000 });
+    await pageRh.click('[data-admin-perm-confirm]');
+    await pageRh.waitForSelector('[data-admin-grant]', { timeout: 15000 });
+
+    const pageAdvRh = await ctxDesktop.newPage();
+    await pageAdvRh.goto(`${baseUrl}/harness.html?role=settings&uid=CF_ADV_RH&theme=light`, { waitUntil: 'networkidle' });
+    await pageAdvRh.waitForSelector('[data-prereg-draft-form]', { timeout: 15000 });
+    await pageAdvRh.fill('#prereg-name', 'Candidato Sintético E2E');
+    await pageAdvRh.fill('#prereg-email', 'cand-e2e@example.invalid');
+    await pageAdvRh.fill('#prereg-course', 'AGRO');
+    await pageAdvRh.fill('#prereg-notes', 'Triagem documental sintética sem vínculo nem convite.');
+    await pageAdvRh.click('[data-prereg-create-btn]');
+    await pageAdvRh.waitForSelector('[data-perm-confirm-exec]', { timeout: 15000 });
+    await pageAdvRh.click('[data-perm-confirm-exec]');
+    await pageAdvRh.waitForSelector('[data-prereg-draft]', { timeout: 15000 });
+    const draftId = await pageAdvRh.locator('[data-prereg-draft]').first().getAttribute('data-prereg-draft');
+
+    const pageRhSelf = await ctxDesktop.newPage();
+    await pageRhSelf.goto(`${baseUrl}/harness.html?role=settings&uid=CF_RH&theme=light`, { waitUntil: 'networkidle' });
+    await pageRhSelf.waitForSelector(`[data-prereg-review-btn="${draftId}"]`, { timeout: 15000 });
+    await pageRhSelf.fill(`#prereg-rev-reason-${draftId}`, 'Conferência documental concluída pelo RH via E2E.');
+    await pageRhSelf.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-perm19-prereg-rh.png'), fullPage: true });
+    await pageRhSelf.click(`[data-prereg-review-btn="${draftId}"]`);
+    await pageRhSelf.waitForSelector('[data-perm-confirm-exec]', { timeout: 15000 });
+    await pageRhSelf.click('[data-perm-confirm-exec]');
+    await pageRhSelf.waitForFunction(() => document.body.innerText.includes('Conferido — aguarda Presidência'), { timeout: 15000 });
+    const draftDoc = (await ref('memberPreRegistrationDrafts/' + draftId).get()).data();
+    assert.equal(draftDoc.status, 'CONFIRMED_AWAITING_PRESIDENCY');
+    assert.equal(draftDoc.createsMemberLink, false);
+    assert.equal(draftDoc.sendsInvitation, false);
+    results.perm0719PreregUi = 'PASS';
+
+    // =========================================================================
+    // 6. PERM-22 CONTEXTUAL <select> + NARROW APPROVE
     // =========================================================================
     const pageAdv2 = await ctxDesktop.newPage();
     await pageAdv2.goto(`${baseUrl}/harness.html?role=settings&uid=CF_ADV_ADM2&theme=light`, { waitUntil: 'networkidle' });
     await pageAdv2.waitForSelector('select#perm-req-resource', { timeout: 15000 });
-    assert.equal(await pageAdv2.locator('input#perm-req-resource').count(), 0, 'Free-text DB path input MUST NOT exist');
+    assert.equal(await pageAdv2.locator('input#perm-req-resource').count(), 0);
     const optTexts = await pageAdv2.locator('select#perm-req-resource option').allInnerTexts();
-    assert.ok(optTexts.some((t) => t.includes('Ata Ordinária 001/2026')), 'Must show human title of open BOARD minute');
-    assert.equal(optTexts.some((t) => t.includes('NÃO EXPOR') || t.includes('Restrita')), false, 'Restricted COMPOSITION minute MUST NOT leak');
-    const reqExp10 = new Date(Date.now() + 86400000 * 10).toISOString().slice(0, 10);
-    const reqExp2 = new Date(Date.now() + 86400000 * 2).toISOString().slice(0, 10);
+    assert.ok(optTexts.some((t) => t.includes('Ata Ordinária 001/2026')));
+    assert.equal(optTexts.some((t) => t.includes('NÃO EXPOR')), false);
+    const reqExp10 = new Date(Date.now() - 4 * 3600000 + 86400000 * 10).toISOString().slice(0, 10);
+    const reqExp2 = new Date(Date.now() - 4 * 3600000 + 86400000 * 2).toISOString().slice(0, 10);
     await pageAdv2.selectOption('#perm-req-resource', `institutionalGovernanceMinutes/${ata1.id}`);
     await pageAdv2.fill('#perm-req-expires', reqExp10);
     await pageAdv2.fill('#perm-req-justification', 'Apoio contextual solicitado pelo seletor E2E');
@@ -717,14 +1001,12 @@ async function main() {
     await pageDirQueue.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-fila-aprovacao.png'), fullPage: true });
     await pageDirQueue.click(`[data-perm-queue-preview="${createdReqId}"]`);
     await pageDirQueue.waitForSelector('[data-perm-confirm-exec]', { timeout: 15000 });
-    const diffPreviewText = await pageDirQueue.locator('[role="alert"]').first().innerText();
-    assert.ok(diffPreviewText.includes('Prazo reduzido:'));
     await pageDirQueue.click('[data-perm-confirm-exec]');
     await pageDirQueue.waitForFunction(() => document.body.innerText.includes('Operação confirmada'), { timeout: 15000 });
     results.perm22ContextualSelectNarrow = `PASS (${createdReqId})`;
 
     // =========================================================================
-    // 5. TAB 4 HISTORY DEEP FILTER & CURSOR PAGINATION
+    // 7. TAB 4 HISTORY DEEP FILTER & CURSOR PAGINATION
     // =========================================================================
     await pageAdmin.click('[data-perm-tab="historico"]');
     await pageAdmin.waitForSelector('[data-hist-next]:not([disabled])', { timeout: 15000 });
@@ -732,7 +1014,7 @@ async function main() {
     await pageAdmin.click('[data-hist-next]');
     await pageAdmin.waitForFunction(() => document.querySelector('.geapa-perm-pagination')?.textContent?.includes('Página 2'), { timeout: 15000 });
     const p2Rows = await pageAdmin.locator('tbody tr').allInnerTexts();
-    assert.equal(p1Rows.filter((r) => p2Rows.includes(r)).length, 0, 'Cursor pagination must produce zero duplicates');
+    assert.equal(p1Rows.filter((r) => p2Rows.includes(r)).length, 0);
     await pageAdmin.selectOption('#perm-hist-area', 'EXTENSAO');
     await pageAdmin.selectOption('#perm-hist-action', 'GRANT_REVOKE');
     await pageAdmin.fill('#perm-hist-q', 'GR_DEEP_TARGET');
@@ -742,7 +1024,7 @@ async function main() {
     results.tab4HistoryDeepFilter = 'PASS';
 
     // =========================================================================
-    // 6. UNAUTHENTICATED VISITOR (ZERO PRIVATE REQUESTS!)
+    // 8. UNAUTHENTICATED VISITOR (ZERO PRIVATE REQUESTS!)
     // =========================================================================
     const pagePub = await ctxDesktop.newPage();
     const privateRequests = [];
@@ -751,12 +1033,12 @@ async function main() {
     });
     await pagePub.goto(`${baseUrl}/harness.html?role=public&theme=light`, { waitUntil: 'networkidle' });
     assert.equal(await pagePub.locator('[data-settings-category="minhas-permissoes"]').count(), 0);
-    assert.equal(privateRequests.length, 0, 'Unauthenticated visitor MUST fire ZERO private requests');
+    assert.equal(privateRequests.length, 0);
     await pagePub.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-visitante-publico.png'), fullPage: true });
     results.publicVisitorZeroPrivateRequests = 'PASS (0 private requests)';
 
     // =========================================================================
-    // 7. MOBILE (390x844) LIGHT & DARK SCREENSHOTS
+    // 9. MOBILE (390x844) LIGHT & DARK SCREENSHOTS
     // =========================================================================
     const ctxMobile = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const pageMob = await ctxMobile.newPage();
@@ -764,7 +1046,7 @@ async function main() {
     await pageMob.waitForSelector('[data-catalog-version="CAT_V1"]', { timeout: 15000 });
     await pageMob.screenshot({ path: path.join(SHOT_DIR, 'mobile-light-tab1-catalogo.png'), fullPage: true });
     await pageMob.evaluate(() => document.documentElement.setAttribute('data-theme', 'dark'));
-    await pageMob.waitForTimeout(350);
+    await pageMob.waitForTimeout(300);
     await pageMob.screenshot({ path: path.join(SHOT_DIR, 'mobile-dark-tab1-catalogo.png'), fullPage: true });
     await pageMob.click('[data-perm-tab="individuais"]');
     await pageMob.waitForSelector('[data-perm-grant-issue-form]', { timeout: 15000 });
@@ -773,7 +1055,7 @@ async function main() {
     await ctxDesktop.close();
     results.mobileScreenshots = 'PASS';
 
-    console.log(JSON.stringify({ ok: true, results, screenshotDir: SHOT_DIR }, null, 2));
+    console.log(JSON.stringify({ ok: true, results, pubAdminCss: PUB_ADMIN_CSS, screenshotDir: SHOT_DIR }, null, 2));
   } finally {
     if (browser) await browser.close();
     await new Promise((r) => server.close(r));

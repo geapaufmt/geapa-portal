@@ -23,7 +23,9 @@ import {
   type PermissionsClientPort,
   type PermissionsPreviewResult,
   type PermissionsReadQueue,
-  type PermissionsReadSelf
+  type PermissionsReadSelf,
+  type PreregDraftSummary,
+  type PresidencyTaskSummary
 } from './permissions-client.mjs';
 import { personLabel } from './people-directory.mjs';
 
@@ -78,6 +80,9 @@ function renderGrantCard(g: PermissionGrantSummary): string {
   </article>`;
 }
 
+const cuiabaDateIso = (offsetDays = 0, baseMs = Date.now()): string =>
+  new Date(baseMs - 4 * 3600000 + offsetDays * 86400000).toISOString().slice(0, 10);
+
 function formatRequesterLabel(req: PermissionRequestSummary): string {
   const name = req.requesterDisplayName || 'Membro solicitante';
   const code = req.requesterInstitutionalCode ? ` · ${req.requesterInstitutionalCode}` : '';
@@ -92,7 +97,7 @@ function renderRequestCard(req: PermissionRequestSummary, mode: 'self' | 'queue'
   const resources = resList.length
     ? `<p class="geapa-detail-note">Objeto solicitado: ${resList.map((r) => esc(r)).join(', ')}</p>`
     : '';
-  const maxDateIso = new Date(req.requestedExpiresAt).toISOString().slice(0, 10);
+  const maxDateIso = cuiabaDateIso(0, req.requestedExpiresAt);
   const availResources = req.targets?.allowedResources || [];
   const availActions = req.allowedActions || [];
 
@@ -187,7 +192,7 @@ function renderRequestForm(eligible: EligibleCapability[]): string {
   const defaultItem = eligible[0]!;
   const defaultResources = defaultItem.eligibleResources || [];
   const missingRequiredResource = defaultItem.requiresExplicitResource && defaultResources.length === 0;
-  const defaultDate = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const defaultDate = cuiabaDateIso(7);
   return `<form class="geapa-perm-form" data-perm-request-form>
     <div class="geapa-perm-field">
       <label for="perm-req-cap">Operação solicitada</label>
@@ -252,6 +257,69 @@ export function renderMemberPermissionsHtml(
       )
     : '';
 
+  const tasksList = selfData.assignedPresidencyTasks || [];
+  const tasksSection = tasksList.length
+    ? detailSection(
+        'Tarefas de apoio recebidas (sem poderes presidenciais)',
+        `<div class="geapa-record-grid">${tasksList.map((tk: PresidencyTaskSummary) => `<article class="geapa-record" data-presidency-task="${esc(tk.taskId)}">
+          <div class="geapa-record-head">
+            <h4>${esc(tk.title)}</h4>
+            ${statusBadge(tk.status === 'ACKNOWLEDGED' ? 'Recebimento confirmado' : 'Aguardando confirmação', tk.status === 'ACKNOWLEDGED' ? 'completed' : 'pending')}
+          </div>
+          <p class="geapa-detail-note">Referência: ${esc(tk.scopeRef)} · Não concede poderes presidenciais.</p>
+          ${tk.status !== 'ACKNOWLEDGED' ? `<div class="geapa-perm-actions"><button type="button" class="primary-button compact-button geapa-perm-btn" data-task-ack="${esc(tk.taskId)}" data-task-rev="${tk.revision}">${icon('check', 16)}<span>Confirmar recebimento</span></button></div>` : ''}
+          ${techDetails('Referência técnica interna', [['Tarefa', tk.taskId], ['Revisão', String(tk.revision)]])}
+        </article>`).join('')}</div>`
+      )
+    : '';
+
+  const draftsList = selfData.preregDrafts || [];
+  const preregCreateForm = selfData.canCreatePreregDraft
+    ? `<form class="geapa-perm-form" data-prereg-draft-form>
+        <div class="geapa-perm-field">
+          <label for="prereg-name">Nome completo do candidato</label>
+          <input id="prereg-name" name="candidateDisplayName" type="text" minlength="3" maxlength="120" required>
+        </div>
+        <div class="geapa-perm-field">
+          <label for="prereg-email">E-mail informado</label>
+          <input id="prereg-email" name="candidateEmail" type="email" maxlength="160" required>
+        </div>
+        <div class="geapa-perm-field">
+          <label for="prereg-course">Código do curso</label>
+          <input id="prereg-course" name="courseCode" type="text" maxlength="40" value="AGRO" required>
+        </div>
+        <div class="geapa-perm-field geapa-perm-field--wide">
+          <label for="prereg-notes">Observações de triagem</label>
+          <textarea id="prereg-notes" name="notes" rows="2" minlength="5" maxlength="500" placeholder="Preparo documental — não cria vínculo, aprovação nem convite." required></textarea>
+        </div>
+        <div class="geapa-perm-actions geapa-perm-field--wide">
+          <button type="submit" class="primary-button compact-button geapa-perm-btn" data-prereg-create-btn>${icon('plus', 16)}<span>Salvar pré-cadastro para conferência do RH</span></button>
+        </div>
+        <p class="geapa-detail-note geapa-perm-field--wide">Este preparo não cria vínculo institucional, não aprova ingresso e não envia convite externo.</p>
+      </form>`
+    : '';
+  const preregCards = draftsList.length
+    ? `<div class="geapa-record-grid">${draftsList.map((dr: PreregDraftSummary) => `<article class="geapa-record" data-prereg-draft="${esc(dr.draftId)}">
+        <div class="geapa-record-head">
+          <h4>${esc(dr.candidateDisplayName)}</h4>
+          ${statusBadge(dr.status === 'CONFIRMED_AWAITING_PRESIDENCY' ? 'Conferido — aguarda Presidência' : dr.status === 'RETURNED_FOR_REVISION' ? 'Devolvido para ajuste' : 'Aguarda conferência do RH', dr.status === 'CONFIRMED_AWAITING_PRESIDENCY' ? 'completed' : 'pending')}
+        </div>
+        <p class="geapa-detail-note">${esc(dr.candidateEmail)} · Curso: ${esc(dr.courseCode)} · Vínculo criado: não · Convite enviado: não</p>
+        <p>${esc(dr.notes)}</p>
+        ${selfData.canReviewPreregDraft && dr.status !== 'CONFIRMED_AWAITING_PRESIDENCY' ? `<form class="geapa-perm-form" data-prereg-review-form>
+          <input type="hidden" name="draftId" value="${esc(dr.draftId)}">
+          <input type="hidden" name="expectedRevision" value="${dr.revision}">
+          <div class="geapa-perm-field"><label for="prereg-dec-${esc(dr.draftId)}">Decisão do RH</label><select id="prereg-dec-${esc(dr.draftId)}" name="decision"><option value="CONFIRM_FOR_PRESIDENCY">Confirmar e encaminhar à Presidência</option><option value="RETURN_FOR_REVISION">Devolver para ajuste</option></select></div>
+          <div class="geapa-perm-field geapa-perm-field--wide"><label for="prereg-rev-reason-${esc(dr.draftId)}">Motivo da conferência</label><input id="prereg-rev-reason-${esc(dr.draftId)}" name="reason" type="text" minlength="10" maxlength="300" required placeholder="Descreva a conferência realizada pelo RH"></div>
+          <div class="geapa-perm-actions geapa-perm-field--wide"><button type="submit" class="primary-button compact-button geapa-perm-btn" data-prereg-review-btn="${esc(dr.draftId)}">${icon('checkCircle', 16)}<span>Revisar pré-cadastro</span></button></div>
+        </form>` : ''}
+        ${techDetails('Referência técnica interna', [['Pré-cadastro', dr.draftId], ['Revisão', String(dr.revision)]])}
+      </article>`).join('')}</div>`
+    : '';
+  const preregSection = (selfData.canCreatePreregDraft || selfData.canReviewPreregDraft || draftsList.length)
+    ? detailSection('Pré-cadastros de ingresso (RH)', preregCreateForm + preregCards)
+    : '';
+
   return `<div class="geapa-perm-self" data-member-permissions-root>
     ${feedbackHtml}
     ${previewHtml}
@@ -263,6 +331,8 @@ export function renderMemberPermissionsHtml(
       <p class="geapa-detail-note">Alterações em delegações ou solicitações nunca removem o acesso aos seus próprios dados, frequência e manifestações.</p>
     </div>${autoHtml}`)}
     ${detailSection('Minhas permissões individuais', grantsHtml)}
+    ${tasksSection}
+    ${preregSection}
     ${requestSection}
     ${detailSection('Minhas solicitações e decisões', requestsHtml)}
     ${queueSection}
@@ -548,12 +618,81 @@ export function mountMemberPermissionsSection(
         feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
         paint();
       }
+      return;
+    }
+
+    if (form.matches('[data-prereg-draft-form]')) {
+      event.preventDefault();
+      const fd = new FormData(form);
+      try {
+        const prev = await client.preview({
+          action: 'PREREG_DRAFT_CREATE',
+          draftId: makeShortId('DR'),
+          candidateDisplayName: String(fd.get('candidateDisplayName') || '').trim(),
+          candidateEmail: String(fd.get('candidateEmail') || '').trim(),
+          courseCode: String(fd.get('courseCode') || 'AGRO').trim(),
+          notes: String(fd.get('notes') || '').trim()
+        });
+        if (!isAlive()) return;
+        pendingPreview = { preview: prev, summary: 'Salvar pré-cadastro para conferência do RH (não cria vínculo, não aprova ingresso e não envia convite).' };
+        feedbackHtml = '';
+        paint();
+      } catch (err) {
+        if (!isAlive()) return;
+        feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+        paint();
+      }
+      return;
+    }
+
+    if (form.matches('[data-prereg-review-form]')) {
+      event.preventDefault();
+      const fd = new FormData(form);
+      try {
+        const prev = await client.preview({
+          action: 'PREREG_DRAFT_REVIEW',
+          draftId: String(fd.get('draftId') || '').trim(),
+          expectedRevision: Number(fd.get('expectedRevision') || '0'),
+          decision: String(fd.get('decision') || 'CONFIRM_FOR_PRESIDENCY'),
+          reason: String(fd.get('reason') || '').trim()
+        });
+        if (!isAlive()) return;
+        pendingPreview = { preview: prev, summary: 'Registrar conferência do RH sobre o pré-cadastro (aprovação presidencial final permanece separada).' };
+        feedbackHtml = '';
+        paint();
+      } catch (err) {
+        if (!isAlive()) return;
+        feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+        paint();
+      }
     }
   };
 
   const onClick = async (event: Event) => {
     const el = event.target instanceof Element ? event.target : null;
     if (!el || !selfData) return;
+
+    const ackBtn = el.closest<HTMLButtonElement>('[data-task-ack]');
+    if (ackBtn) {
+      const taskId = ackBtn.dataset.taskAck || '';
+      const rev = Number(ackBtn.dataset.taskRev || '0');
+      try {
+        const prev = await client.preview({
+          action: 'PRESIDENCY_TASK_ACK',
+          taskId,
+          expectedRevision: rev
+        });
+        if (!isAlive()) return;
+        pendingPreview = { preview: prev, summary: 'Confirmar recebimento da tarefa de apoio (não concede poderes presidenciais).' };
+        feedbackHtml = '';
+        paint();
+      } catch (err) {
+        if (!isAlive()) return;
+        feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+        paint();
+      }
+      return;
+    }
 
     if (el.closest('[data-perm-cancel-preview]')) {
       pendingPreview = null;
