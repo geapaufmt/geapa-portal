@@ -283,9 +283,9 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
  let sources:ProcedureCatalog=v;
  type PendingGrant={capability:string;areaScopeKey:string;boardId:string;granteePersonId:string;granteeFunctionId:string;resource:string;expiresAt:number};
  let active=true,busy=false,dialog:HTMLElement|undefined,prepared:unknown,selected:ProcedureRecord|undefined;
- let permOptions:PermissionsReadOptions|null=null,permOptionsBoard='',pendingGrants:PendingGrant[]=[],selectedInlineGrants:Omit<PendingGrant,'granteeFunctionId'>[]=[];
+ let permOptions:PermissionsReadOptions|null=null,permOptionsBoard='',pendingGrants:PendingGrant[]=[],selectedInlineGrants:Omit<PendingGrant,'granteeFunctionId'>[]=[],pendingEnactTarget:{id:string;revision:number;recordRevision:number}|null=null;
  let disposeDownloads:Array<()=>void>=[];
- const close=()=>{disposeDownloads.splice(0).forEach(f=>f());const d=dialog;dialog=undefined;prepared=undefined;pendingGrants=[];selectedInlineGrants=[];if(d){closeDetailDialog(d,true);d.remove();}};
+ const close=()=>{disposeDownloads.splice(0).forEach(f=>f());const d=dialog;dialog=undefined;prepared=undefined;pendingGrants=[];selectedInlineGrants=[];pendingEnactTarget=null;if(d){closeDetailDialog(d,true);d.remove();}};
  const open=(title:string,body:string,edit=false)=>{close();sources=v;const d=document.createElement('div');d.className='modal-backdrop';d.hidden=true;d.dataset.institutionalDialog='';if(edit)d.setAttribute('data-geapa-protect-draft','');d.innerHTML=`<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="procedure-dialog-title"><header class="modal-topbar"><h2 id="procedure-dialog-title">${esc(title)}</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header>${body}<div role="status" aria-live="polite" data-procedure-feedback></div></section>`;document.body.append(d);dialog=d;openDetailDialog(d,()=>{if(busy)return;disposeDownloads.splice(0).forEach(f=>f());d.remove();if(dialog===d)dialog=undefined;});document.dispatchEvent(new CustomEvent('portal:institutional-dialog-opened'));};
  const clearFieldErrors=(form:HTMLFormElement)=>{form.querySelectorAll('.geapa-field-error').forEach(x=>x.remove());form.querySelectorAll('[aria-invalid]').forEach(x=>{x.removeAttribute('aria-invalid');x.removeAttribute('aria-describedby');});};
  const markFieldError=(control:HTMLElement|null,msg:string)=>{if(!control)return;const id='err-'+Math.random().toString(36).slice(2,9);control.setAttribute('aria-invalid','true');control.setAttribute('aria-describedby',id);const p=document.createElement('p');p.className='geapa-field-error';p.id=id;p.setAttribute('role','alert');p.textContent=msg;const host=control.closest('label')||control;host.insertAdjacentElement('afterend',p);};
@@ -401,18 +401,22 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
      if(ep.ok&&ep.data?.request){
       const ex=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'execute',payload:ep.data.request})});
       if(ex.ok&&ex.data?.state==='COMPLETED'){
+       pendingEnactTarget=null;
        const enactedFn=ex.data.enactment?.functionId||'';
        if(selectedInlineGrants.length&&enactedFn){
         pendingGrants=selectedInlineGrants.map(g=>({...g,granteeFunctionId:enactedFn}));
         selectedInlineGrants=[];
         try{await executePendingGrants(feedback);return;}
-        catch(err){if(feedback)feedback.innerHTML=procedureRecoveryFeedback('A nomeação foi efetivada, mas uma ou mais delegações falharam: '+(err instanceof Error?err.message:'erro na concessão'),undefined,true);await reload();return;}
+        catch(err){if(feedback)feedback.innerHTML=procedureRecoveryFeedback('A nomeação foi efetivada, mas uma ou mais delegações falharam: '+(err instanceof Error?err.message:'erro na concessão'),undefined,true);return;}
        }
        close();await reload();return;
       }
+      pendingEnactTarget={id:r.data.recordId,revision:r.data.revision!,recordRevision:r.data.recordRevision!};
+      if(feedback)feedback.innerHTML=procedureRecoveryFeedback('O ato foi registrado, mas a efetivação automática não foi concluída: '+(ex.message||'falha ao efetivar'),r.data.recordId);
+      return;
      }
-     if(feedback)feedback.innerHTML=procedureRecoveryFeedback('O ato foi registrado, mas a efetivação automática não foi concluída.',r.data.recordId);
-     await reload();
+     pendingEnactTarget={id:r.data.recordId,revision:r.data.revision!,recordRevision:r.data.recordRevision!};
+     if(feedback)feedback.innerHTML=procedureRecoveryFeedback('O ato foi registrado, mas a efetivação automática não foi concluída: '+(ep.message||'requisito pendente'),r.data.recordId);
      return;
     }
     close();await reload();
@@ -552,7 +556,13 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
  };
  const click=(e:MouseEvent)=>{if(!active||busy||!(e.target instanceof Element))return;const t=e.target;const documents=t.closest<HTMLButtonElement>('[data-procedure-load-documents]');if(documents){void loadDocuments(documents);return;}if(t.closest('[data-procedure-pdf]')&&selected){void call('document',{id:selected.id,revision:selected.revision});return;}if(t.closest('[data-procedure-recover]')){void call('status',{});return;}
   const retryEnact=t.closest<HTMLElement>('[data-procedure-retry-enact]');
-  if(retryEnact?.dataset.procedureRetryEnact){const rec=v.records.find(x=>x.id===retryEnact.dataset.procedureRetryEnact);if(rec)void call('preview',{action:'BP_ENACT',id:rec.id,expectedRevision:v.revision,expectedRecordRevision:rec.revision,reason:''});return;}
+  if(retryEnact?.dataset.procedureRetryEnact){
+   const targetId=retryEnact.dataset.procedureRetryEnact;
+   const rec=v.records.find(x=>x.id===targetId);
+   const refTarget=rec?{id:rec.id,revision:v.revision,recordRevision:rec.revision}:(pendingEnactTarget?.id===targetId?pendingEnactTarget:null);
+   if(refTarget)void call('preview',{action:'BP_ENACT',id:refTarget.id,expectedRevision:refTarget.revision,expectedRecordRevision:refTarget.recordRevision,reason:''});
+   return;
+  }
   if(t.closest('[data-procedure-retry-grants]')&&pendingGrants.length){
    const fb=dialog?.querySelector<HTMLElement>('[data-procedure-feedback]')||null;
    if(fb)fb.textContent='Retomando delegações pendentes…';
