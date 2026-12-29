@@ -761,6 +761,7 @@
     }
 
     var epoch = viewEpoch;
+    var preRegisteredInRun = false;
     busy = true;
     modal().setAttribute('aria-busy', 'true');
     syncRegistrationState();
@@ -788,7 +789,7 @@
           invitationSent: false
         };
         pendingReconciliation = false;
-        document.dispatchEvent(new CustomEvent('portal:memberregistered'));
+        preRegisteredInRun = true;
       }
 
       if (selectedMod !== 'PRE_REGISTER_ONLY' && !onboardingProgress.admissionConfirmed) {
@@ -859,6 +860,9 @@
         busy = false;
         modal()?.removeAttribute('aria-busy');
         syncRegistrationState();
+        if (preRegisteredInRun) {
+          document.dispatchEvent(new CustomEvent('portal:memberregistered'));
+        }
       }
     }
   }

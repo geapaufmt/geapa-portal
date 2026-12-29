@@ -73,7 +73,12 @@
     }
   }
 
-  document.addEventListener('portal:act-session-cleared',function(){state.generation++;clearTimeout(state.debounce);state.items=[];state.options={};state.pagination={};state.loading=false;clearCadastral();clearRga();var el=getContainer();if(el)el.textContent='';closeDetail();state.active=false;});
+  var pendingSessionReload = false;
+  var isRegistrationWriteBusy = function() {
+    return typeof document.querySelector === 'function' && Boolean(document.querySelector('#member-registration-modal[aria-busy="true"]'));
+  };
+
+  document.addEventListener('portal:act-session-cleared',function(){pendingSessionReload=false;state.generation++;clearTimeout(state.debounce);state.items=[];state.options={};state.pagination={};state.loading=false;clearCadastral();clearRga();var el=getContainer();if(el)el.textContent='';closeDetail();state.active=false;});
   document.addEventListener('portal:act-session-suspended',function(){clearCadastral();clearRga();});
   document.addEventListener('portal:members-session-unavailable',function(){clearCadastral();clearRga();});
 
@@ -96,9 +101,11 @@
       isCurrent: function () { return state.active; },
       onRestore: function () { loadMembers(); }
     });
-    document.addEventListener('portal:memberregistered', function reloadAfterRegistration() { state.page = 1; loadMembers(); });
+    document.addEventListener('portal:memberregistered', function reloadAfterRegistration() { pendingSessionReload = false; state.page = 1; loadMembers(); });
     document.addEventListener('portal:members-session-ready', function reloadOnMembersReady() {
-      if (state.active && !state.loading) loadMembers();
+      if (!state.active) return;
+      if (isRegistrationWriteBusy()) { pendingSessionReload = true; return; }
+      if (!state.loading) { pendingSessionReload = false; loadMembers(); }
     });
     if (navigation.getRotaAtual && navigation.getRotaAtual() === 'admin-membros') {
       state.active = true;
