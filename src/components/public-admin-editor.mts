@@ -645,14 +645,34 @@ function renderTimelineEditor(): string {
   return listHtml + formHtml;
 }
 
+function allowedPageTabs(view: EditorialAdminView | null): PageId[] {
+  if (!view?.canManagePages) return [];
+  if (Array.isArray(view.assignedPageIds)) {
+    return (['home', 'about'] as PageId[]).filter(id => view.assignedPageIds!.includes(id));
+  }
+  return ['home', 'about'];
+}
+
+function resolveAuthorizedTab(view: EditorialAdminView, current: EditorTab): EditorTab {
+  const pages = allowedPageTabs(view);
+  if ((current === 'home' || current === 'about') && !pages.includes(current)) {
+    return pages[0] ?? (view.canManageTimeline ? 'timeline' : 'history');
+  }
+  if (current === 'timeline' && !view.canManageTimeline) {
+    return pages[0] ?? 'history';
+  }
+  return current;
+}
+
 function renderHistoryTab(): string {
   const h = state.view?.history;
   if (!h) return '<p>Nenhum histórico carregado.</p>';
-  const groups: [string, EditorialHistoryEvent[]][] = [
-    ['Página Início', h.home || []],
-    ['Página Sobre o GEAPA', h.about || []],
-    ['Linha do Tempo (História)', h.timeline || []]
-  ];
+  const pages = allowedPageTabs(state.view);
+  const groups: [string, EditorialHistoryEvent[]][] = [];
+  if (pages.includes('home')) groups.push(['Página Início', h.home || []]);
+  if (pages.includes('about')) groups.push(['Página Sobre o GEAPA', h.about || []]);
+  if (state.view?.canManageTimeline) groups.push(['Linha do Tempo (História)', h.timeline || []]);
+  if (!groups.length) return '<p>Nenhuma operação registrada até o momento.</p>';
   return groups.map(([label, events]) =>
     `<section class="editor-section"><h3>${esc(label)}</h3>` +
     (events.length
@@ -680,15 +700,17 @@ export function renderEditorialShell(): string {
   if (!state.view && state.manifestationBlocked) {
     return header('Gestão Editorial', 'Conteúdo Público', '', '', 'Gestão do GEAPA') + renderManifestationRestrictionNotice();
   }
+  const pages = allowedPageTabs(state.view);
   const tabs: [EditorTab, string, boolean][] = [
-    ['home', 'Início', !!state.view?.canManagePages],
-    ['about', 'Sobre o GEAPA', !!state.view?.canManagePages],
+    ['home', 'Início', pages.includes('home')],
+    ['about', 'Sobre o GEAPA', pages.includes('about')],
     ['timeline', 'História / Linha do tempo', !!state.view?.canManageTimeline],
     ['history', 'Histórico de versões', true]
   ];
   const visibleTabs = tabs.filter(t => t[2]);
   if (visibleTabs.length && !visibleTabs.some(t => t[0] === state.tab)) {
     state.tab = visibleTabs[0]![0];
+    if (state.view) syncDraftFromView(state.tab);
   }
 
   let body = '';
@@ -1918,7 +1940,9 @@ function scheduleViewExpiry(view: EditorialAdminView): void {
       if (!result?.ok || !fresh || getAccessStatus() !== 'ALLOWED' || fresh.validUntil <= Date.now()) {
         discardPrivateView(active()); render(); return;
       }
-      if (fresh.canManagePages !== view.canManagePages || fresh.canManageTimeline !== view.canManageTimeline) {
+      const prevPages = Array.isArray(view.assignedPageIds) ? view.assignedPageIds.join(',') : '';
+      const nextPages = Array.isArray(fresh.assignedPageIds) ? fresh.assignedPageIds.join(',') : '';
+      if (fresh.canManagePages !== view.canManagePages || fresh.canManageTimeline !== view.canManageTimeline || prevPages !== nextPages) {
         discardPrivateView(true); acceptView(fresh); render(); return;
       }
       view.validUntil = fresh.validUntil;
@@ -1936,8 +1960,7 @@ function acceptView(view: EditorialAdminView): void {
   if (viewExpiry !== undefined) window.clearTimeout(viewExpiry);
   state.view = view;
   viewIdentity = (window as Host).PortalDevContext?.identityScope;
-  if ((state.tab === 'home' || state.tab === 'about') && !view.canManagePages) state.tab = view.canManageTimeline ? 'timeline' : 'history';
-  if (state.tab === 'timeline' && !view.canManageTimeline) state.tab = view.canManagePages ? 'home' : 'history';
+  state.tab = resolveAuthorizedTab(view, state.tab);
   state.pendingRecovery = loadPendingMedia();
   syncDraftFromView(state.tab);
   scheduleViewExpiry(view);
