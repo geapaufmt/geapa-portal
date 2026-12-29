@@ -107,6 +107,12 @@
       if (isRegistrationWriteBusy()) { pendingSessionReload = true; return; }
       if (!state.loading) { pendingSessionReload = false; loadMembers(); }
     });
+    document.addEventListener('portal:member-registration-write-settled', function reloadPendingAfterRegistrationWrite() {
+      if (!pendingSessionReload) return;
+      pendingSessionReload = false;
+      if (!state.active || state.loading || isRegistrationWriteBusy()) return;
+      loadMembers();
+    });
     if (navigation.getRotaAtual && navigation.getRotaAtual() === 'admin-membros') {
       state.active = true;
       loadMembers();

@@ -402,6 +402,12 @@
       reason=field.value; if(!reason.trim()){field.reportValidity();setElementFeedback(globalFeedback,'Informe o motivo ou a justificativa da ação.','error','validation');return;}
     }
     var epoch=viewEpoch;
+    var writeSettled=false;
+    function settleRegistrationWrite(){
+      if(writeSettled)return;
+      writeSettled=true;
+      document.dispatchEvent(new CustomEvent('portal:member-registration-write-settled'));
+    }
     if (reason===null || !String(reason).trim()) return;
     busy=true;modal().setAttribute('aria-busy','true');
     if(action==='CONFIRM_ADMISSION'){
@@ -413,6 +419,7 @@
     api.apiPost('/admin/ingressos-membros/convite',{payload:JSON.stringify(Object.assign({enrollmentId:v.enrollmentId,revision:v.revision,action:action,reason:String(reason).trim()},patch))}).then(function(response){
       if(epoch!==viewEpoch)return;if(!response||response.ok!==true)throw response||new Error('Não foi possível confirmar a operação.');
       busy=false;pendingInvitationReconciliation=false;modal().removeAttribute('aria-busy');modal().removeAttribute('data-geapa-dirty');
+      settleRegistrationWrite();
       var successMsg=['SEND','RESEND'].includes(action)?'Convite disponível no Portal. Nenhum e-mail foi enviado.':((response.message||'Operação confirmada.')+(response.data&&response.data.decisionRef?' Referência: '+response.data.decisionRef+'.':''));
       toast('success',successMsg);
       pendingInvitationNotice=successMsg;
@@ -437,6 +444,7 @@
         if(action==='CONFIRM_ADMISSION'&&button.isConnected)button.textContent='Registrar confirmação';
         buttons.forEach(function(b){if(b.isConnected)b.disabled=false;});
         syncInvitationState();
+        settleRegistrationWrite();
       }
     });
   }
@@ -862,6 +870,8 @@
         syncRegistrationState();
         if (preRegisteredInRun) {
           document.dispatchEvent(new CustomEvent('portal:memberregistered'));
+        } else {
+          document.dispatchEvent(new CustomEvent('portal:member-registration-write-settled'));
         }
       }
     }

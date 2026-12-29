@@ -226,3 +226,206 @@ test('Item 3: partial failure in Step 2 preserves Step 1 progress and refreshes 
   a.match(d.querySelector('[data-registration-progress]').textContent, /ENR_PARTIAL/);
   w.close();
 });
+
+test('Item 3 (P2): portal:members-session-ready during successful Step 1 fires exactly 1 reload (no double GET)', async () => {
+  let getCount = 0;
+  let step1Resolver;
+  const { w, d } = await createPairedAdminDom({
+    apiGetImpl: async (route) => {
+      if (route === '/admin/pessoas') getCount++;
+      return { ok: true, data: { items: [], total: 0, page: 1, pages: 1, options: {}, cursos: [], semestres: [] } };
+    },
+    apiPostImpl: (route, body) => {
+      const p = JSON.parse(body.payload);
+      if (route === '/admin/ingressos-membros/cadastrar') return new Promise((r) => { step1Resolver = r; });
+      if (p.action === 'CONFIRM_ADMISSION') return Promise.resolve({ ok: true, data: { decisionRef: 'DEC_ONCE' } });
+      if (p.action === 'SEND') return Promise.resolve({ ok: true, data: {} });
+      return Promise.resolve({ ok: true, data: {} });
+    }
+  });
+  d.querySelector('[data-member-registration-open]').click();
+  await flush();
+  const before = getCount;
+  fillAdmissionForm(d).dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await flush();
+
+  d.dispatchEvent(new w.Event('portal:members-session-ready'));
+  await flush();
+  a.equal(getCount, before, 'no GET while busy');
+
+  step1Resolver({ ok: true, data: { idIngresso: 'ENR_ONCE', revision: 1 } });
+  await flush();
+  await flush();
+  a.equal(getCount, before + 1, 'must trigger exactly 1 reload, not 2');
+  w.close();
+});
+
+test('Item 3 (P2): pendingSessionReload is consumed once when initial Step 1 fails', async () => {
+  let getCount = 0;
+  let step1Resolver;
+  const { w, d } = await createPairedAdminDom({
+    apiGetImpl: async (route) => {
+      if (route === '/admin/pessoas') getCount++;
+      return { ok: true, data: { items: [], total: 0, page: 1, pages: 1, options: {}, cursos: [], semestres: [] } };
+    },
+    apiPostImpl: (route) => {
+      if (route === '/admin/ingressos-membros/cadastrar') return new Promise((r) => { step1Resolver = r; });
+      return Promise.resolve({ ok: true, data: {} });
+    }
+  });
+  d.querySelector('[data-member-registration-open]').click();
+  await flush();
+  const before = getCount;
+  fillAdmissionForm(d).dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await flush();
+
+  d.dispatchEvent(new w.Event('portal:members-session-ready'));
+  await flush();
+  a.equal(getCount, before, 'no GET while Step 1 is busy');
+
+  step1Resolver({ ok: false, errorCode: 'SERVICE_UNAVAILABLE', message: 'Falha inicial' });
+  await flush();
+  a.equal(d.getElementById('member-registration-modal').getAttribute('aria-busy'), null);
+  a.equal(getCount, before + 1, 'pending session reload must fire once after failed Step 1 settles');
+
+  // Re-dispatching settle must not trigger an extra reload.
+  d.dispatchEvent(new w.Event('portal:member-registration-write-settled'));
+  await flush();
+  a.equal(getCount, before + 1);
+  w.close();
+});
+
+test('Item 3 (P2): pendingSessionReload is consumed once on resumed admission (preRegisteredInRun === false)', async () => {
+  let getCount = 0;
+  let step2Calls = 0;
+  let step2Resolver;
+  const { w, d } = await createPairedAdminDom({
+    apiGetImpl: async (route) => {
+      if (route === '/admin/pessoas') getCount++;
+      return { ok: true, data: { items: [], total: 0, page: 1, pages: 1, options: {}, cursos: [], semestres: [] } };
+    },
+    apiPostImpl: (route, body) => {
+      const p = JSON.parse(body.payload);
+      if (route === '/admin/ingressos-membros/cadastrar') return Promise.resolve({ ok: true, data: { idIngresso: 'ENR_RESUME', revision: 1 } });
+      if (p.action === 'CONFIRM_ADMISSION') {
+        step2Calls++;
+        if (step2Calls === 1) return Promise.resolve({ ok: false, errorCode: 'SERVICE_UNAVAILABLE', message: 'Retry Step 2' });
+        return new Promise((r) => { step2Resolver = r; });
+      }
+      if (p.action === 'SEND') return Promise.resolve({ ok: true, data: {} });
+      return Promise.resolve({ ok: true, data: {} });
+    }
+  });
+  d.querySelector('[data-member-registration-open]').click();
+  await flush();
+  const form = fillAdmissionForm(d);
+  // First attempt completes Step 1, fails Step 2.
+  form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await flush();
+  const afterFirstAttempt = getCount;
+
+  // Resumed attempt skips Step 1 (preRegisteredInRun === false) and runs Step 2 + 3.
+  form.dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await flush();
+  d.dispatchEvent(new w.Event('portal:members-session-ready'));
+  await flush();
+  a.equal(getCount, afterFirstAttempt, 'no GET while resumed Step 2 is busy');
+
+  step2Resolver({ ok: true, data: { decisionRef: 'DEC_RESUME' } });
+  await flush();
+  await flush();
+  a.equal(d.getElementById('member-registration-modal').getAttribute('aria-busy'), null);
+  a.equal(getCount, afterFirstAttempt + 1, 'pending session reload must fire once after resumed admission settles');
+  w.close();
+});
+
+test('Item 3 (P2): pendingSessionReload is consumed once on invitationAction() success and error', async () => {
+  for (const outcome of ['success', 'error']) {
+    let getCount = 0;
+    let inviteResolver;
+    const { w, d } = await createPairedAdminDom({
+      apiGetImpl: async (route) => {
+        if (route === '/admin/pessoas') getCount++;
+        if (route === '/admin/ingressos-membros') {
+          return {
+            ok: true,
+            data: {
+              items: [{
+                enrollmentId: 'ENR_INV_1',
+                revision: 2,
+                status: 'PENDING_INVITATION',
+                displayName: 'Candidato Convite',
+                canSend: true,
+                canResend: true
+              }],
+              nextCursor: null
+            }
+          };
+        }
+        return { ok: true, data: { items: [], total: 0, page: 1, pages: 1, options: {} } };
+      },
+      apiPostImpl: (route) => {
+        if (route === '/admin/ingressos-membros/convite') {
+          return new Promise((r) => { inviteResolver = r; });
+        }
+        return Promise.resolve({ ok: true, data: {} });
+      }
+    });
+    w.PortalGeapaConfig.ENABLE_MEMBER_REGISTRATION = true;
+    d.body.insertAdjacentHTML('beforeend', '<button type="button" data-member-invitations-open>Convites</button>');
+    d.querySelector('[data-member-invitations-open]').click();
+    await flush();
+    await flush();
+
+    const sendBtn = d.querySelector('[data-invitation-action="SEND"]');
+    a.ok(sendBtn, `SEND button must exist for ${outcome}`);
+    const before = getCount;
+    sendBtn.click();
+    await flush();
+
+    d.dispatchEvent(new w.Event('portal:members-session-ready'));
+    await flush();
+    a.equal(getCount, before, `no GET while invitationAction (${outcome}) is busy`);
+
+    if (outcome === 'success') {
+      inviteResolver({ ok: true, message: 'Convite enviado.' });
+    } else {
+      inviteResolver({ ok: false, errorCode: 'SERVICE_UNAVAILABLE', message: 'Falha no convite.' });
+    }
+    await flush();
+    await flush();
+    a.equal(getCount, before + 1, `pending session reload must fire once after invitationAction (${outcome})`);
+    w.close();
+  }
+});
+
+test('Item 3 (P2): portal:act-session-cleared discards pendingSessionReload', async () => {
+  let getCount = 0;
+  let step1Resolver;
+  const { w, d } = await createPairedAdminDom({
+    apiGetImpl: async (route) => {
+      if (route === '/admin/pessoas') getCount++;
+      return { ok: true, data: { items: [], total: 0, page: 1, pages: 1, options: {}, cursos: [], semestres: [] } };
+    },
+    apiPostImpl: (route) => {
+      if (route === '/admin/ingressos-membros/cadastrar') return new Promise((r) => { step1Resolver = r; });
+      return Promise.resolve({ ok: true, data: {} });
+    }
+  });
+  d.querySelector('[data-member-registration-open]').click();
+  await flush();
+  const before = getCount;
+  fillAdmissionForm(d).dispatchEvent(new w.Event('submit', { bubbles: true, cancelable: true }));
+  await flush();
+
+  d.dispatchEvent(new w.Event('portal:members-session-ready'));
+  d.dispatchEvent(new w.Event('portal:act-session-cleared'));
+  await flush();
+
+  step1Resolver({ ok: false, errorCode: 'ACCESS_REVOKED', message: 'Sessão encerrada' });
+  await flush();
+  d.dispatchEvent(new w.Event('portal:member-registration-write-settled'));
+  await flush();
+  a.equal(getCount, before, 'cleared session must discard pendingSessionReload and trigger zero GETs');
+  w.close();
+});
