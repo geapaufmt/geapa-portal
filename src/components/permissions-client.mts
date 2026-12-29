@@ -15,7 +15,9 @@ export type PermissionsAction =
   | 'REQUEST_CANCEL'
   | 'REQUEST_DECIDE'
   | 'PREREG_DRAFT_CREATE'
+  | 'PREREG_DRAFT_UPDATE'
   | 'PREREG_DRAFT_REVIEW'
+  | 'PREREG_DRAFT_LINK'
   | 'PRESIDENCY_TASK_ASSIGN'
   | 'PRESIDENCY_TASK_ACK';
 
@@ -242,9 +244,12 @@ export type PreregDraftSummary = {
   candidateEmail: string;
   courseCode: string;
   notes: string;
-  status: 'DRAFT_PENDING_RH_REVIEW' | 'CONFIRMED_AWAITING_PRESIDENCY' | 'RETURNED_FOR_REVISION' | string;
+  status: 'DRAFT_READY_FOR_RH' | 'CONFIRMED_BY_RH' | 'RETURNED_FOR_REVISION' | 'REJECTED' | string;
   createsMemberLink: boolean;
   sendsInvitation: boolean;
+  linkedEnrollmentId?: string | null;
+  legacyStatusIncompatible?: boolean;
+  allowedActions?: string[];
   createdAt: number;
   reviewedAt?: number | null;
   reviewReason?: string | null;
@@ -483,7 +488,9 @@ export const ACTION_LABELS: Record<string, string> = {
   REQUEST_CANCEL: 'Solicitação cancelada pelo titular',
   REQUEST_DECIDE: 'Decisão sobre solicitação de permissão',
   PREREG_DRAFT_CREATE: 'Pré-cadastro preparado pela assessoria de RH',
+  PREREG_DRAFT_UPDATE: 'Pré-cadastro ajustado e reenviado ao RH',
   PREREG_DRAFT_REVIEW: 'Conferência de pré-cadastro pelo RH',
+  PREREG_DRAFT_LINK: 'Pré-cadastro vinculado ao ingresso ordinário',
   PRESIDENCY_TASK_ASSIGN: 'Tarefa de apoio atribuída pela Presidência',
   PRESIDENCY_TASK_ACK: 'Confirmação de recebimento de tarefa'
 };

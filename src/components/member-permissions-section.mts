@@ -298,23 +298,51 @@ export function renderMemberPermissionsHtml(
         <p class="geapa-detail-note geapa-perm-field--wide">Este preparo não cria vínculo institucional, não aprova ingresso e não envia convite externo.</p>
       </form>`
     : '';
+  const preregStatusInfo = (dr: PreregDraftSummary): { label: string; tone: 'completed' | 'pending' | 'unavailable' | 'info' } => {
+    if (dr.legacyStatusIncompatible || dr.status === 'CONFIRMED_AWAITING_PRESIDENCY') return { label: 'Legado (etapa presidencial revogada)', tone: 'info' };
+    if (dr.status === 'CONFIRMED_BY_RH') return { label: dr.linkedEnrollmentId ? 'Vinculado ao ingresso' : 'Confirmado pelo RH', tone: 'completed' };
+    if (dr.status === 'RETURNED_FOR_REVISION') return { label: 'Devolvido para ajuste', tone: 'pending' };
+    if (dr.status === 'REJECTED') return { label: 'Recusado definitivamente', tone: 'unavailable' };
+    return { label: 'Aguarda conferência do RH', tone: 'pending' };
+  };
+  const preregActionLabels: Record<string, string> = {
+    CONFIRM_FOR_ADMISSION: 'Confirmar pré-cadastro para ingresso (RH)',
+    RETURN_FOR_REVISION: 'Devolver para ajuste do assessor',
+    REJECT: 'Recusar definitivamente (encerra sem criar ingresso)'
+  };
   const preregCards = draftsList.length
-    ? `<div class="geapa-record-grid">${draftsList.map((dr: PreregDraftSummary) => `<article class="geapa-record" data-prereg-draft="${esc(dr.draftId)}">
-        <div class="geapa-record-head">
-          <h4>${esc(dr.candidateDisplayName)}</h4>
-          ${statusBadge(dr.status === 'CONFIRMED_AWAITING_PRESIDENCY' ? 'Conferido — aguarda Presidência' : dr.status === 'RETURNED_FOR_REVISION' ? 'Devolvido para ajuste' : 'Aguarda conferência do RH', dr.status === 'CONFIRMED_AWAITING_PRESIDENCY' ? 'completed' : 'pending')}
-        </div>
-        <p class="geapa-detail-note">${esc(dr.candidateEmail)} · Curso: ${esc(dr.courseCode)} · Vínculo criado: não · Convite enviado: não</p>
-        <p>${esc(dr.notes)}</p>
-        ${selfData.canReviewPreregDraft && dr.status !== 'CONFIRMED_AWAITING_PRESIDENCY' ? `<form class="geapa-perm-form" data-prereg-review-form>
-          <input type="hidden" name="draftId" value="${esc(dr.draftId)}">
-          <input type="hidden" name="expectedRevision" value="${dr.revision}">
-          <div class="geapa-perm-field"><label for="prereg-dec-${esc(dr.draftId)}">Decisão do RH</label><select id="prereg-dec-${esc(dr.draftId)}" name="decision"><option value="CONFIRM_FOR_PRESIDENCY">Confirmar e encaminhar à Presidência</option><option value="RETURN_FOR_REVISION">Devolver para ajuste</option></select></div>
-          <div class="geapa-perm-field geapa-perm-field--wide"><label for="prereg-rev-reason-${esc(dr.draftId)}">Motivo da conferência</label><input id="prereg-rev-reason-${esc(dr.draftId)}" name="reason" type="text" minlength="10" maxlength="300" required placeholder="Descreva a conferência realizada pelo RH"></div>
-          <div class="geapa-perm-actions geapa-perm-field--wide"><button type="submit" class="primary-button compact-button geapa-perm-btn" data-prereg-review-btn="${esc(dr.draftId)}">${icon('checkCircle', 16)}<span>Revisar pré-cadastro</span></button></div>
-        </form>` : ''}
-        ${techDetails('Referência técnica interna', [['Pré-cadastro', dr.draftId], ['Revisão', String(dr.revision)]])}
-      </article>`).join('')}</div>`
+    ? `<div class="geapa-record-grid">${draftsList.map((dr: PreregDraftSummary) => {
+        const st = preregStatusInfo(dr);
+        const acts = Array.isArray(dr.allowedActions) ? dr.allowedActions : [];
+        const reviewActs = acts.filter((a) => ['CONFIRM_FOR_ADMISSION', 'RETURN_FOR_REVISION', 'REJECT'].includes(a));
+        const canUpdate = acts.includes('UPDATE');
+        return `<article class="geapa-record" data-prereg-draft="${esc(dr.draftId)}">
+          <div class="geapa-record-head">
+            <h4>${esc(dr.candidateDisplayName)}</h4>
+            ${statusBadge(st.label, st.tone)}
+          </div>
+          <p class="geapa-detail-note">${esc(dr.candidateEmail)} · Curso: ${esc(dr.courseCode)} · Vínculo criado: não · Convite enviado: não${dr.linkedEnrollmentId ? ' · Ingresso vinculado' : ''}</p>
+          <p>${esc(dr.notes)}</p>
+          ${dr.legacyStatusIncompatible || dr.status === 'CONFIRMED_AWAITING_PRESIDENCY' ? `<p class="geapa-detail-note">Registro histórico preservado somente para leitura. A avaliação presidencial no ingresso ordinário foi revogada.</p>` : ''}
+          ${reviewActs.length ? `<form class="geapa-perm-form" data-prereg-review-form>
+            <input type="hidden" name="draftId" value="${esc(dr.draftId)}">
+            <input type="hidden" name="expectedRevision" value="${dr.revision}">
+            <div class="geapa-perm-field"><label for="prereg-dec-${esc(dr.draftId)}">Decisão do RH</label><select id="prereg-dec-${esc(dr.draftId)}" name="decision">${reviewActs.map((a) => `<option value="${esc(a)}">${esc(preregActionLabels[a] || a)}</option>`).join('')}</select></div>
+            <div class="geapa-perm-field geapa-perm-field--wide"><label for="prereg-rev-reason-${esc(dr.draftId)}">Motivo da conferência</label><input id="prereg-rev-reason-${esc(dr.draftId)}" name="reason" type="text" minlength="10" maxlength="300" required placeholder="Descreva a conferência realizada pelo RH"></div>
+            <div class="geapa-perm-actions geapa-perm-field--wide"><button type="submit" class="primary-button compact-button geapa-perm-btn" data-prereg-review-btn="${esc(dr.draftId)}">${icon('checkCircle', 16)}<span>Revisar pré-cadastro</span></button></div>
+          </form>` : ''}
+          ${canUpdate ? `<form class="geapa-perm-form" data-prereg-update-form>
+            <input type="hidden" name="draftId" value="${esc(dr.draftId)}">
+            <input type="hidden" name="expectedRevision" value="${dr.revision}">
+            <div class="geapa-perm-field"><label for="prereg-upd-name-${esc(dr.draftId)}">Nome completo</label><input id="prereg-upd-name-${esc(dr.draftId)}" name="candidateDisplayName" type="text" value="${esc(dr.candidateDisplayName)}" minlength="3" maxlength="160" required></div>
+            <div class="geapa-perm-field"><label for="prereg-upd-email-${esc(dr.draftId)}">E-mail informado</label><input id="prereg-upd-email-${esc(dr.draftId)}" name="candidateEmail" type="email" value="${esc(dr.candidateEmail)}" maxlength="160" required></div>
+            <div class="geapa-perm-field"><label for="prereg-upd-course-${esc(dr.draftId)}">Código do curso</label><input id="prereg-upd-course-${esc(dr.draftId)}" name="courseCode" type="text" value="${esc(dr.courseCode)}" maxlength="40" required></div>
+            <div class="geapa-perm-field geapa-perm-field--wide"><label for="prereg-upd-notes-${esc(dr.draftId)}">Observações ajustadas</label><textarea id="prereg-upd-notes-${esc(dr.draftId)}" name="notes" rows="2" minlength="5" maxlength="500" required>${esc(dr.notes)}</textarea></div>
+            <div class="geapa-perm-actions geapa-perm-field--wide"><button type="submit" class="primary-button compact-button geapa-perm-btn" data-prereg-update-btn="${esc(dr.draftId)}">${icon('check', 16)}<span>Reenviar pré-cadastro ao RH</span></button></div>
+          </form>` : ''}
+          ${techDetails('Referência técnica interna', [['Pré-cadastro', dr.draftId], ['Revisão', String(dr.revision)]])}
+        </article>`;
+      }).join('')}</div>`
     : '';
   const preregSection = (selfData.canCreatePreregDraft || selfData.canReviewPreregDraft || draftsList.length)
     ? detailSection('Pré-cadastros de ingresso (RH)', preregCreateForm + preregCards)
@@ -648,16 +676,47 @@ export function mountMemberPermissionsSection(
     if (form.matches('[data-prereg-review-form]')) {
       event.preventDefault();
       const fd = new FormData(form);
+      const decision = String(fd.get('decision') || 'CONFIRM_FOR_ADMISSION');
       try {
         const prev = await client.preview({
           action: 'PREREG_DRAFT_REVIEW',
           draftId: String(fd.get('draftId') || '').trim(),
           expectedRevision: Number(fd.get('expectedRevision') || '0'),
-          decision: String(fd.get('decision') || 'CONFIRM_FOR_PRESIDENCY'),
+          decision,
           reason: String(fd.get('reason') || '').trim()
         });
         if (!isAlive()) return;
-        pendingPreview = { preview: prev, summary: 'Registrar conferência do RH sobre o pré-cadastro (aprovação presidencial final permanece separada).' };
+        const summary = decision === 'REJECT'
+          ? 'Recusa definitiva: encerra este pré-cadastro sem criar ingresso nem convite. Ação irreversível.'
+          : decision === 'RETURN_FOR_REVISION'
+            ? 'Devolve o pré-cadastro ao assessor para ajuste e reenvio no mesmo registro.'
+            : 'Confirma o pré-cadastro pelo RH para prosseguimento no ingresso ordinário (sem etapa de aprovação presidencial).';
+        pendingPreview = { preview: prev, summary };
+        feedbackHtml = '';
+        paint();
+      } catch (err) {
+        if (!isAlive()) return;
+        feedbackHtml = callout({ tone: 'unavailable', message: humanErrorMessage((err as { code?: string })?.code), role: 'alert' });
+        paint();
+      }
+      return;
+    }
+
+    if (form.matches('[data-prereg-update-form]')) {
+      event.preventDefault();
+      const fd = new FormData(form);
+      try {
+        const prev = await client.preview({
+          action: 'PREREG_DRAFT_UPDATE',
+          draftId: String(fd.get('draftId') || '').trim(),
+          expectedRevision: Number(fd.get('expectedRevision') || '0'),
+          candidateDisplayName: String(fd.get('candidateDisplayName') || '').trim(),
+          candidateEmail: String(fd.get('candidateEmail') || '').trim(),
+          courseCode: String(fd.get('courseCode') || 'AGRO').trim(),
+          notes: String(fd.get('notes') || '').trim()
+        });
+        if (!isAlive()) return;
+        pendingPreview = { preview: prev, summary: 'Reenviar pré-cadastro ajustado no mesmo registro para nova conferência do RH.' };
         feedbackHtml = '';
         paint();
       } catch (err) {

@@ -34,6 +34,7 @@ export interface CanonicalPageRecord {
   hasDraft: boolean;
   published: boolean;
   draft: { title: string; subtitle: string; sections: EditorialSection[]; sourceHash?: string } | null;
+  draftEditedByDelegated?: boolean;
   draftApproval?: { approvedByPersonId?: string; approvedAt?: number; draftSourceHash?: string } | null;
   publishedSnapshot: { title: string; subtitle: string; sections: EditorialSection[]; sourceHash?: string } | null;
   updatedAt: number | null;
@@ -68,6 +69,15 @@ export interface EditorialHistoryEvent {
   snapshot?: unknown;
 }
 
+export interface EditorialPageActions {
+  requiresDraftApproval: boolean;
+  isDraftApproved: boolean;
+  canSaveDraft: boolean;
+  canApproveDraft: boolean;
+  canPublish: boolean;
+  canUnpublish: boolean;
+}
+
 export interface EditorialAdminView {
   schemaVersion: 'editorial-admin-view-v1';
   controlRevision: number;
@@ -76,6 +86,8 @@ export interface EditorialAdminView {
   canManageTimeline: boolean;
   canPublishPages?: boolean;
   canApproveDrafts?: boolean;
+  requireDraftApprovalForDelegated?: boolean;
+  pageActions?: Partial<Record<PageId, EditorialPageActions>>;
   delegatedAdvisorOnly?: boolean;
   assignedPageIds?: PageId[];
   pages: Partial<Record<PageId, CanonicalPageRecord>>;
@@ -512,13 +524,25 @@ function renderPageEditor(pageId: PageId): string {
   const isLocked = state.busy || !!state.uploadProgress;
   const isDelegatedOnly = state.view?.delegatedAdvisorOnly === true || state.view?.canPublishPages === false;
   const canApprove = !isDelegatedOnly && (state.view?.canApproveDrafts !== false);
+  const pa = state.view?.pageActions?.[pageId];
   const draftHash = rec?.draft?.sourceHash || '';
   const approvedHash = rec?.draftApproval?.draftSourceHash || '';
-  const isDraftApproved = Boolean(draftHash && approvedHash && draftHash === approvedHash);
-  const approvalBanner = rec?.hasDraft && draftHash
+  const requiresApproval = pa
+    ? pa.requiresDraftApproval
+    : Boolean(rec?.hasDraft && rec?.draftEditedByDelegated === true && state.view?.requireDraftApprovalForDelegated === true);
+  const isDraftApproved = pa
+    ? pa.isDraftApproved
+    : Boolean(draftHash && approvedHash && draftHash === approvedHash);
+  const canPublishNow = pa
+    ? pa.canPublish
+    : (!isDelegatedOnly && (!requiresApproval || isDraftApproved));
+  const showApproveBtn = pa
+    ? pa.canApproveDraft
+    : Boolean(canApprove && requiresApproval && rec?.hasDraft && draftHash && !isDraftApproved);
+  const approvalBanner = requiresApproval && rec?.hasDraft && draftHash
     ? isDraftApproved
       ? `<div class="editor-status" role="status" data-draft-approval-state="approved">Rascunho aprovado para publicação${rec.draftApproval?.approvedAt ? ' em ' + esc(formatDateTimePtBr(rec.draftApproval.approvedAt, '')) : ''}. Qualquer nova edição exigirá nova aprovação.</div>`
-      : `<div class="editor-status" role="status" data-draft-approval-state="pending">${isDelegatedOnly ? 'Modo rascunho delegado: salve suas alterações; a aprovação e publicação cabem à Diretoria de Comunicação.' : 'Rascunho aguardando aprovação explícita da Diretoria de Comunicação antes da publicação.'}</div>`
+      : `<div class="editor-status" role="status" data-draft-approval-state="pending">${isDelegatedOnly ? 'Modo rascunho delegado: salve suas alterações; a aprovação e publicação cabem à Diretoria de Comunicação.' : 'Rascunho delegado aguardando aprovação explícita da Diretoria de Comunicação antes da publicação.'}</div>`
     : isDelegatedOnly
       ? `<div class="editor-status" role="status" data-draft-approval-state="delegated">Modo rascunho delegado: apenas páginas atribuídas podem ser editadas. Publicação e despublicação ficam restritas à Diretoria.</div>`
       : '';
@@ -537,9 +561,9 @@ function renderPageEditor(pageId: PageId): string {
     `<div class="editor-actions editor-toolbar">` +
     `<button type="submit" data-editor-action="save" ${isLocked ? 'disabled' : ''}>Salvar rascunho</button>` +
     `<button type="button" data-editor-action="preview" ${state.dirty || !hasSavedSource || isLocked ? 'disabled' : ''}>Pré-visualizar rascunho</button>` +
-    (canApprove && rec?.hasDraft && draftHash && !isDraftApproved ? `<button type="button" data-editor-action="approve-draft" ${state.dirty || isLocked ? 'disabled' : ''}>Aprovar rascunho</button>` : '') +
-    (!isDelegatedOnly ? `<button type="button" data-editor-action="publish" ${state.dirty || !hasSavedSource || (rec?.hasDraft && draftHash && !isDraftApproved) || isLocked ? 'disabled' : ''}${rec?.hasDraft && draftHash && !isDraftApproved ? ' title="Aprove o rascunho atual antes de publicar."' : ''}>Publicar</button>` : '') +
-    (!isDelegatedOnly ? `<button type="button" data-editor-action="unpublish" ${state.dirty || !isPublished || isLocked ? 'disabled' : ''}>Despublicar</button>` : '') +
+    (showApproveBtn ? `<button type="button" data-editor-action="approve-draft" ${state.dirty || isLocked ? 'disabled' : ''}>Aprovar rascunho</button>` : '') +
+    (!isDelegatedOnly ? `<button type="button" data-editor-action="publish" ${state.dirty || !hasSavedSource || !canPublishNow || isLocked ? 'disabled' : ''}${!canPublishNow && requiresApproval ? ' title="Aprove o rascunho atual antes de publicar."' : ''}>Publicar</button>` : '') +
+    (!isDelegatedOnly ? `<button type="button" data-editor-action="unpublish" ${state.dirty || !isPublished || (pa ? !pa.canUnpublish : false) || isLocked ? 'disabled' : ''}>Despublicar</button>` : '') +
     `<button type="button" data-editor-action="verify" ${isLocked ? 'disabled' : ''}>Conferir página pública</button>` +
     `<button type="button" data-editor-action="reload" ${isLocked ? 'disabled' : ''}>Recarregar</button>` +
     `</div>` +

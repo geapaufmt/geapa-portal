@@ -750,6 +750,22 @@ async function main() {
     await pageCom.click('[data-admin-perm-confirm]');
     await pageCom.waitForSelector('[data-admin-grant]', { timeout: 15000 });
 
+    // Ordinary publish by authorized titular with requireDraftApprovalForDelegated=true (no advisor edit on 'about')
+    const pageEdOrdinary = await ctxDesktop.newPage();
+    await pageEdOrdinary.goto(`${baseUrl}/harness.html?role=editorial&uid=CF_COM&theme=light`, { waitUntil: 'networkidle' });
+    await pageEdOrdinary.waitForSelector('[data-editor-tab="about"]', { timeout: 15000 });
+    await pageEdOrdinary.click('[data-editor-tab="about"]');
+    await pageEdOrdinary.waitForSelector('[data-field="title"]', { timeout: 15000 });
+    await pageEdOrdinary.fill('[data-field="title"]', 'Sobre o GEAPA (ordinário)');
+    await pageEdOrdinary.fill('[data-field="subtitle"]', 'Publicação direta com controle novo ligado');
+    await pageEdOrdinary.click('[data-editor-action="save"]');
+    await pageEdOrdinary.waitForFunction(() => document.body.innerText.includes('Rascunho salvo'), { timeout: 15000 });
+    assert.equal(await pageEdOrdinary.locator('[data-editor-action="approve-draft"]').count(), 0, 'Ordinary titular draft must NOT require approval');
+    assert.equal(await pageEdOrdinary.locator('[data-editor-action="publish"]').isDisabled(), false, 'Publish MUST be enabled for ordinary titular draft even with draft.sourceHash');
+    await pageEdOrdinary.click('[data-editor-action="publish"]');
+    await pageEdOrdinary.waitForFunction(() => document.body.innerText.includes('Publicado'), { timeout: 15000 });
+    await pageEdOrdinary.close();
+
     // Advisor edits & saves draft via REAL public-admin-editor.mjs UI
     const pageEdAdv = await ctxDesktop.newPage();
     await pageEdAdv.goto(`${baseUrl}/harness.html?role=editorial&uid=CF_ADV_COM&theme=light`, { waitUntil: 'networkidle' });
@@ -957,16 +973,40 @@ async function main() {
     const pageRhSelf = await ctxDesktop.newPage();
     await pageRhSelf.goto(`${baseUrl}/harness.html?role=settings&uid=CF_RH&theme=light`, { waitUntil: 'networkidle' });
     await pageRhSelf.waitForSelector(`[data-prereg-review-btn="${draftId}"]`, { timeout: 15000 });
-    await pageRhSelf.fill(`#prereg-rev-reason-${draftId}`, 'Conferência documental concluída pelo RH via E2E.');
+    // Step 1: RH returns draft for revision (RETURN_FOR_REVISION)
+    await pageRhSelf.selectOption(`#prereg-dec-${draftId}`, 'RETURN_FOR_REVISION');
+    await pageRhSelf.fill(`#prereg-rev-reason-${draftId}`, 'Favor detalhar o semestre de ingresso antes da confirmação.');
     await pageRhSelf.screenshot({ path: path.join(SHOT_DIR, 'desktop-light-perm19-prereg-rh.png'), fullPage: true });
     await pageRhSelf.click(`[data-prereg-review-btn="${draftId}"]`);
     await pageRhSelf.waitForSelector('[data-perm-confirm-exec]', { timeout: 15000 });
     await pageRhSelf.click('[data-perm-confirm-exec]');
-    await pageRhSelf.waitForFunction(() => document.body.innerText.includes('Conferido — aguarda Presidência'), { timeout: 15000 });
+    await pageRhSelf.waitForFunction(() => document.body.innerText.includes('Devolvido para ajuste'), { timeout: 15000 });
+
+    // Step 2: Advisor corrects & resubmits SAME draftId (PREREG_DRAFT_UPDATE)
+    await pageAdvRh.reload({ waitUntil: 'networkidle' });
+    await pageAdvRh.waitForSelector(`[data-prereg-update-btn="${draftId}"]`, { timeout: 15000 });
+    await pageAdvRh.fill(`#prereg-upd-notes-${draftId}`, 'Triagem documental ajustada com semestre informado — reenvio no mesmo registro.');
+    await pageAdvRh.click(`[data-prereg-update-btn="${draftId}"]`);
+    await pageAdvRh.waitForSelector('[data-perm-confirm-exec]', { timeout: 15000 });
+    await pageAdvRh.click('[data-perm-confirm-exec]');
+    await pageAdvRh.waitForFunction(() => document.body.innerText.includes('Aguarda conferência do RH'), { timeout: 15000 });
+
+    // Step 3: RH confirms draft for ordinary admission (CONFIRM_FOR_ADMISSION -> CONFIRMED_BY_RH, NO presidential approval!)
+    await pageRhSelf.reload({ waitUntil: 'networkidle' });
+    await pageRhSelf.waitForSelector(`[data-prereg-review-btn="${draftId}"]`, { timeout: 15000 });
+    await pageRhSelf.selectOption(`#prereg-dec-${draftId}`, 'CONFIRM_FOR_ADMISSION');
+    await pageRhSelf.fill(`#prereg-rev-reason-${draftId}`, 'Conferência documental concluída pelo RH via E2E.');
+    await pageRhSelf.click(`[data-prereg-review-btn="${draftId}"]`);
+    await pageRhSelf.waitForSelector('[data-perm-confirm-exec]', { timeout: 15000 });
+    await pageRhSelf.click('[data-perm-confirm-exec]');
+    await pageRhSelf.waitForFunction(() => document.body.innerText.includes('Confirmado pelo RH'), { timeout: 15000 });
+    assert.equal(await pageRhSelf.locator('body').innerText().then(t => t.includes('aguarda Presidência')), false);
     const draftDoc = (await ref('memberPreRegistrationDrafts/' + draftId).get()).data();
-    assert.equal(draftDoc.status, 'CONFIRMED_AWAITING_PRESIDENCY');
+    assert.equal(draftDoc.status, 'CONFIRMED_BY_RH');
+    assert.equal(draftDoc.revision, 4);
     assert.equal(draftDoc.createsMemberLink, false);
     assert.equal(draftDoc.sendsInvitation, false);
+    assert.equal(draftDoc.linkedEnrollmentId, null);
     results.perm0719PreregUi = 'PASS';
 
     // =========================================================================

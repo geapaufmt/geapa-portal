@@ -346,21 +346,90 @@ test('CAMP-08 Round 4 UI: Layer 1 disclosure, subdelegable default false, source
       recipients: [{ personId: 'PES_ADV', displayName: 'Assessor Pres', institutionalCode: 'GEAPA-014', functionId: 'FN_ADV', roleKey: 'ASSESSOR_PRESIDENCIA', group: 'ASSESSORIA', scopeKey: 'PRESIDENCIA', boardId: 'DIR-001', endDate: '2027-05-31' }],
       resources: [], capabilities: [], institutionalActs: [], availableModes: []
     },
-    tasks: [], drafts: []
+    tasks: [],
+    drafts: [
+      { draftId: 'DR_A1', revision: 1, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV_RH', candidateDisplayName: 'Cand A', candidateEmail: 'a@example.invalid', courseCode: 'AGRO', notes: 'Pendente RH', status: 'DRAFT_READY_FOR_RH', createsMemberLink: false, sendsInvitation: false, allowedActions: ['CONFIRM_FOR_ADMISSION', 'RETURN_FOR_REVISION', 'REJECT'], createdAt: Date.now() },
+      { draftId: 'DR_A2', revision: 2, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV_RH', candidateDisplayName: 'Cand B', candidateEmail: 'b@example.invalid', courseCode: 'AGRO', notes: 'Ajustar curso', status: 'RETURNED_FOR_REVISION', createsMemberLink: false, sendsInvitation: false, allowedActions: ['UPDATE'], createdAt: Date.now() },
+      { draftId: 'DR_OLD', revision: 2, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV_RH', candidateDisplayName: 'Legado', candidateEmail: 'old@example.invalid', courseCode: 'AGRO', notes: 'Histórico', status: 'CONFIRMED_AWAITING_PRESIDENCY', legacyStatusIncompatible: true, createsMemberLink: false, sendsInvitation: false, allowedActions: [], createdAt: Date.now() }
+    ]
   });
   assert(taskPanel.includes('data-presidency-task-form'));
   assert(taskPanel.includes('nunca concede poderes presidenciais'));
+  assert(taskPanel.includes('data-admin-prereg-review-form'));
+  assert(taskPanel.includes('CONFIRM_FOR_ADMISSION'));
+  assert(taskPanel.includes('RETURN_FOR_REVISION'));
+  assert(taskPanel.includes('Recusar definitivamente'));
+  assert(taskPanel.includes('data-admin-prereg-update-form'));
+  assert(taskPanel.includes('Legado (etapa presidencial revogada)'));
+  assert(!taskPanel.includes('Conferido — aguarda Presidência'));
+  assert(!taskPanel.includes('CONFIRM_FOR_PRESIDENCY'));
 
   const mpMod = await loadMod('build/typescript/member-permissions-section.mjs');
   const mpHtml = mpMod.renderMemberPermissionsHtml({
     schemaVersion: 'member-permissions-read-v1', view: 'SELF', personId: 'PES_ADV', state: 'MEMBRO_EFETIVO',
     selfAccess: { origin: 'SELF_ACCESS', active: true }, automaticFunctions: [], grants: [], requests: [], eligibleCapabilities: [],
     assignedPresidencyTasks: [{ taskId: 'TK_1', revision: 1, boardId: 'DIR-001', assigneePersonId: 'PES_ADV', assigneeFunctionId: 'FN_ADV', assignedByPersonId: 'PES_VICE', title: 'Consolidar pauta', scopeRef: 'PAUTA_1', status: 'ASSIGNED', grantsPresidentialPowers: false, createdAt: Date.now() }],
-    preregDrafts: [{ draftId: 'DR_1', revision: 1, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Candidato Sintético', candidateEmail: 'c@example.invalid', courseCode: 'AGRO', notes: 'Triagem sintética', status: 'DRAFT_PENDING_RH_REVIEW', createsMemberLink: false, sendsInvitation: false, createdAt: Date.now() }],
+    preregDrafts: [
+      { draftId: 'DR_1', revision: 1, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Candidato Sintético', candidateEmail: 'c@example.invalid', courseCode: 'AGRO', notes: 'Triagem sintética', status: 'DRAFT_READY_FOR_RH', createsMemberLink: false, sendsInvitation: false, allowedActions: ['CONFIRM_FOR_ADMISSION', 'RETURN_FOR_REVISION', 'REJECT'], createdAt: Date.now() },
+      { draftId: 'DR_2', revision: 2, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Candidato Devolvido', candidateEmail: 'c2@example.invalid', courseCode: 'AGRO', notes: 'Corrigir e-mail', status: 'RETURNED_FOR_REVISION', createsMemberLink: false, sendsInvitation: false, allowedActions: ['UPDATE'], createdAt: Date.now() },
+      { draftId: 'DR_LEG', revision: 2, boardId: 'DIR-001', preparedByPersonId: 'PES_ADV', candidateDisplayName: 'Candidato Legado', candidateEmail: 'leg@example.invalid', courseCode: 'AGRO', notes: 'Registro antigo', status: 'CONFIRMED_AWAITING_PRESIDENCY', legacyStatusIncompatible: true, createsMemberLink: false, sendsInvitation: false, allowedActions: [], createdAt: Date.now() }
+    ],
     canCreatePreregDraft: true,
     canReviewPreregDraft: true
   }, null);
   assert(mpHtml.includes('data-task-ack="TK_1"'));
   assert(mpHtml.includes('data-prereg-draft-form'));
   assert(mpHtml.includes('data-prereg-review-form'));
+  assert(mpHtml.includes('data-prereg-update-form'));
+  assert(mpHtml.includes('Legado (etapa presidencial revogada)'));
+  assert(!mpHtml.includes('Conferido — aguarda Presidência'));
+  assert(accessSrc.includes('Recusa definitiva: encerra este pré-cadastro'));
+  assert(fs.readFileSync(path.join(ROOT, 'src/components/member-permissions-section.mts'), 'utf8').includes('Recusa definitiva: encerra este pré-cadastro'));
+
+  // PERM-01: public-admin-editor must NOT disable Publish solely because draft.sourceHash exists
+  const edMod = await loadMod('build/typescript/public-admin-editor.mjs');
+  const basePage = {
+    schemaVersion: 'canonical-editorial-page-v1', id: 'home', revision: 1, draftRevision: 1, publishedRevision: 0,
+    hasDraft: true, published: false, draftEditedByDelegated: false, draftApproval: null,
+    draft: { title: 'Home', subtitle: 'Sub', sourceHash: 'abc123', sections: [{ id: 's1', kind: 'text', heading: 'H', body: 'B', order: 0, published: true }] },
+    publishedSnapshot: null, updatedAt: Date.now(), updatedByPersonId: 'PES_TIT'
+  };
+  edMod.resetEditorialStateForTest();
+  edMod.setEditorialTabForTest('home');
+  edMod.setEditorialViewForTest({
+    schemaVersion: 'editorial-admin-view-v1', controlRevision: 1, epoch: 1,
+    canManagePages: true, canManageTimeline: false, canPublishPages: true, canApproveDrafts: false,
+    delegatedAdvisorOnly: false, requireDraftApprovalForDelegated: true,
+    pageActions: { home: { requiresDraftApproval: false, isDraftApproved: false, canSaveDraft: true, canApproveDraft: false, canPublish: true, canUnpublish: false } },
+    assignedPageIds: ['home'], pages: { home: basePage, about: null }, timeline: { revision: 0, items: [] },
+    history: { home: [], about: [], timeline: [] }, mediaConfig: null, mediaRefs: {}, validUntil: Date.now() + 60000
+  });
+  const htmlOrdinary = edMod.renderEditorialShell();
+  assert(/data-editor-action="publish"[^>]*/.test(htmlOrdinary));
+  assert(!/data-editor-action="publish"[^>]*\bdisabled\b/.test(htmlOrdinary), 'Ordinary titular with draft.sourceHash MUST be able to publish without approval');
+  assert(!htmlOrdinary.includes('data-editor-action="approve-draft"'), 'Titular without canApproveDrafts must not see approve button');
+
+  edMod.setEditorialViewForTest({
+    schemaVersion: 'editorial-admin-view-v1', controlRevision: 1, epoch: 1,
+    canManagePages: true, canManageTimeline: false, canPublishPages: true, canApproveDrafts: true,
+    delegatedAdvisorOnly: false, requireDraftApprovalForDelegated: true,
+    pageActions: { home: { requiresDraftApproval: true, isDraftApproved: false, canSaveDraft: true, canApproveDraft: true, canPublish: false, canUnpublish: false } },
+    assignedPageIds: ['home'], pages: { home: { ...basePage, draftEditedByDelegated: true }, about: null }, timeline: { revision: 0, items: [] },
+    history: { home: [], about: [], timeline: [] }, mediaConfig: null, mediaRefs: {}, validUntil: Date.now() + 60000
+  });
+  const htmlPending = edMod.renderEditorialShell();
+  assert(/data-editor-action="publish"[^>]*\bdisabled\b/.test(htmlPending), 'Delegated draft requiring approval MUST disable publish until approved');
+  assert(htmlPending.includes('data-editor-action="approve-draft"'), 'Director must see approve button');
+
+  edMod.setEditorialViewForTest({
+    schemaVersion: 'editorial-admin-view-v1', controlRevision: 1, epoch: 1,
+    canManagePages: true, canManageTimeline: false, canPublishPages: true, canApproveDrafts: true,
+    delegatedAdvisorOnly: false, requireDraftApprovalForDelegated: true,
+    pageActions: { home: { requiresDraftApproval: true, isDraftApproved: true, canSaveDraft: true, canApproveDraft: false, canPublish: true, canUnpublish: false } },
+    assignedPageIds: ['home'], pages: { home: { ...basePage, draftEditedByDelegated: true, draftApproval: { approvedByPersonId: 'PES_COM', approvedAt: Date.now(), draftSourceHash: 'abc123' } }, about: null }, timeline: { revision: 0, items: [] },
+    history: { home: [], about: [], timeline: [] }, mediaConfig: null, mediaRefs: {}, validUntil: Date.now() + 60000
+  });
+  const htmlApproved = edMod.renderEditorialShell();
+  assert(!/data-editor-action="publish"[^>]*\bdisabled\b/.test(htmlApproved), 'Approved delegated draft MUST enable publish');
+  edMod.resetEditorialStateForTest();
 });
