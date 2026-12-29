@@ -252,7 +252,8 @@ export function procedureFields(type:string,people:Person[],options:ProcedureCat
   if(ownResponsible.length===1){
    const own=ownResponsible[0]!;
    const areaTxt=AREA_LABELS[own.scopeKey||'']||own.scopeKey||'própria';
-   respHtml=`<input type="hidden" name="responsibleFunctionId" value="${esc(own.id)}" data-own-resp-hidden data-scope-key="${esc(own.scopeKey||'')}" data-end-date="${esc(own.endDate||'')}"><div class="geapa-readonly-context" data-responsible-readonly><strong>Gestão · Diretoria ${esc(areaTxt)}</strong><span>${own.roleKey==='PRESIDENTE'?'Assessoria compartilhada da Presidência (área própria)':'Área própria — responsável automático'}</span></div>`;
+   const areaLabel=own.roleKey==='PRESIDENTE'?'Presidência':('Diretoria '+areaTxt);
+   respHtml=`<input type="hidden" name="responsibleFunctionId" value="${esc(own.id)}" data-own-resp-hidden data-scope-key="${esc(own.scopeKey||'')}" data-end-date="${esc(own.endDate||'')}"><div class="geapa-readonly-context" data-responsible-readonly><strong>Gestão · ${esc(areaLabel)}</strong><span>${own.roleKey==='PRESIDENTE'?'Assessoria compartilhada da Presidência (área própria)':'Área própria — responsável automático'}</span></div>`;
    if(options?.callerIsPresident===true&&otherResponsible.length>0){
     respHtml+=`<label class="geapa-check-row"><input type="checkbox" data-presidential-intervention-toggle> Intervenção presidencial excepcional em outra área</label><div data-other-responsible-wrap hidden><label>Diretor responsável (outra área)<select name="otherResponsibleFunctionId" disabled><option value="">Selecione a área</option>${otherResponsible.map(r=>`<option value="${esc(r.id)}" data-scope-key="${esc(r.scopeKey||'')}" data-end-date="${esc(r.endDate||'')}">${esc(r.label)}</option>`).join('')}</select></label></div>`;
    }
