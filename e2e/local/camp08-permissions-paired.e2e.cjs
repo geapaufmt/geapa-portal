@@ -277,6 +277,7 @@ async function main() {
     'memberOperationalConfig/notifications',
     'memberOperationalConfig/enrollmentTerms',
     'institutionalNormVersions/FAST_NORM',
+    'institutionalNormApprovals/FAST_APPROVAL',
     'memberCourseCatalog/AGRONOMIA_UFMT_SINOP'
   ]) {
     if (mRaw[mk]) d[mk] = fsDecode({ mapValue: mRaw[mk] });
@@ -291,6 +292,15 @@ async function main() {
     presidencyEmail: 'presidencia@geapa.example.invalid'
   };
   const fastRole = fsDecode({ mapValue: mRaw['memberAuthzPolicies/FAST_MEMBER_ROLE'] });
+  const ownPolicy = { ...d['memberAuthorityControl/MEMBERS'].selfReadPolicy, policyId: 'SELF_READ_E2E' };
+  d['memberAuthorityControl/MEMBERS'] = { ...d['memberAuthorityControl/MEMBERS'], selfReadPolicy: ownPolicy };
+  d['memberAuthzPolicies/SELF_READ_E2E'] = {
+    schemaVersion: 'member-authz-policy-v13', id: 'SELF_READ_E2E', revision: ownPolicy.policyRevision, active: true,
+    origin: 'F4_M621_INSTITUTIONAL', approvalRef: 'SYN_SELF', issuedAt: ownPolicy.issuedAt, expiresAt: ownPolicy.expiresAt,
+    proofKind: 'SELF', capabilities: ['MEMBERS_SELF_READ'], actorSelector: { kind: 'SELF' },
+    targets: { ownPerson: true, allowedTargetScopes: [], allowedBoards: [], allowedRoles: [], allowedPersons: [], allowedResources: ['memberCurrentStates/PES-000001'], commandScopes: ['OWN_MEMBER_RESOURCES'] },
+    fieldMasks: ownPolicy.fieldMasks
+  };
   d['memberAuthzPolicies/RH_INGRESS_E2E'] = {
     ...fastRole, id: 'RH_INGRESS_E2E', revision: 1, active: true,
     issuedAt: new Date(now - 60000), expiresAt: new Date(now + 3600000),
@@ -298,8 +308,8 @@ async function main() {
   };
   d['memberOperationalConfig/portal'] = {
     ...(d['memberOperationalConfig/portal'] || {}),
-    schemaVersion: 'member-operational-portal-v1', enabled: true, approvalRef: 'APV_E2E_PORTAL',
-    commands: ['members.ingress.execute', 'members.onboarding.complete'],
+    schemaVersion: 'member-operational-portal-v1', enabled: true, revision: 1, approvalRef: 'APV_E2E_PORTAL',
+    commands: ['members.ingress.execute'],
     policyIds: [...new Set([...(d['memberOperationalConfig/portal']?.policyIds || []), 'RH_INGRESS_E2E'])]
   };
   d['memberExecutorControl/current'] = {
@@ -309,7 +319,7 @@ async function main() {
   };
   d['memberExecutorScopes/SYN_ADMISSION'] = {
     schemaVersion: 'member-executor-scope-v1', id: 'SYN_ADMISSION', projectId: PROJECT,
-    synthetic: true, revision: 1, personIds: ['PES_RH'], approvalRefs: []
+    synthetic: true, revision: 1, personIds: ['PES_RH'], approvalRefs: [], preregistrationDrafts: true
   };
   for (const type of ['ingress.execute', 'onboarding.complete']) {
     const rid = 'MEMBERS_' + type.toUpperCase().replace('.', '_');
@@ -603,6 +613,7 @@ async function main() {
       res.end('Not found');
     } catch (err) {
       const code = err.code || err.message || 'ERROR';
+      if (url.pathname === '/api/members') console.error('E2E_MEMBERS_ERR:', code);
       res.writeHead(400, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ ok: false, errorCode: code, message: code, error: { code } }));
     }
