@@ -42,7 +42,8 @@
     },
     {
       "id": "pending-permissions-delegations",
-      "status": "GATED_BY_CONTROL",
+      "status": "PUBLISHED",
+      "publishedAs": "2026.12.30.2",
       "originRepos": [
         "geapa-core",
         "geapa-portal"
@@ -76,7 +77,8 @@
     },
     {
       "id": "pending-rga-academic-consultation",
-      "status": "GATED_BY_CONTROL",
+      "status": "PUBLISHED",
+      "publishedAs": "2026.12.30.2",
       "originRepos": [
         "geapa-core",
         "geapa-portal"

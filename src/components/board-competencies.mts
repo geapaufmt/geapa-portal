@@ -10,11 +10,53 @@ type CalendarSpan={months:number;residualDays:number};
 type ProcedureSummary={balance:{state:string;unit?:'MONTHS'|'SEMESTERS';reason?:string;asOf?:string;remainingAccrued?:number;remainingAfterDocumentedTerms?:number;ordinaryRemaining?:CalendarSpan;extraordinaryRemaining?:CalendarSpan;notice?:string};pending:{id:string;title:string;state:string;effect:string;at:number}[];latest:{id:string;title:string;state:string;effect:string;at:number}|null};
 type AdvisorGrant={id:string;capabilities:string[];expiresAt:number;targets?:{allowedResources?:string[]} | null};
 export type CoordGrantSnapshot={id?:string;capabilities:string[];expiresAt?:number;effectiveAuthorized?:boolean;effectiveExpiresAt?:number|null;active?:boolean;suspended?:boolean;revokedAt?:number|null;granteeFunctionId?:string|null;grantKind?:string;grantScopeMode?:string;scopeKeys?:string[]};
+export const COORD_JOURNAL_TTL_MS=24*60*60*1000;
+const COORD_JOURNAL_LEGACY_PREFIX='geapa.coord.replace.v1:';
+const COORD_JOURNAL_PREFIX='geapa.coord.replace.v2:';
+/** Minimized non-PII record persisted in localStorage (zero free-text reasons or PES_/LNK_ IDs). */
+export type PersistedCoordJournal={
+ schemaVersion:'geapa-coord-replace-v2';
+ mode:'ADVISOR_REPLACE'|'DIRECTOR_REPLACE';
+ boardId:string;
+ actorDigest:string;
+ targetDigest:string;
+ outFunctionId:string;
+ outEndDate:string;
+ outReasonCode?:string;
+ existingExitId?:string;
+ roleId?:string;
+ respFunctionId?:string;
+ scopeKey?:string;
+ inStartDate:string;
+ inEndDate:string;
+ inAttributions:string[];
+ requestedCaps:string[];
+ pendingCaps:string[];
+ step1RecordId:string;
+ step1Enacted:boolean;
+ step2RecordId:string;
+ step2Enacted:boolean;
+ step2FunctionId:string;
+ savedAt:number;
+ expiresAt:number;
+};
+/** Runtime-only fields kept exclusively in JS memory (never serialized to localStorage). */
+type VolatileCoordFields={
+ callerPersonId?:string;
+ outPersonId?:string;
+ inPersonId?:string;
+ inLinkId?:string;
+ outReason?:string;
+ outReasonNote?:string;
+ interventionReason?:string;
+};
 export type CoordReplacementJournal={
- schemaVersion:'geapa-coord-replace-v1';
+ schemaVersion:'geapa-coord-replace-v2';
  mode:'ADVISOR_REPLACE'|'DIRECTOR_REPLACE';
  callerPersonId:string;
  boardId:string;
+ actorDigest?:string;
+ targetDigest?:string;
  outPersonId:string;
  outFunctionId:string;
  outEndDate:string;
@@ -39,7 +81,32 @@ export type CoordReplacementJournal={
  step2FunctionId:string;
  pendingCaps:string[];
  savedAt:number;
+ expiresAt?:number;
 };
+const volatileCoordMemory=new Map<string,VolatileCoordFields>();
+/** Synchronous non-reversible 128-bit fingerprint (dual 64-bit FNV-1a) for opaque storage keys/matching. */
+export function coordOpaqueDigest(parts:readonly string[]):string{
+ const input=parts.join('\u001f');
+ let h1=0xcbf29ce484222325n,h2=0x84222325cbf29ce4n;
+ const p=0x100000001b3n,m=0xffffffffffffffffn;
+ for(let i=0;i<input.length;i++){
+  const ch=BigInt(input.charCodeAt(i));
+  h1=((h1^ch)*p)&m;
+  h2=((h2^(ch+BigInt(i+17)))*p)&m;
+ }
+ return h1.toString(16).padStart(16,'0')+h2.toString(16).padStart(16,'0');
+}
+export function coordActorDigest(boardId:string,callerPersonId:string):string{
+ return coordOpaqueDigest(['actor',boardId,callerPersonId]);
+}
+export function coordTargetDigest(input:{mode:'ADVISOR_REPLACE'|'DIRECTOR_REPLACE';boardId:string;outFunctionId:string;outEndDate:string;roleId?:string;respFunctionId?:string;inPersonId:string;inLinkId:string;inStartDate:string;inEndDate:string;inAttributions?:readonly string[]}):string{
+ return coordOpaqueDigest([
+  'target',input.mode,input.boardId,input.outFunctionId,input.outEndDate,
+  input.mode==='DIRECTOR_REPLACE'?(input.roleId||''):(input.respFunctionId||''),
+  input.inPersonId,input.inLinkId,input.inStartDate,input.inEndDate,
+  ...(input.inAttributions||[]).slice().sort()
+ ]);
+}
 const ISO_DATE=/^\d{4}-\d{2}-\d{2}$/;
 export function nextIsoDay(iso:string):string{
  if(!ISO_DATE.test(iso))return '';
@@ -65,11 +132,11 @@ export function validateDirectorReplaceDates(input:{outEndDate:string;inStartDat
  if(input.boardEnd&&ISO_DATE.test(input.boardEnd)&&input.inEndDate>input.boardEnd)return {ok:false,code:'TERM_OUTSIDE_BOARD',message:`O término previsto do sucessor excede o fim da gestão (${date(input.boardEnd)}).`,suggestedStartDate};
  return {ok:true,suggestedStartDate};
 }
-const COORD_JOURNAL_PREFIX='geapa.coord.replace.v1:';
 export function coordJournalKey(boardId:string,callerPersonId:string):string{
- return `${COORD_JOURNAL_PREFIX}${boardId}:${callerPersonId}`;
+ return `${COORD_JOURNAL_PREFIX}${boardId}:${coordActorDigest(boardId,callerPersonId)}`;
 }
 type MinimalStorage=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
+type EnumerableStorage=MinimalStorage&{length:number;key:(index:number)=>string|null};
 function coordStorage(root:{localStorage?:Storage}=globalThis):MinimalStorage{
  const unavailable=():never=>{
   throw Object.assign(Error('Armazenamento indisponível. Abra o Portal em um navegador com armazenamento permitido antes de enviar alterações.'),{code:'COMMAND_RECONCILIATION_REQUIRED'});
@@ -80,16 +147,109 @@ function coordStorage(root:{localStorage?:Storage}=globalThis):MinimalStorage{
   removeItem(k:string){try{root.localStorage?.removeItem(k);}catch{unavailable();}}
  };
 }
-export function readCoordJournal(boardId:string,callerPersonId:string,storage?:Pick<Storage,'getItem'|'removeItem'>):CoordReplacementJournal|null{
+export function clearVolatileCoordMemory():void{volatileCoordMemory.clear();}
+export function purgeCoordJournals(now=Date.now(),storage?:EnumerableStorage):number{
+ let removed=0;
+ try{
+  const ls=storage||globalThis.localStorage;
+  if(!ls)return 0;
+  const toDelete:string[]=[];
+  for(let i=0;i<ls.length;i++){
+   const k=ls.key(i);
+   if(!k)continue;
+   if(k.startsWith(COORD_JOURNAL_LEGACY_PREFIX)){toDelete.push(k);continue;}
+   if(!k.startsWith(COORD_JOURNAL_PREFIX))continue;
+   try{
+    const raw=ls.getItem(k);
+    const parsed=raw?JSON.parse(raw) as Partial<PersistedCoordJournal>:null;
+    if(!parsed||parsed.schemaVersion!=='geapa-coord-replace-v2'||!Number.isFinite(parsed.expiresAt)||Number(parsed.expiresAt)<=now){
+     toDelete.push(k);
+    }
+   }catch{toDelete.push(k);}
+  }
+  for(const k of toDelete){ls.removeItem(k);removed++;}
+ }catch{}
+ return removed;
+}
+function toPersistedCoordJournal(j:CoordReplacementJournal,now=Date.now()):PersistedCoordJournal{
+ const actorDigest=j.actorDigest||(j.callerPersonId?coordActorDigest(j.boardId,j.callerPersonId):'');
+ const targetDigest=j.targetDigest||coordTargetDigest({
+  mode:j.mode,boardId:j.boardId,outFunctionId:j.outFunctionId,outEndDate:j.outEndDate,
+  ...(j.roleId?{roleId:j.roleId}:{}),...(j.respFunctionId?{respFunctionId:j.respFunctionId}:{}),
+  inPersonId:j.inPersonId,inLinkId:j.inLinkId,inStartDate:j.inStartDate,inEndDate:j.inEndDate,
+  inAttributions:j.inAttributions||[]
+ });
+ return {
+  schemaVersion:'geapa-coord-replace-v2',
+  mode:j.mode,
+  boardId:j.boardId,
+  actorDigest,
+  targetDigest,
+  outFunctionId:j.outFunctionId,
+  outEndDate:j.outEndDate,
+  ...(j.outReasonCode?{outReasonCode:j.outReasonCode}:{}),
+  ...(j.existingExitId?{existingExitId:j.existingExitId}:{}),
+  ...(j.roleId?{roleId:j.roleId}:{}),
+  ...(j.respFunctionId?{respFunctionId:j.respFunctionId}:{}),
+  ...(j.scopeKey?{scopeKey:j.scopeKey}:{}),
+  inStartDate:j.inStartDate,
+  inEndDate:j.inEndDate,
+  inAttributions:Array.isArray(j.inAttributions)?j.inAttributions.filter(x=>typeof x==='string'):[],
+  requestedCaps:Array.isArray(j.requestedCaps)?j.requestedCaps.filter(x=>typeof x==='string'):[],
+  pendingCaps:Array.isArray(j.pendingCaps)?j.pendingCaps.filter(x=>typeof x==='string'):[],
+  step1RecordId:typeof j.step1RecordId==='string'?j.step1RecordId:'',
+  step1Enacted:Boolean(j.step1Enacted),
+  step2RecordId:typeof j.step2RecordId==='string'?j.step2RecordId:'',
+  step2Enacted:Boolean(j.step2Enacted),
+  step2FunctionId:typeof j.step2FunctionId==='string'?j.step2FunctionId:'',
+  savedAt:now,
+  expiresAt:now+COORD_JOURNAL_TTL_MS
+ };
+}
+export function readCoordJournal(boardId:string,callerPersonId:string,storage?:Pick<Storage,'getItem'|'removeItem'>,now=Date.now()):CoordReplacementJournal|null{
  if(!boardId||!callerPersonId)return null;
  try{
   const s=storage||coordStorage();
-  const raw=s.getItem(coordJournalKey(boardId,callerPersonId));
+  const key=coordJournalKey(boardId,callerPersonId);
+  const raw=s.getItem(key);
   if(!raw)return null;
-  const parsed=JSON.parse(raw) as Partial<CoordReplacementJournal>;
-  if(parsed?.schemaVersion!=='geapa-coord-replace-v1'||parsed.boardId!==boardId||parsed.callerPersonId!==callerPersonId||!['ADVISOR_REPLACE','DIRECTOR_REPLACE'].includes(String(parsed.mode)))return null;
+  const parsed=JSON.parse(raw) as Partial<PersistedCoordJournal>;
+  const expectedActor=coordActorDigest(boardId,callerPersonId);
+  if(
+   parsed?.schemaVersion!=='geapa-coord-replace-v2'||
+   parsed.boardId!==boardId||
+   parsed.actorDigest!==expectedActor||
+   !['ADVISOR_REPLACE','DIRECTOR_REPLACE'].includes(String(parsed.mode))||
+   !Number.isFinite(parsed.expiresAt)||
+   Number(parsed.expiresAt)<=now
+  ){
+   try{s.removeItem(key);}catch{}
+   volatileCoordMemory.delete(key);
+   return null;
+  }
+  const mem=volatileCoordMemory.get(key)||{};
   return {
-   ...parsed,
+   schemaVersion:'geapa-coord-replace-v2',
+   mode:parsed.mode as 'ADVISOR_REPLACE'|'DIRECTOR_REPLACE',
+   callerPersonId,
+   boardId,
+   actorDigest:expectedActor,
+   targetDigest:typeof parsed.targetDigest==='string'?parsed.targetDigest:'',
+   outPersonId:mem.outPersonId||'',
+   outFunctionId:typeof parsed.outFunctionId==='string'?parsed.outFunctionId:'',
+   outEndDate:typeof parsed.outEndDate==='string'?parsed.outEndDate:'',
+   outReason:mem.outReason||'',
+   ...(mem.outReasonNote?{outReasonNote:mem.outReasonNote}:{}),
+   ...(typeof parsed.outReasonCode==='string'&&parsed.outReasonCode?{outReasonCode:parsed.outReasonCode}:{}),
+   ...(mem.interventionReason?{interventionReason:mem.interventionReason}:{}),
+   ...(typeof parsed.existingExitId==='string'&&parsed.existingExitId?{existingExitId:parsed.existingExitId}:{}),
+   ...(typeof parsed.roleId==='string'&&parsed.roleId?{roleId:parsed.roleId}:{}),
+   ...(typeof parsed.respFunctionId==='string'&&parsed.respFunctionId?{respFunctionId:parsed.respFunctionId}:{}),
+   ...(typeof parsed.scopeKey==='string'&&parsed.scopeKey?{scopeKey:parsed.scopeKey}:{}),
+   inPersonId:mem.inPersonId||'',
+   inLinkId:mem.inLinkId||'',
+   inStartDate:typeof parsed.inStartDate==='string'?parsed.inStartDate:'',
+   inEndDate:typeof parsed.inEndDate==='string'?parsed.inEndDate:'',
    inAttributions:Array.isArray(parsed.inAttributions)?parsed.inAttributions.filter(x=>typeof x==='string'):[],
    requestedCaps:Array.isArray(parsed.requestedCaps)?parsed.requestedCaps.filter(x=>typeof x==='string'):[],
    pendingCaps:Array.isArray(parsed.pendingCaps)?parsed.pendingCaps.filter(x=>typeof x==='string'):[],
@@ -98,38 +258,58 @@ export function readCoordJournal(boardId:string,callerPersonId:string,storage?:P
    step2RecordId:typeof parsed.step2RecordId==='string'?parsed.step2RecordId:'',
    step2Enacted:Boolean(parsed.step2Enacted),
    step2FunctionId:typeof parsed.step2FunctionId==='string'?parsed.step2FunctionId:'',
-   savedAt:typeof parsed.savedAt==='number'?parsed.savedAt:Date.now()
-  } as CoordReplacementJournal;
+   savedAt:typeof parsed.savedAt==='number'?parsed.savedAt:now,
+   expiresAt:Number(parsed.expiresAt)
+  };
  }catch{return null;}
 }
-export function saveCoordJournal(j:CoordReplacementJournal,storage?:Pick<Storage,'setItem'>):void{
+export function saveCoordJournal(j:CoordReplacementJournal,storage?:Pick<Storage,'setItem'>,now=Date.now()):void{
+ if(!j.boardId||!j.callerPersonId)return;
  const s=storage||coordStorage();
- s.setItem(coordJournalKey(j.boardId,j.callerPersonId),JSON.stringify({...j,savedAt:Date.now()}));
+ const key=coordJournalKey(j.boardId,j.callerPersonId);
+ const persisted=toPersistedCoordJournal(j,now);
+ s.setItem(key,JSON.stringify(persisted));
+ volatileCoordMemory.set(key,{
+  callerPersonId:j.callerPersonId,
+  ...(j.outPersonId?{outPersonId:j.outPersonId}:{}),
+  ...(j.inPersonId?{inPersonId:j.inPersonId}:{}),
+  ...(j.inLinkId?{inLinkId:j.inLinkId}:{}),
+  ...(j.outReason?{outReason:j.outReason}:{}),
+  ...(j.outReasonNote?{outReasonNote:j.outReasonNote}:{}),
+  ...(j.interventionReason?{interventionReason:j.interventionReason}:{})
+ });
 }
 export function clearCoordJournal(boardId:string,callerPersonId:string,storage?:Pick<Storage,'removeItem'>):void{
  if(!boardId||!callerPersonId)return;
- try{const s=storage||coordStorage();s.removeItem(coordJournalKey(boardId,callerPersonId));}catch{}
+ const key=coordJournalKey(boardId,callerPersonId);
+ volatileCoordMemory.delete(key);
+ try{const s=storage||coordStorage();s.removeItem(key);}catch{}
 }
-function listCoordJournalsForBoards(boardIds:Set<string>):CoordReplacementJournal[]{
- const out:CoordReplacementJournal[]=[];
+function hasAnyCoordJournalKeyForBoards(boardIds:Set<string>):boolean{
  try{
   const ls=globalThis.localStorage;
-  if(!ls)return out;
+  if(!ls)return false;
   for(let i=0;i<ls.length;i++){
    const k=ls.key(i);
    if(!k||!k.startsWith(COORD_JOURNAL_PREFIX))continue;
    const rest=k.slice(COORD_JOURNAL_PREFIX.length);
    const sep=rest.indexOf(':');
    if(sep<=0)continue;
-   const boardId=rest.slice(0,sep),callerPersonId=rest.slice(sep+1);
-   if(boardIds.size>0&&!boardIds.has(boardId))continue;
-   const j=readCoordJournal(boardId,callerPersonId,ls);
-   if(j)out.push(j);
+   const boardId=rest.slice(0,sep);
+   if(boardIds.size===0||boardIds.has(boardId))return true;
   }
  }catch{}
- return out;
+ return false;
 }
-export function isSameCoordTarget(a:Pick<CoordReplacementJournal,'mode'|'outFunctionId'|'inPersonId'>,b:Pick<CoordReplacementJournal,'mode'|'outFunctionId'|'inPersonId'>):boolean{
+/** Recovers pending un-enacted board procedures directly from persisted Core state even when localStorage is wiped. */
+export function discoverOrphanedInstitutionalProcedures(catalog:ProcedureCatalog,callerPersonId:string):{id:string;type:string;boardId:string;title:string}[]{
+ if(!callerPersonId)return [];
+ return (catalog.records||[])
+  .filter(r=>r.kind==='BOARD_PROCEDURE'&&r.procedure&&r.procedure.state==='RECORDED'&&r.procedure.proposer===callerPersonId&&r.procedure.enactment?.state!=='ENACTED')
+  .map(r=>({id:r.id,type:r.procedure!.type,boardId:r.procedure!.boardId,title:r.title||r.procedure!.title||r.procedure!.type}));
+}
+export function isSameCoordTarget(a:Pick<CoordReplacementJournal,'mode'|'outFunctionId'|'inPersonId'|'targetDigest'>,b:Pick<CoordReplacementJournal,'mode'|'outFunctionId'|'inPersonId'|'targetDigest'>):boolean{
+ if(a.targetDigest&&b.targetDigest)return a.mode===b.mode&&a.targetDigest===b.targetDigest;
  return a.mode===b.mode&&a.outFunctionId===b.outFunctionId&&a.inPersonId===b.inPersonId;
 }
 export function coordPendingConflictMessage(existing:CoordReplacementJournal):string{
@@ -161,7 +341,8 @@ export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:
  };
  const step1Matches=activeRecs.filter(r=>{
   const p=r.procedure!;
-  if(p.boardId!==j.boardId||p.target.personId!==j.outPersonId||p.target.functionId!==j.outFunctionId)return false;
+  if(p.boardId!==j.boardId||p.target.functionId!==j.outFunctionId)return false;
+  if(j.outPersonId&&p.target.personId!==j.outPersonId)return false;
   if(isDir)return (p.type==='VOLUNTARY_EXIT'||p.type==='ADMINISTRATIVE_DISMISSAL')&&(!j.outEndDate||p.target.endDate===j.outEndDate);
   return p.type==='ADVISOR_END'&&(!j.outEndDate||p.target.endDate===j.outEndDate);
  });
@@ -173,14 +354,30 @@ export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:
  if(step1Rec){
   j.step1RecordId=step1Rec.id;
   j.step1Enacted=step1Rec.procedure?.enactment?.state==='ENACTED';
+  if(!j.outPersonId&&typeof step1Rec.procedure?.target.personId==='string')j.outPersonId=step1Rec.procedure.target.personId;
  }
  const step2Matches=activeRecs.filter(r=>{
   const p=r.procedure!;
-  if(p.boardId!==j.boardId||p.target.personId!==j.inPersonId||p.target.startDate!==j.inStartDate)return false;
-  if(j.inLinkId&&p.target.linkId!==j.inLinkId)return false;
+  if(p.boardId!==j.boardId||p.target.startDate!==j.inStartDate)return false;
   if(j.inEndDate&&p.target.endDate!==j.inEndDate)return false;
-  if(isDir)return p.type==='DIRECTOR_APPOINTMENT'&&(!j.roleId||p.target.roleId===j.roleId);
-  return p.type==='ADVISOR_APPOINTMENT'&&(!j.respFunctionId||p.target.responsibleFunctionId===j.respFunctionId)&&sameSorted(p.target.attributions,j.inAttributions);
+  if(isDir){
+   if(p.type!=='DIRECTOR_APPOINTMENT'||(j.roleId&&p.target.roleId!==j.roleId))return false;
+  }else{
+   if(p.type!=='ADVISOR_APPOINTMENT'||(j.respFunctionId&&p.target.responsibleFunctionId!==j.respFunctionId)||!sameSorted(p.target.attributions,j.inAttributions))return false;
+  }
+  if(j.inPersonId){
+   if(p.target.personId!==j.inPersonId)return false;
+   if(j.inLinkId&&p.target.linkId!==j.inLinkId)return false;
+   return true;
+  }
+  if(!j.targetDigest||typeof p.target.personId!=='string'||typeof p.target.linkId!=='string')return false;
+  const candidateDigest=coordTargetDigest({
+   mode:j.mode,boardId:j.boardId,outFunctionId:j.outFunctionId,outEndDate:j.outEndDate,
+   ...(j.roleId?{roleId:j.roleId}:{}),...(j.respFunctionId?{respFunctionId:j.respFunctionId}:{}),
+   inPersonId:p.target.personId,inLinkId:p.target.linkId,inStartDate:String(p.target.startDate||''),inEndDate:String(p.target.endDate||''),
+   inAttributions:Array.isArray(p.target.attributions)?p.target.attributions.filter((x):x is string=>typeof x==='string'):[]
+  });
+  return candidateDigest===j.targetDigest;
  });
  const step2Explicit=j.step2RecordId?activeRecs.find(r=>r.id===j.step2RecordId):undefined;
  if(!step2Explicit&&step2Matches.length>1){
@@ -191,6 +388,8 @@ export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:
   j.step2RecordId=step2Rec.id;
   j.step2Enacted=step2Rec.procedure?.enactment?.state==='ENACTED';
   if(step2Rec.procedure?.enactment?.functionId)j.step2FunctionId=step2Rec.procedure.enactment.functionId;
+  if(!j.inPersonId&&typeof step2Rec.procedure?.target.personId==='string')j.inPersonId=step2Rec.procedure.target.personId;
+  if(!j.inLinkId&&typeof step2Rec.procedure?.target.linkId==='string')j.inLinkId=step2Rec.procedure.target.linkId;
  }
  if(!isDir&&j.step2Enacted&&j.requestedCaps?.length&&Array.isArray(activeGrantsForInPerson)){
   const already=new Set<string>();
@@ -216,7 +415,7 @@ export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:
 }
 export function renderCoordRecoveryBanner(journal:CoordReplacementJournal,statusMessage:string,retryLabel='Retomar substituição'):string{
  const kind=journal.mode==='DIRECTOR_REPLACE'?'Substituição de ocupante':'Substituição de assessor';
- return `<div class="geapa-preview-box geapa-coord-recovery-banner" role="status" aria-live="polite" data-coord-recovery-banner data-coord-board="${esc(journal.boardId)}" data-coord-caller="${esc(journal.callerPersonId)}"><strong>${esc(kind)} pendente de retomada</strong><p>${esc(statusMessage)}</p><div class="geapa-advisor-actions"><button type="button" class="primary-button compact-button" data-coord-resume>${esc(retryLabel||'Retomar substituição')}</button><button type="button" class="secondary-button compact-button" data-coord-dismiss>Descartar lembrete local</button></div></div>`;
+ return `<div class="geapa-preview-box geapa-coord-recovery-banner" role="status" aria-live="polite" data-coord-recovery-banner data-coord-board="${esc(journal.boardId)}"><strong>${esc(kind)} pendente de retomada</strong><p>${esc(statusMessage)}</p><div class="geapa-advisor-actions"><button type="button" class="primary-button compact-button" data-coord-resume>${esc(retryLabel||'Retomar substituição')}</button><button type="button" class="secondary-button compact-button" data-coord-dismiss>Descartar lembrete local</button></div></div>`;
 }
 type Advisor={functionId:string;personId:string;name:string;boardId:string;scopeKey:string;responsibleFunctionId:string|null;responsiblePersonId:string|null;startDate:string;endDate:string;maxEndDate?:string|null;purpose:string;duties:string;attributions:string[];activeGrantsCount:number;activeGrants?:AdvisorGrant[];contextualActions:string[]};
 type Office={procedureSummary?:ProcedureSummary|null;procedureActions?:(ProcedureContext&{label:string})[];personId:string;name:string;roleId?:string|null;roleKey:string;roleName?:string|null;boardId:string;startDate:string;endDate:string|null;tenure?:Tenure;status?:string;advisoryAllowed?:boolean;freeDismissalAllowed?:boolean;duties:{source:string;summary:string;verified:boolean};permissions:Permission[]};
@@ -339,23 +538,36 @@ function showDetails(index:number){const el=document.getElementById('placeholder
 async function load(){const w=window as PortalWindow,el=document.getElementById('placeholder-content');if(!el||!['diretoria-competencias','historico-diretorias'].includes(w.PortalGeapaNavigation?.getRotaAtual()||''))return;selectedTab=w.PortalGeapaNavigation?.getRotaAtual()==='historico-diretorias'?'history':'offices';const epoch=++generation;clear();el.classList.add('geapa-admin');el.textContent='Consultando a Diretoria e suas autorizações…';
  try{const r=await w.PortalGeapaApi?.apiGet('/admin/diretoria-competencias',{});if(epoch!==generation||!el.isConnected)return;if(!r?.ok){if(isManifestationBlockedResult(r))throw Object.assign(Error(r?.message||'Acesso restrito por manifestação institucional pendente.'),{code:(r as {errorCode?:string;code?:string})?.errorCode||(r as {errorCode?:string;code?:string})?.code||'DOCUMENT_MANIFESTATION_REQUIRED'});throw Error(r?.message||'Não foi possível consultar a Diretoria.');}if(r.data.schemaVersion!=='board-competencies-v1'||r.data.validUntil<=Date.now())throw Error('A autorização da consulta expirou. Atualize para consultar novamente.');current=r.data;el.innerHTML=renderBoardCompetencies(r.data,selectedTab);timer=setTimeout(()=>{if(epoch===generation)expired(el);},r.data.validUntil-Date.now());
   if(selectedTab==='offices'){
+   purgeCoordJournals();
    const boardIds=new Set<string>([...r.data.items.map(o=>o.boardId),...(r.data.advisors||[]).map(a=>a.boardId)].filter(Boolean));
-   const savedList=listCoordJournalsForBoards(boardIds);
+   const hasLocalReminder=hasAnyCoordJournalKeyForBoards(boardIds);
    const govApi=(window as unknown as {PortalGeapaApi?:GovApi}).PortalGeapaApi;
-   if(savedList.length&&govApi){
+   if(hasLocalReminder&&govApi){
     void(async()=>{
      try{
       const catalog=await fetchGovCatalog(govApi);
       if(epoch!==generation||!el.isConnected)return;
       const caller=catalog.procedureOptions?.callerPersonId||'';
-      const matched=savedList.find(j=>!!caller&&j.callerPersonId===caller);
-      if(!matched)return;
-      let grants:CoordGrantSnapshot[]|undefined;
-      if(matched.mode==='ADVISOR_REPLACE'&&matched.step2Enacted&&matched.pendingCaps.length){
-       const pClient=resolvePermissionsClientFromHost();
-       if(pClient){try{const pr=await pClient.read({view:'PERSON',personId:matched.inPersonId});grants=pr.grants;}catch{}}
+      if(!caller)return;
+      const matched=[...boardIds].map(bid=>readCoordJournal(bid,caller)).find((x):x is CoordReplacementJournal=>Boolean(x));
+      if(!matched){
+       const orphans=discoverOrphanedInstitutionalProcedures(catalog,caller);
+       if(orphans.length){
+        el.querySelector('[data-coord-orphan-banner]')?.remove();
+        const pattern=el.querySelector('.geapa-pattern');
+        const html=`<div class="geapa-preview-box geapa-coord-recovery-banner" role="status" aria-live="polite" data-coord-orphan-banner><strong>Procedimento(s) registrado(s) aguardando efetivação</strong><p>${orphans.length} procedimento(s) iniciado(s) por você consta(m) no Core sem efetivação final (${orphans.map(o=>esc(o.id)).join(', ')}).</p><div class="geapa-advisor-actions"><button type="button" class="primary-button compact-button" data-coord-open-gov>Conferir em Governança</button></div></div>`;
+        if(pattern)pattern.insertAdjacentHTML('afterbegin',html);
+        el.querySelector<HTMLButtonElement>('[data-coord-open-gov]')?.addEventListener('click',()=>{location.hash='/admin/gestao-institucional/governance';});
+       }
+       return;
       }
-      const rec=reconcileCoordReplacement(matched,catalog,grants);
+      const preRec=reconcileCoordReplacement(matched,catalog);
+      let grants:CoordGrantSnapshot[]|undefined;
+      if(preRec.journal.mode==='ADVISOR_REPLACE'&&preRec.journal.step2Enacted&&preRec.journal.pendingCaps.length&&preRec.journal.inPersonId){
+       const pClient=resolvePermissionsClientFromHost();
+       if(pClient){try{const pr=await pClient.read({view:'PERSON',personId:preRec.journal.inPersonId});grants=pr.grants;}catch{}}
+      }
+      const rec=grants?reconcileCoordReplacement(preRec.journal,catalog,grants):preRec;
       if(rec.stage==='DONE'){clearCoordJournal(matched.boardId,matched.callerPersonId);return;}
       saveCoordJournal(rec.journal);
       el.querySelector('[data-coord-recovery-banner]')?.remove();
@@ -367,7 +579,15 @@ async function load(){const w=window as PortalWindow,el=document.getElementById(
       if(dismissBtn)dismissBtn.onclick=()=>{clearCoordJournal(matched.boardId,matched.callerPersonId);el.querySelector('[data-coord-recovery-banner]')?.remove();};
       if(resumeBtn)resumeBtn.onclick=()=>{
        closeDialog();
+       const needsInputs=(rec.stage==='STEP1_CREATE'&&(!rec.journal.outPersonId||(rec.journal.mode==='DIRECTOR_REPLACE'&&!rec.journal.outReason)))||(rec.stage==='STEP2_CREATE'&&(!rec.journal.inPersonId||!rec.journal.inLinkId));
        const modal=document.createElement('div');modal.className='modal-backdrop geapa-board-modal';modal.hidden=true;
+       if(needsInputs){
+        modal.innerHTML=`<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="coord-res-title"><header class="modal-topbar"><h2 id="coord-res-title">Retomar substituição coordenada</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><p>${esc(rec.statusMessage)}</p><p class="geapa-field-hint">Por privacidade, dados pessoais e justificativas em texto livre não são mantidos no armazenamento local após recarregar a página ou encerrar a sessão. Descarte este lembrete local após conferir em Governança ou preencha novamente a etapa pendente sem duplicar atos já efetivados.</p><div class="geapa-advisor-actions"><button type="button" class="primary-button" data-coord-open-gov>Conferir em Governança</button><button type="button" class="secondary-button" data-coord-dismiss-modal>Descartar lembrete local</button></div></section>`;
+        document.body.append(modal);dialog=modal;openDetailDialog(modal,()=>{modal.remove();if(dialog===modal)dialog=undefined;});
+        modal.querySelector<HTMLButtonElement>('[data-coord-open-gov]')?.addEventListener('click',()=>{closeDialog();location.hash='/admin/gestao-institucional/governance';});
+        modal.querySelector<HTMLButtonElement>('[data-coord-dismiss-modal]')?.addEventListener('click',()=>{clearCoordJournal(matched.boardId,matched.callerPersonId);el.querySelector('[data-coord-recovery-banner]')?.remove();closeDialog();});
+        return;
+       }
        modal.innerHTML=`<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="coord-res-title"><header class="modal-topbar"><h2 id="coord-res-title">Retomar substituição coordenada</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><p>${esc(rec.statusMessage)}</p><div role="status" aria-live="polite" data-coord-resume-feedback></div><button type="button" class="primary-button" data-coord-resume-confirm>${esc(rec.completedLabel||'Retomar substituição')}</button></section>`;
        document.body.append(modal);dialog=modal;openDetailDialog(modal,()=>{modal.remove();if(dialog===modal)dialog=undefined;});
        const fb=modal.querySelector<HTMLElement>('[data-coord-resume-feedback]')!;
@@ -806,7 +1026,7 @@ if(typeof document!=='undefined'){
      const pre=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload:{action:'BP_REPLACE_PRECHECK',boardId:board,mode:'ADVISOR_REPLACE',outgoing:{personId:outPerson,functionId:outFn,endDate:outEnd,reason:outReason,...(outReason==='OTHER'?{reasonNote:outNote}:{})},incoming:{personId:inPerson,linkId:inLink,responsibleFunctionId:respFn,startDate:inStart,endDate:inEnd,...(inAttrs.length?{attributions:inAttrs}:{})},reason:intReason}})});
      if(!pre.ok)throw Error(pre.message||'Não foi possível validar a substituição do assessor.');
      const journal:CoordReplacementJournal={
-      schemaVersion:'geapa-coord-replace-v1',mode:'ADVISOR_REPLACE',callerPersonId:caller,boardId:board,
+      schemaVersion:'geapa-coord-replace-v2',mode:'ADVISOR_REPLACE',callerPersonId:caller,boardId:board,
       outPersonId:outPerson,outFunctionId:outFn,outEndDate:outEnd,outReason,...(outNote?{outReasonNote:outNote}:{}),...(intReason?{interventionReason:intReason}:{}),
       respFunctionId:respFn,scopeKey:scope,inPersonId:inPerson,inLinkId:inLink,inStartDate:inStart,inEndDate:inEnd,inAttributions:inAttrs,
       requestedCaps:[...inPerms],pendingCaps:[...inPerms],
@@ -844,7 +1064,7 @@ if(typeof document!=='undefined'){
      const pre=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload:{action:'BP_REPLACE_PRECHECK',boardId:board,mode:'DIRECTOR_REPLACE',outgoing,incoming:{personId:inPerson,linkId:inLink,roleId,startDate:inStart,endDate:inEnd},reason:''}})});
      if(!pre.ok)throw Error(pre.message||'Não foi possível validar a substituição do ocupante.');
      const journal:CoordReplacementJournal={
-      schemaVersion:'geapa-coord-replace-v1',mode:'DIRECTOR_REPLACE',callerPersonId:caller,boardId:board,
+      schemaVersion:'geapa-coord-replace-v2',mode:'DIRECTOR_REPLACE',callerPersonId:caller,boardId:board,
       outPersonId:outPerson,outFunctionId:outFn,outEndDate:outEnd,outReason,outReasonCode:'REPLACEMENT',...(existingExitId?{existingExitId}:{}),
       roleId,inPersonId:inPerson,inLinkId:inLink,inStartDate:inStart,inEndDate:inEnd,
       requestedCaps:[],pendingCaps:[],
@@ -859,6 +1079,6 @@ if(typeof document!=='undefined'){
    })();
   }
  });
- document.addEventListener('portal:act-session-cleared',()=>{generation++;clear();if(['diretoria-competencias','historico-diretorias'].includes((window as PortalWindow).PortalGeapaNavigation?.getRotaAtual()||''))document.getElementById('placeholder-content')?.replaceChildren();});
+ document.addEventListener('portal:act-session-cleared',()=>{generation++;clearVolatileCoordMemory();purgeCoordJournals();clear();if(['diretoria-competencias','historico-diretorias'].includes((window as PortalWindow).PortalGeapaNavigation?.getRotaAtual()||''))document.getElementById('placeholder-content')?.replaceChildren();});
  watchManifestationRestoration({container:()=>document.getElementById('placeholder-content'),isCurrent:()=>['diretoria-competencias','historico-diretorias'].includes((window as PortalWindow).PortalGeapaNavigation?.getRotaAtual()||''),onRestore:()=>{void load();}});
 }

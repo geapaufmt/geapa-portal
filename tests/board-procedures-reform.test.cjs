@@ -260,42 +260,87 @@ test('director substitution enforces next-day continuity while advisor allows sa
   a.ok(advHtml.includes('múltiplos ocupantes e transição no mesmo dia'));
 });
 
-test('coordinated substitution journal persists and reconciles against Core state across all recovery scenarios', async () => {
+test('coordinated substitution journal persists minimized v2 record, expires safely, isolates users, and reconciles against Core state', async () => {
   const m = await load('board-competencies');
   const map = new Map();
-  const storage = { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) };
+  const storage = {
+    getItem: (k) => (map.has(k) ? map.get(k) : null),
+    setItem: (k, v) => map.set(k, v),
+    removeItem: (k) => map.delete(k),
+    get length() { return map.size; },
+    key: (i) => [...map.keys()][i] ?? null
+  };
 
+  const t0 = 1_800_000_000_000;
   const baseJournal = {
-    schemaVersion: 'geapa-coord-replace-v1', mode: 'ADVISOR_REPLACE', callerPersonId: 'PES_ADM', boardId: 'DIR-1',
-    outPersonId: 'PES_OUT', outFunctionId: 'VIG_ADV_OUT', outEndDate: '2026-12-30', outReason: 'TEAM_REORGANIZATION',
+    schemaVersion: 'geapa-coord-replace-v2', mode: 'ADVISOR_REPLACE', callerPersonId: 'PES_ADM', boardId: 'DIR-1',
+    outPersonId: 'PES_OUT', outFunctionId: 'VIG_ADV_OUT', outEndDate: '2026-12-30',
+    outReason: 'Justificativa sensível em texto livre', outReasonNote: 'Nota privada detalhada', interventionReason: 'Motivo confidencial da presidência',
     respFunctionId: 'FN_ADM', scopeKey: 'ADMINISTRACAO',
     inPersonId: 'PES_IN', inLinkId: 'L_IN', inStartDate: '2026-12-30', inEndDate: '2027-05-31', inAttributions: ['ADM_MINUTES_DRAFT'],
     requestedCaps: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED', 'MEMBERS_RH_PREREGISTRATION_PREP'],
     pendingCaps: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED', 'MEMBERS_RH_PREREGISTRATION_PREP'],
-    step1RecordId: '', step1Enacted: false, step2RecordId: '', step2Enacted: false, step2FunctionId: '', savedAt: 1
+    step1RecordId: '', step1Enacted: false, step2RecordId: '', step2Enacted: false, step2FunctionId: '', savedAt: t0
   };
-  // Persists across modal close, page reload, and session re-auth (scoped strictly to boardId + callerPersonId)
-  m.saveCoordJournal(baseJournal, storage);
-  a.equal(m.readCoordJournal('DIR-1', 'PES_OTHER', storage), null);
-  const reloaded = m.readCoordJournal('DIR-1', 'PES_ADM', storage);
+  // Legacy v1 entry must be purged automatically
+  storage.setItem('geapa.coord.replace.v1:DIR-1:PES_ADM', JSON.stringify({ outReason: 'OLD_FREE_TEXT' }));
+  m.saveCoordJournal(baseJournal, storage, t0);
+  const storedKey = m.coordJournalKey('DIR-1', 'PES_ADM');
+  a.ok(storedKey.startsWith('geapa.coord.replace.v2:DIR-1:'));
+  a.equal(storedKey.includes('PES_ADM'), false, 'storage key must not contain raw callerPersonId');
+  const rawStored = storage.getItem(storedKey);
+  a.ok(rawStored);
+  for (const forbidden of ['PES_ADM', 'PES_OUT', 'PES_IN', 'L_IN', 'Justificativa sensível', 'Nota privada', 'Motivo confidencial', 'outReasonNote', 'interventionReason']) {
+    a.equal(rawStored.includes(forbidden), false, 'localStorage must not retain ' + forbidden);
+  }
+  const parsedStored = JSON.parse(rawStored);
+  a.equal(parsedStored.schemaVersion, 'geapa-coord-replace-v2');
+  a.equal(parsedStored.expiresAt, t0 + m.COORD_JOURNAL_TTL_MS);
+  a.match(parsedStored.actorDigest, /^[a-f0-9]{32}$/);
+  a.match(parsedStored.targetDigest, /^[a-f0-9]{32}$/);
+
+  // Shared device: User B cannot read User A's minimized reminder
+  a.equal(m.readCoordJournal('DIR-1', 'PES_OTHER', storage, t0), null);
+  const reloaded = m.readCoordJournal('DIR-1', 'PES_ADM', storage, t0);
   a.ok(reloaded);
   a.equal(reloaded.inPersonId, 'PES_IN');
+
+  // Simulate page reload / logout clearing volatile JS memory while minimized localStorage remains
+  m.clearVolatileCoordMemory();
+  const afterMemoryClear = m.readCoordJournal('DIR-1', 'PES_ADM', storage, t0 + 1000);
+  a.ok(afterMemoryClear);
+  a.equal(afterMemoryClear.outPersonId, '');
+  a.equal(afterMemoryClear.inPersonId, '');
+  a.equal(afterMemoryClear.outReason, '');
+
+  // TTL expiration purges v2 and legacy v1
+  a.equal(m.purgeCoordJournals(t0 + 1000, storage), 1);
+  a.equal(storage.getItem('geapa.coord.replace.v1:DIR-1:PES_ADM'), null);
+  a.ok(storage.getItem(storedKey));
+  a.equal(m.readCoordJournal('DIR-1', 'PES_ADM', storage, t0 + m.COORD_JOURNAL_TTL_MS + 1), null);
+  a.equal(storage.getItem(storedKey), null);
+
+  // Restore minimized entry (without volatile memory) to test Core hydration via step2RecordId / targetDigest
+  m.saveCoordJournal(baseJournal, storage, t0);
+  m.clearVolatileCoordMemory();
+  const minOnly = m.readCoordJournal('DIR-1', 'PES_ADM', storage, t0);
 
   const mkProc = (id, type, target, enactment) => ({
     id, revision: 1, kind: 'BOARD_PROCEDURE', title: id,
     procedure: { type, boardId: 'DIR-1', state: 'RECORDED', target, reason: '', object: '', basis: '', contentHash: '', contentVersion: 1, proposer: 'PES_ADM', createdAt: 1, openedAt: null, deadline: null, closedAt: null, rule: 'ADMINISTRATIVE', electorate: null, votes: [], enactment }
   });
 
-  // Scenario A: step 1 created & enacted in Core (even before local step1RecordId was saved -> no duplicate!)
-  const r1 = m.reconcileCoordReplacement(reloaded, {
+  // Scenario A: step 1 created & enacted in Core; hydrates outPersonId cleanly from Core
+  const r1 = m.reconcileCoordReplacement(minOnly, {
     revision: 2, boards: [],
     records: [mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT', endDate: '2026-12-30' }, { state: 'ENACTED' })]
   });
   a.equal(r1.stage, 'STEP2_CREATE');
   a.equal(r1.journal.step1RecordId, 'GOV_OUT');
   a.equal(r1.journal.step1Enacted, true);
+  a.equal(r1.journal.outPersonId, 'PES_OUT');
 
-  // Scenario A2: unrelated prior appointment with different endDate/linkId/attributions is NOT reused (Codex P2)
+  // Scenario A2: unrelated prior appointment with different endDate/linkId/attributions does NOT match targetDigest
   const rMismatch = m.reconcileCoordReplacement(r1.journal, {
     revision: 2, boards: [],
     records: [
@@ -331,7 +376,7 @@ test('coordinated substitution journal persists and reconciles against Core stat
   a.equal(rDirExitMismatch.stage, 'STEP1_CREATE');
   a.equal(rDirExitMismatch.journal.step1RecordId, '');
 
-  // Scenario B: exact matching step 2 created, awaiting enactment
+  // Scenario B: exact matching step 2 matched by targetDigest (no local inPersonId!), hydrated cleanly from Core
   const r2 = m.reconcileCoordReplacement(r1.journal, {
     revision: 3, boards: [],
     records: [
@@ -341,6 +386,23 @@ test('coordinated substitution journal persists and reconciles against Core stat
   });
   a.equal(r2.stage, 'STEP2_ENACT');
   a.equal(r2.journal.step2RecordId, 'GOV_IN');
+  a.equal(r2.journal.inPersonId, 'PES_IN');
+  a.equal(r2.journal.inLinkId, 'L_IN');
+
+  // Scenario F: total localStorage loss still surfaces orphaned un-enacted procedures from Core state
+  const orphans = m.discoverOrphanedInstitutionalProcedures({
+    revision: 3, boards: [],
+    records: [
+      mkProc('GOV_ORPHAN', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT', endDate: '2026-12-30' }, { state: 'NOT_ENACTED' }),
+      mkProc('GOV_DONE', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT', endDate: '2026-12-30' }, { state: 'ENACTED' })
+    ]
+  }, 'PES_ADM');
+  a.equal(orphans.length, 1);
+  a.equal(orphans[0].id, 'GOV_ORPHAN');
+  a.equal(m.discoverOrphanedInstitutionalProcedures({
+    revision: 3, boards: [],
+    records: [mkProc('GOV_ORPHAN', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT', endDate: '2026-12-30' }, { state: 'NOT_ENACTED' })]
+  }, 'PES_OTHER').length, 0);
 
   // Scenario C: step 2 enacted, 1 of 2 grants already issued (different function, null function, RESOURCE scope, or wrong area ignored!) -> only 1 pending
   const r3 = m.reconcileCoordReplacement(r2.journal, {
