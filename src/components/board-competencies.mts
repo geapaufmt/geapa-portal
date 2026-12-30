@@ -136,6 +136,14 @@ export function coordPendingConflictMessage(existing:CoordReplacementJournal):st
  const kind=existing.mode==='DIRECTOR_REPLACE'?'substituição de ocupante':'substituição de assessor';
  return `Já existe uma ${kind} pendente de retomada nesta gestão (${existing.step1RecordId||'etapa inicial em reconciliação'}). Retome ou descarte explicitamente o lembrete pendente em Vigências antes de iniciar outra substituição.`;
 }
+export function assertCoordExecutorIdentity(expectedCaller:string,liveCaller:string,expectedGeneration:number,liveGeneration:number):void{
+ if(expectedGeneration!==liveGeneration){
+  throw Object.assign(Error('A sessão foi alterada ou encerrada. Reconecte-se com o executor original para retomar esta substituição.'),{code:'IDENTITY_CHANGED'});
+ }
+ if(expectedCaller&&liveCaller&&liveCaller!==expectedCaller){
+  throw Object.assign(Error('A conta autenticada mudou. Entre novamente com o executor original para retomar ou reconciliar esta substituição.'),{code:'IDENTITY_CHANGED'});
+ }
+}
 export type CoordStage='STEP1_CREATE'|'STEP1_ENACT'|'STEP2_CREATE'|'STEP2_ENACT'|'GRANTS'|'DONE';
 export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:ProcedureCatalog,activeGrantsForInPerson?:CoordGrantSnapshot[],now=Date.now()):{journal:CoordReplacementJournal;stage:CoordStage;statusMessage:string;completedLabel:string}{
  const j:CoordReplacementJournal={
@@ -347,7 +355,7 @@ async function load(){const w=window as PortalWindow,el=document.getElementById(
        document.body.append(modal);dialog=modal;openDetailDialog(modal,()=>{modal.remove();if(dialog===modal)dialog=undefined;});
        const fb=modal.querySelector<HTMLElement>('[data-coord-resume-feedback]')!;
        const btn=modal.querySelector<HTMLButtonElement>('[data-coord-resume-confirm]')!;
-       btn.onclick=()=>void executeCoordSequence(govApi,rec.journal,fb,btn,async()=>{closeDialog();await load();});
+       btn.onclick=()=>void executeCoordSequence(govApi,rec.journal,fb,btn,async()=>{closeDialog();await load();},undefined,true);
       };
      }catch{}
     })();
@@ -447,25 +455,32 @@ async function runStep(api:GovApi,payload:Record<string,unknown>,progress:StepPr
  return progress;
 }
 let coordBusy=false;
-async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,fb:HTMLElement,btn:HTMLButtonElement,onDone:()=>Promise<void>,storage?:MinimalStorage):Promise<void>{
+async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,fb:HTMLElement,btn:HTMLButtonElement,onDone:()=>Promise<void>,storage?:MinimalStorage,isResume=false):Promise<void>{
  if(coordBusy)return;
  coordBusy=true;
  btn.disabled=true;
+ const startGen=generation;
  let journal:CoordReplacementJournal={...initial,inAttributions:[...(initial.inAttributions||[])],requestedCaps:[...(initial.requestedCaps||[])],pendingCaps:[...(initial.pendingCaps||[])]};
+ let blockedByExisting=false;
+ let identityChanged=false;
  const persist=(strict=false)=>{if(strict){if(journal.callerPersonId)saveCoordJournal(journal,storage);return;}try{if(journal.callerPersonId)saveCoordJournal(journal,storage);}catch{}};
  let attemptedCreate=false;
  try{
   if(journal.callerPersonId){
    const existing=readCoordJournal(journal.boardId,journal.callerPersonId,storage);
-   if(existing&&!isSameCoordTarget(existing,journal))throw Error(coordPendingConflictMessage(existing));
+   if(existing&&!isResume){blockedByExisting=true;throw Error(coordPendingConflictMessage(existing));}
+   if(existing&&isResume)journal={...existing,inAttributions:[...(existing.inAttributions||[])],requestedCaps:[...(existing.requestedCaps||[])],pendingCaps:[...(existing.pendingCaps||[])]};
   }
   if(journal.callerPersonId&&!journal.step1Enacted)persist(true);
   else persist();
   let g=await fetchGovCatalog(api);
-  if(!journal.callerPersonId&&g.procedureOptions?.callerPersonId){
-   journal.callerPersonId=g.procedureOptions.callerPersonId;
+  const liveCaller=g.procedureOptions?.callerPersonId||'';
+  try{assertCoordExecutorIdentity(journal.callerPersonId,liveCaller,startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
+  if(!journal.callerPersonId&&liveCaller){
+   journal.callerPersonId=liveCaller;
    const existing=readCoordJournal(journal.boardId,journal.callerPersonId,storage);
-   if(existing&&!isSameCoordTarget(existing,journal))throw Error(coordPendingConflictMessage(existing));
+   if(existing&&!isResume){blockedByExisting=true;throw Error(coordPendingConflictMessage(existing));}
+   if(existing&&isResume)journal={...existing,inAttributions:[...(existing.inAttributions||[])],requestedCaps:[...(existing.requestedCaps||[])],pendingCaps:[...(existing.pendingCaps||[])]};
    if(!journal.step1Enacted)persist(true);
   }
   let grants:CoordGrantSnapshot[]|undefined;
@@ -484,6 +499,7 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
   const isDir=journal.mode==='DIRECTOR_REPLACE';
   const step1:StepProgress={createdId:journal.step1RecordId,revision:0,recordRevision:0,enacted:journal.step1Enacted,functionId:''};
   if(!step1.enacted){
+   try{assertCoordExecutorIdentity(journal.callerPersonId,g.procedureOptions?.callerPersonId||'',startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
    fb.textContent=step1.createdId?'Etapa 1/2: retomando efetivação do encerramento…':(isDir?'Etapa 1/2: dispensando ocupante atual…':'Etapa 1/2: encerrando assessoria anterior…');
    const outProposal=isDir
     ?{type:'ADMINISTRATIVE_DISMISSAL',boardId:journal.boardId,documents:[],target:{personId:journal.outPersonId,functionId:journal.outFunctionId,endDate:journal.outEndDate,reasonCode:journal.outReasonCode||'REPLACEMENT',reason:journal.outReason}}
@@ -493,9 +509,11 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
     journal.step1RecordId=p.createdId;journal.step1Enacted=p.enacted;persist();
    });
    g=await fetchGovCatalog(api);
+   try{assertCoordExecutorIdentity(journal.callerPersonId,g.procedureOptions?.callerPersonId||'',startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
   }
   const step2:StepProgress={createdId:journal.step2RecordId,revision:0,recordRevision:0,enacted:journal.step2Enacted,functionId:journal.step2FunctionId};
   if(!step2.enacted){
+   try{assertCoordExecutorIdentity(journal.callerPersonId,g.procedureOptions?.callerPersonId||'',startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
    fb.textContent=step2.createdId?'Etapa 2/2: retomando efetivação da nomeação do sucessor…':'Etapa 2/2: nomeando sucessor…';
    const inProposal=isDir
     ?{type:'DIRECTOR_APPOINTMENT',boardId:journal.boardId,documents:[],target:{personId:journal.inPersonId,linkId:journal.inLinkId,roleId:journal.roleId||'',startDate:journal.inStartDate,endDate:journal.inEndDate}}
@@ -507,6 +525,7 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
   }
   if(!isDir&&journal.pendingCaps.length&&journal.step2FunctionId){
    if(!pClient)throw Error('Módulo de delegações indisponível para concluir as permissões selecionadas.');
+   try{assertCoordExecutorIdentity(journal.callerPersonId,g.procedureOptions?.callerPersonId||'',startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
    try{
     const pr=await pClient.read({view:'PERSON',personId:journal.inPersonId});
     const recAfter=reconcileCoordReplacement(journal,await fetchGovCatalog(api).catch(()=>g),pr.grants);
@@ -516,6 +535,7 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
     fb.textContent='Aplicando permissões delegáveis explicitamente selecionadas…';
     const expMs=Date.parse(journal.inEndDate+'T23:59:59-04:00');
     while(journal.pendingCaps.length){
+     try{assertCoordExecutorIdentity(journal.callerPersonId,'',startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
      const cap=journal.pendingCaps[0]!;
      const pr=await pClient.preview({action:'GRANT_ISSUE',grantKind:'ADVISOR_DELEGATION',boardId:journal.boardId,targetAreaScopeKey:journal.scopeKey||'',scopeKeys:journal.scopeKey?[journal.scopeKey]:[],granteePersonId:journal.inPersonId,granteeFunctionId:journal.step2FunctionId,capabilities:[cap],grantScopeMode:'AREA',expiresAt:expMs,singleUse:false,justification:'Delegação explícita na substituição coordenada de assessoria.'});
      await pClient.execute(pr.request);
@@ -528,10 +548,15 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
   await onDone();
  }catch(err){
   const msg=err instanceof Error?err.message:'Falha durante a substituição.';
+  if(blockedByExisting||identityChanged){
+   fb.innerHTML=`<p role="alert">${esc(msg)}</p>`;
+   return;
+  }
   let rec=reconcileCoordReplacement(journal,{revision:0,records:[],boards:[]});
   let reconciled=false;
   try{
    const freshCat=await fetchGovCatalog(api);
+   assertCoordExecutorIdentity(journal.callerPersonId,freshCat.procedureOptions?.callerPersonId||'',startGen,generation);
    let grantsAfter:CoordGrantSnapshot[]|undefined;
    const pClientAfter=journal.mode==='ADVISOR_REPLACE'?resolvePermissionsClientFromHost():null;
    if(pClientAfter&&journal.requestedCaps?.length&&journal.step2Enacted){
@@ -540,16 +565,13 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
    rec=reconcileCoordReplacement(journal,freshCat,grantsAfter);
    journal=rec.journal;
    reconciled=true;
-  }catch{}
-  const hasExistingOther=(()=>{
-   try{
-    const ex=journal.callerPersonId?readCoordJournal(journal.boardId,journal.callerPersonId,storage):null;
-    return Boolean(ex&&!isSameCoordTarget(ex,journal));
-   }catch{return false;}
-  })();
-  if(hasExistingOther){
-   // Preserve the previously pending replacement journal intact.
-  }else if(reconciled&&rec.stage==='DONE'){
+  }catch(reErr){
+   if((reErr as {code?:string})?.code==='IDENTITY_CHANGED'){
+    fb.innerHTML=`<p role="alert">${esc(reErr instanceof Error?reErr.message:msg)}</p>`;
+    return;
+   }
+  }
+  if(reconciled&&rec.stage==='DONE'){
    clearCoordJournal(journal.boardId,journal.callerPersonId,storage);
   }else if(journal.step1RecordId||journal.step2RecordId||attemptedCreate||!reconciled){
    persist();
@@ -559,12 +581,12 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
   const statusText=!reconciled&&attemptedCreate
    ?'Não foi possível reconciliar com o Core após a falha; o lembrete local foi preservado para evitar duplicidades.'
    :rec.statusMessage;
-  const retryLabel=hasExistingOther||((reconciled&&rec.stage==='DONE'))
+  const retryLabel=(reconciled&&rec.stage==='DONE')
    ?''
    :(!reconciled&&attemptedCreate?'Reconciliar e retomar':rec.completedLabel);
   fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${esc(statusText)}</p>${retryLabel?`<button type="button" class="primary-button" data-coord-retry>${esc(retryLabel)}</button>`:''}`;
   const rBtn=fb.querySelector<HTMLButtonElement>('[data-coord-retry]');
-  if(rBtn)rBtn.onclick=()=>void executeCoordSequence(api,journal,fb,rBtn,onDone,storage);
+  if(rBtn)rBtn.onclick=()=>void executeCoordSequence(api,journal,fb,rBtn,onDone,storage,true);
  }finally{
   coordBusy=false;
   if(btn.isConnected&&fb.querySelector('[data-coord-retry]')!==btn)btn.disabled=false;
@@ -753,7 +775,7 @@ if(typeof document!=='undefined'){
    const inPerms=f.getAll('inPerms').map(String).filter(Boolean);
    const caller=activeCoordCatalog?.procedureOptions?.callerPersonId||'';
    const existingPending=caller?readCoordJournal(board,caller):null;
-   if(existingPending&&!isSameCoordTarget(existingPending,{mode:'ADVISOR_REPLACE',outFunctionId:outFn,inPersonId:inPerson})){
+   if(existingPending){
     fb.innerHTML=`<p role="alert">${esc(coordPendingConflictMessage(existingPending))}</p>`;
     return;
    }
@@ -790,7 +812,7 @@ if(typeof document!=='undefined'){
    }
    const caller=activeCoordCatalog?.procedureOptions?.callerPersonId||'';
    const existingPending=caller?readCoordJournal(board,caller):null;
-   if(existingPending&&!isSameCoordTarget(existingPending,{mode:'DIRECTOR_REPLACE',outFunctionId:outFn,inPersonId:inPerson})){
+   if(existingPending){
     fb.innerHTML=`<p role="alert">${esc(coordPendingConflictMessage(existingPending))}</p>`;
     return;
    }

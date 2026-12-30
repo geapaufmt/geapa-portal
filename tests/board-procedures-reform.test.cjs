@@ -360,10 +360,13 @@ test('coordinated substitution journal persists and reconciles against Core stat
   ], 1000);
   a.equal(r4.stage, 'DONE');
 
-  // Pending-journal overwrite guard (Codex P2)
+  // Pending-journal overwrite guard & executor identity guard (Codex P2)
   a.equal(m.isSameCoordTarget(reloaded, { mode: 'ADVISOR_REPLACE', outFunctionId: 'VIG_ADV_OUT', inPersonId: 'PES_IN' }), true);
   a.equal(m.isSameCoordTarget(reloaded, { mode: 'ADVISOR_REPLACE', outFunctionId: 'VIG_ADV_OTHER', inPersonId: 'PES_IN' }), false);
   a.match(m.coordPendingConflictMessage(reloaded), /pendente de retomada/);
+  a.doesNotThrow(() => m.assertCoordExecutorIdentity('PES_ADM', 'PES_ADM', 3, 3));
+  a.throws(() => m.assertCoordExecutorIdentity('PES_ADM', 'PES_OTHER', 3, 3), /IDENTITY_CHANGED|conta autenticada mudou/);
+  a.throws(() => m.assertCoordExecutorIdentity('PES_ADM', 'PES_ADM', 3, 4), /sessão foi alterada/);
 
   const banner = m.renderCoordRecoveryBanner(r3.journal, r3.statusMessage, r3.completedLabel);
   a.ok(banner.includes('data-coord-recovery-banner'));
