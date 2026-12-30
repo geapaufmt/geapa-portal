@@ -232,7 +232,7 @@ function evaluatePrEditorialCompliance({ changedFiles, prBody = '', pendingIds =
     return { ok: true, mode: 'CHANGELOG_UPDATED', reason: 'public/changelog.json updated in PR.' };
   }
 
-  const noImpactMatch = String(prBody || '').match(/^(?:Editorial-Impact:\s*none|Impacto-Editorial:\s*nenhum)\s*(?:—|--|-|:)\s*(.+)$/im);
+  const noImpactMatch = String(prBody || '').match(/^(?:Editorial-Impact:[ \t]*none|Impacto-Editorial:[ \t]*nenhum)[ \t]*(?:—|--|-|:)[ \t]*([^\r\n]+)$/im);
   if (noImpactMatch && noImpactMatch[1].trim().length >= 15) {
     return { ok: true, mode: 'NO_IMPACT_JUSTIFIED', reason: noImpactMatch[1].trim() };
   }
@@ -241,7 +241,7 @@ function evaluatePrEditorialCompliance({ changedFiles, prBody = '', pendingIds =
     return { ok: true, mode: 'PENDING_NOTES_UPDATED', reason: 'docs/editorial/pending-release-notes.json updated in PR.' };
   }
 
-  const pendingMatch = String(prBody || '').match(/^(?:Editorial-Pending|Pendencia-Editorial):\s*([a-z0-9][a-z0-9-]{2,80})\s*$/im);
+  const pendingMatch = String(prBody || '').match(/^(?:Editorial-Pending|Pendencia-Editorial):[ \t]*([a-z0-9][a-z0-9-]{2,80})[ \t]*$/im);
   if (pendingMatch && pendingIds.includes(pendingMatch[1].trim())) {
     return { ok: true, mode: 'PENDING_NOTE_REFERENCED', reason: pendingMatch[1].trim() };
   }

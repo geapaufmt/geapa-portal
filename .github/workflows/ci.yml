@@ -1,13 +1,14 @@
 name: Portal source verification
 on:
   pull_request:
+    types: [opened, synchronize, reopened, edited]
   push:
     branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  verify:
+  editorial-governance:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -16,8 +17,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-          cache: npm
-      - run: npm ci
       - name: Validate editorial changelog and pending notes
         run: node scripts/check-editorial-governance.cjs --validate-only
       - name: Check PR editorial impact governance
@@ -27,6 +26,16 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_BODY: ${{ github.event.pull_request.body }}
         run: node scripts/check-editorial-governance.cjs --pr-check
+  verify:
+    if: github.event_name != 'pull_request' || github.event.action != 'edited'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci
       - run: npm run verify
       - name: Repeat deterministic build
         run: node scripts/check-reproducible.cjs

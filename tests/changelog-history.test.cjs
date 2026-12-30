@@ -95,6 +95,9 @@ test('editorial governance enforces PR compliance rules and pre-PROD promotion g
   const shortReason = evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts'], prBody: 'Editorial-Impact: none — curto' });
   assert.equal(shortReason.ok, false);
 
+  const multilineEmpty = evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts'], prBody: 'Editorial-Impact: none —\n\n## Verificações\n- ok' });
+  assert.equal(multilineEmpty.ok, false);
+
   const unknownPending = evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts'], prBody: 'Editorial-Pending: nonexistent-id', pendingIds: ['pending-a'] });
   assert.equal(unknownPending.ok, false);
 
