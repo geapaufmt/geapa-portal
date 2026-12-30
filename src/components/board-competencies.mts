@@ -169,23 +169,45 @@ export function renderCoordinatedAdvisorReplaceModal(adv:Advisor,catalog:Procedu
  return `<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="adv-rep-title"><header class="modal-topbar"><h2 id="adv-rep-title">Substituir assessor · ${esc(adv.scopeKey.replaceAll('_',' '))}</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><form data-advisor-replace-form data-fn="${esc(adv.functionId)}" data-out-person="${esc(adv.personId)}" data-board="${esc(adv.boardId)}" data-resp="${esc(adv.responsibleFunctionId||'')}" data-scope="${esc(adv.scopeKey)}"><div class="geapa-coord-steps"><div class="geapa-coord-step"><h3>1. Saída do assessor atual</h3>${detailFacts([['Assessor atual',adv.name],['Área',adv.scopeKey.replaceAll('_',' ')]])}<label>Data de encerramento<input type="date" name="outEndDate" required value="${cuiabaToday()}"></label><label>Motivo não disciplinar<select name="outReason" required><option value="TEAM_REORGANIZATION">Reorganização da equipe</option><option value="VOLUNTARY_REQUEST">Solicitação do assessor</option><option value="ASSIGNMENT_COMPLETED">Conclusão das atribuições</option><option value="RESPONSIBLE_DECISION">Decisão do responsável</option><option value="OTHER">Outro motivo</option></select></label><label data-out-reason-note-wrap hidden>Especifique o motivo<textarea name="outReasonNote" minlength="5" maxlength="1500"></textarea></label><div class="geapa-field-hint"><strong>Delegações revogadas na saída (sem transferência automática):</strong>${grantsList}</div></div><div class="geapa-coord-step"><h3>2. Nomeação do sucessor</h3><label>Pesquisar sucessor<input type="search" data-coord-person-filter placeholder="Digite parte do nome" autocomplete="off"></label><label>Sucessor elegível (ingressante ou efetivo)<select name="inPersonId" required><option value="">${people.length?'Selecione':'Nenhum candidato elegível'}</option>${people.map(p=>`<option value="${esc(p.personId)}">${esc(p.name)}</option>`).join('')}</select></label><label>Vínculo do sucessor<select name="inLinkId" required></select></label><label>Início do sucessor<input type="date" name="inStartDate" required value="${cuiabaToday()}"></label><label>Término previsto<input type="date" name="inEndDate" required value="${esc(limit.date)}"></label><p class="geapa-field-hint" data-coord-limit-hint>${esc(limit.reason)}</p><fieldset><legend>Atribuições do sucessor (sem permissão implícita)</legend>${attrs.map(a=>`<label class="geapa-check-row"><input type="checkbox" name="inAttributions" value="${esc(a.id)}"> <span>${esc(a.label)}</span></label>`).join('')}</fieldset><div data-coord-inline-perms></div></div></div>${needsIntervention?'<label>Justificativa da intervenção presidencial<textarea name="interventionReason" required minlength="10" maxlength="1500"></textarea></label>':''}<p class="geapa-field-hint">As etapas são executadas em sequência com recibos independentes. Nenhuma permissão pessoal é transferida automaticamente.</p><div role="status" aria-live="polite" data-advisor-replace-feedback></div><button type="submit" class="primary-button">Conferir substituição coordenada</button></form></section>`;
 }
 export function renderCoordinatedDirectorReplaceModal(office:Office,catalog:ProcedureCatalog):string{
- const existingExit=catalog.records.find(r=>r.kind==='BOARD_PROCEDURE'&&r.procedure?.type==='VOLUNTARY_EXIT'&&r.procedure.boardId===office.boardId&&r.procedure.target.personId===office.personId&&r.procedure.target.functionId===office.tenure?.segments?.[0]?.idVigencia||r.procedure?.type==='VOLUNTARY_EXIT'&&r.procedure.target.personId===office.personId&&r.procedure.state==='RECORDED');
+ const officeFnIds=new Set((office.tenure?.segments||[]).map(s=>s.idVigencia).filter(Boolean));
+ const existingExit=officeFnIds.size?catalog.records.find(r=>{const p=r.procedure;return r.kind==='BOARD_PROCEDURE'&&p?.type==='VOLUNTARY_EXIT'&&p.boardId===office.boardId&&p.target.personId===office.personId&&typeof p.target.functionId==='string'&&officeFnIds.has(p.target.functionId)&&p.state!=='CANCELLED'&&p.enactment?.state==='ENACTED';}):undefined;
  const people=eligiblePeopleFor('DIRECTOR_APPOINTMENT',catalog.procedurePeople||[],office.boardId).filter(p=>p.personId!==office.personId);
  const board=(catalog.procedureOptions?.boardsMeta||catalog.boards).find(b=>b.id===office.boardId);
  const roleId=office.roleId||'';
  return `<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="dir-rep-title"><header class="modal-topbar"><h2 id="dir-rep-title">Substituir ocupante · ${esc(office.roleName||office.roleKey)}</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><form data-director-replace-form data-out-person="${esc(office.personId)}" data-board="${esc(office.boardId)}" data-role="${esc(roleId)}" data-exit-id="${esc(existingExit?.id||'')}"><div class="geapa-coord-steps"><div class="geapa-coord-step"><h3>1. Saída do ocupante atual</h3>${detailFacts([['Ocupante atual',office.name],['Cargo',office.roleName||office.roleKey]])}${existingExit?`<p class="geapa-board-notice">Renúncia voluntária já registrada (${esc(existingExit.id)}). Sua eficácia será integralmente preservada mesmo se a nomeação do sucessor falhar.</p>`:`<label>Data de encerramento<input type="date" name="outEndDate" required value="${cuiabaToday()}"></label><label>Motivo institucional<textarea name="outReason" required minlength="10" maxlength="2000">Substituição na condução da área pela Presidência.</textarea></label>`}<p class="geapa-field-hint">Assessorias da área terão suas delegações revogadas e entrarão na janela de 15 dias para confirmação pelo sucessor.</p></div><div class="geapa-coord-step"><h3>2. Nomeação do sucessor</h3><label>Pesquisar sucessor<input type="search" data-coord-person-filter placeholder="Digite parte do nome" autocomplete="off"></label><label>Sucessor elegível (membro efetivo)<select name="inPersonId" required><option value="">${people.length?'Selecione':'Nenhum candidato elegível'}</option>${people.map(p=>`<option value="${esc(p.personId)}">${esc(p.name)}</option>`).join('')}</select></label><label>Vínculo do sucessor<select name="inLinkId" required></select></label><div data-coord-enrollment aria-live="polite"></div><label>Início do sucessor<input type="date" name="inStartDate" required value="${cuiabaToday()}"></label><label>Término previsto<input type="date" name="inEndDate" required value="${esc(board?.endDate||'')}"></label></div></div><div role="status" aria-live="polite" data-director-replace-feedback></div><button type="submit" class="primary-button">Conferir substituição coordenada</button></form></section>`;
 }
-async function runStep(api:GovApi,payload:Record<string,unknown>,chainEnact=true):Promise<{recordId:string;revision:number;recordRevision:number;functionId:string}>{
- const prev=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload})});
- if(!prev.ok||!prev.data?.request)throw Error(prev.message||'Falha na conferência.');
- const exec=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'execute',payload:prev.data.request})});
- if(!exec.ok||exec.data?.state!=='COMPLETED'||!exec.data.recordId)throw Error(exec.message||'Falha na gravação.');
- if(!chainEnact)return {recordId:exec.data.recordId,revision:exec.data.revision??0,recordRevision:exec.data.recordRevision??1,functionId:''};
- const ep=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload:{action:'BP_ENACT',id:exec.data.recordId,expectedRevision:exec.data.revision,expectedRecordRevision:exec.data.recordRevision,reason:''}})});
- if(!ep.ok||!ep.data?.request)throw Error(ep.message||'Ato registrado, mas falha ao conferir efetivação.');
+type StepProgress={createdId:string;revision:number;recordRevision:number;enacted:boolean;functionId:string};
+async function runStep(api:GovApi,payload:Record<string,unknown>,progress:StepProgress,chainEnact=true):Promise<StepProgress>{
+ if(!progress.createdId){
+  const prev=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload})});
+  if(!prev.ok||!prev.data?.request)throw Error(prev.message||'Falha na conferência.');
+  const exec=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'execute',payload:prev.data.request})});
+  if(!exec.ok||exec.data?.state!=='COMPLETED'||!exec.data.recordId)throw Error(exec.message||'Falha na gravação.');
+  progress.createdId=exec.data.recordId;
+  progress.revision=exec.data.revision??0;
+  progress.recordRevision=exec.data.recordRevision??1;
+ }
+ if(!chainEnact||progress.enacted)return progress;
+ const latest=await fetchGovCatalog(api).catch(()=>null);
+ const rec=latest?.records.find(r=>r.id===progress.createdId);
+ const expectedRevision=latest?latest.revision:progress.revision;
+ const expectedRecordRevision=rec?rec.revision:progress.recordRevision;
+ if(rec?.procedure?.enactment?.state==='ENACTED'){
+  progress.enacted=true;
+  progress.revision=expectedRevision;
+  progress.recordRevision=expectedRecordRevision;
+  progress.functionId=rec.procedure.enactment.functionId||progress.functionId;
+  return progress;
+ }
+ const ep=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload:{action:'BP_ENACT',id:progress.createdId,expectedRevision,expectedRecordRevision,reason:''}})});
+ if(!ep.ok||!ep.data?.request)throw Error(ep.message||'Ato registrado ('+progress.createdId+'), mas falha ao conferir efetivação.');
  const ex=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'execute',payload:ep.data.request})});
- if(!ex.ok||ex.data?.state!=='COMPLETED')throw Error(ex.message||'Ato registrado, mas falha ao efetivar.');
- return {recordId:exec.data.recordId,revision:ex.data.revision??0,recordRevision:ex.data.recordRevision??2,functionId:ex.data.enactment?.functionId||''};
+ if(!ex.ok||ex.data?.state!=='COMPLETED')throw Error(ex.message||'Ato registrado ('+progress.createdId+'), mas falha ao efetivar.');
+ progress.enacted=true;
+ progress.revision=ex.data.revision??expectedRevision;
+ progress.recordRevision=ex.data.recordRevision??expectedRecordRevision;
+ progress.functionId=ex.data.enactment?.functionId||'';
+ return progress;
 }
 async function fetchGovCatalog(api:GovApi):Promise<ProcedureCatalog>{
  const g=await api.apiGet('/admin/gestao-institucional',{section:'governance',view:'instruments',instrument:'',query:'',visibility:'VISIBLE',page:1});
@@ -327,38 +349,59 @@ if(typeof document!=='undefined'){
    const inPerson=val('inPersonId'),inLink=val('inLinkId'),inStart=val('inStartDate'),inEnd=val('inEndDate'),outEnd=val('outEndDate'),outReason=val('outReason'),outNote=val('outReasonNote'),intReason=val('interventionReason');
    const inAttrs=f.getAll('inAttributions').map(String).filter(Boolean);
    const inPerms=f.getAll('inPerms').map(String).filter(Boolean);
-   const runState={step1Done:false,step2Done:false,newFnId:''};
+   const runState={
+    step1:{createdId:'',revision:0,recordRevision:0,enacted:false,functionId:''},
+    step2:{createdId:'',revision:0,recordRevision:0,enacted:false,functionId:''},
+    pendingCaps:[...inPerms]
+   };
    const executeSeq=async(btn:HTMLButtonElement)=>{
     btn.disabled=true;
     try{
      let g=await fetchGovCatalog(api);
-     if(!runState.step1Done){
-      fb.textContent='Etapa 1/2: encerrando assessoria anterior…';
-      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:intReason,proposal:{type:'ADVISOR_END',boardId:board,documents:[],target:{personId:outPerson,functionId:outFn,endDate:outEnd,reason:outReason,...(outReason==='OTHER'?{reasonNote:outNote}:{})}}},true);
-      runState.step1Done=true;
+     if(!runState.step1.enacted){
+      fb.textContent=runState.step1.createdId?'Etapa 1/2: retomando efetivação do encerramento…':'Etapa 1/2: encerrando assessoria anterior…';
+      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:intReason,proposal:{type:'ADVISOR_END',boardId:board,documents:[],target:{personId:outPerson,functionId:outFn,endDate:outEnd,reason:outReason,...(outReason==='OTHER'?{reasonNote:outNote}:{})}}},runState.step1,true);
       g=await fetchGovCatalog(api);
      }
-     if(!runState.step2Done){
-      fb.textContent='Etapa 2/2: nomeando sucessor…';
-      const r2=await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:intReason,proposal:{type:'ADVISOR_APPOINTMENT',boardId:board,documents:[],target:{personId:inPerson,linkId:inLink,responsibleFunctionId:respFn,startDate:inStart,endDate:inEnd,...(inAttrs.length?{attributions:inAttrs}:{})}}},true);
-      runState.step2Done=true;
-      runState.newFnId=r2.functionId;
+     if(!runState.step2.enacted){
+      fb.textContent=runState.step2.createdId?'Etapa 2/2: retomando efetivação da nomeação do sucessor…':'Etapa 2/2: nomeando sucessor…';
+      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:intReason,proposal:{type:'ADVISOR_APPOINTMENT',boardId:board,documents:[],target:{personId:inPerson,linkId:inLink,responsibleFunctionId:respFn,startDate:inStart,endDate:inEnd,...(inAttrs.length?{attributions:inAttrs}:{})}}},runState.step2,true);
      }
-     if(inPerms.length&&runState.newFnId){
+     if(runState.pendingCaps.length&&runState.step2.functionId){
       const pClient=resolvePermissionsClientFromHost();
       if(pClient){
        fb.textContent='Aplicando permissões delegáveis explicitamente selecionadas…';
        const expMs=Date.parse(inEnd+'T23:59:59-04:00');
-       for(const cap of inPerms){
-        const pr=await pClient.preview({action:'GRANT_ISSUE',grantKind:'ADVISOR_DELEGATION',boardId:board,targetAreaScopeKey:scope,scopeKeys:[scope],granteePersonId:inPerson,granteeFunctionId:runState.newFnId,capabilities:[cap],grantScopeMode:'AREA',expiresAt:expMs,singleUse:false,justification:'Delegação explícita na substituição coordenada de assessoria.'});
+       while(runState.pendingCaps.length){
+        const cap=runState.pendingCaps[0]!;
+        const pr=await pClient.preview({action:'GRANT_ISSUE',grantKind:'ADVISOR_DELEGATION',boardId:board,targetAreaScopeKey:scope,scopeKeys:[scope],granteePersonId:inPerson,granteeFunctionId:runState.step2.functionId,capabilities:[cap],grantScopeMode:'AREA',expiresAt:expMs,singleUse:false,justification:'Delegação explícita na substituição coordenada de assessoria.'});
         await pClient.execute(pr.request);
+        runState.pendingCaps.shift();
        }
       }
      }
      closeDialog();await load();
     }catch(err){
      const msg=err instanceof Error?err.message:'Falha durante a substituição.';
-     fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${runState.step1Done?'Etapa 1 (encerramento) já concluída e preservada.':'Nenhuma alteração foi concluída.'}</p>${runState.step1Done&&!runState.step2Done?'<button type="button" class="primary-button" data-coord-retry>Retomar nomeação do sucessor</button>':''}`;
+     const statusNote=runState.step2.enacted
+      ?'Saída e nomeação concluídas; resta concluir as delegações selecionadas.'
+      :runState.step2.createdId
+       ?'Etapa 1 concluída. Nomeação do sucessor já registrada ('+runState.step2.createdId+'), aguardando efetivação.'
+       :runState.step1.enacted
+        ?'Etapa 1 (encerramento) já concluída e preservada.'
+        :runState.step1.createdId
+         ?'Encerramento já registrado ('+runState.step1.createdId+'), aguardando efetivação.'
+         :'Nenhuma alteração foi concluída.';
+     const retryLabel=runState.step2.enacted
+      ?'Retomar delegações pendentes'
+      :runState.step2.createdId
+       ?'Retomar efetivação do sucessor'
+       :runState.step1.enacted
+        ?'Retomar nomeação do sucessor'
+        :runState.step1.createdId
+         ?'Retomar efetivação do encerramento'
+         :'';
+     fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${esc(statusNote)}</p>${retryLabel?`<button type="button" class="primary-button" data-coord-retry>${esc(retryLabel)}</button>`:''}`;
      const rBtn=fb.querySelector<HTMLButtonElement>('[data-coord-retry]');
      if(rBtn)rBtn.onclick=()=>void executeSeq(rBtn);
     }
@@ -373,27 +416,42 @@ if(typeof document!=='undefined'){
    const f=new FormData(form),val=(k:string)=>String(f.get(k)||'').trim();
    const outPerson=form.dataset.outPerson||'',board=form.dataset.board||'',roleId=form.dataset.role||'',existingExitId=form.dataset.exitId||'';
    const inPerson=val('inPersonId'),inLink=val('inLinkId'),inStart=val('inStartDate'),inEnd=val('inEndDate'),outEnd=val('outEndDate'),outReason=val('outReason');
-   const runState={step1Done:Boolean(existingExitId),step2Done:false};
+   const runState={
+    step1:{createdId:existingExitId,revision:0,recordRevision:0,enacted:Boolean(existingExitId),functionId:''},
+    step2:{createdId:'',revision:0,recordRevision:0,enacted:false,functionId:''}
+   };
    const executeSeq=async(btn:HTMLButtonElement)=>{
     btn.disabled=true;
     try{
      let g=await fetchGovCatalog(api);
-     if(!runState.step1Done){
+     if(!runState.step1.enacted){
       const outFn=(current?.items.find(o=>o.personId===outPerson&&o.boardId===board)?.tenure?.segments?.[0]?.idVigencia)||'';
-      fb.textContent='Etapa 1/2: dispensando ocupante atual…';
-      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:'',proposal:{type:'ADMINISTRATIVE_DISMISSAL',boardId:board,documents:[],target:{personId:outPerson,functionId:outFn,endDate:outEnd,reasonCode:'REPLACEMENT',reason:outReason}}},true);
-      runState.step1Done=true;
+      fb.textContent=runState.step1.createdId?'Etapa 1/2: retomando efetivação da dispensa…':'Etapa 1/2: dispensando ocupante atual…';
+      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:'',proposal:{type:'ADMINISTRATIVE_DISMISSAL',boardId:board,documents:[],target:{personId:outPerson,functionId:outFn,endDate:outEnd,reasonCode:'REPLACEMENT',reason:outReason}}},runState.step1,true);
       g=await fetchGovCatalog(api);
      }
-     if(!runState.step2Done){
-      fb.textContent='Etapa 2/2: nomeando sucessor…';
-      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:'',proposal:{type:'DIRECTOR_APPOINTMENT',boardId:board,documents:[],target:{personId:inPerson,linkId:inLink,roleId,startDate:inStart,endDate:inEnd}}},true);
-      runState.step2Done=true;
+     if(!runState.step2.enacted){
+      fb.textContent=runState.step2.createdId?'Etapa 2/2: retomando efetivação da nomeação do sucessor…':'Etapa 2/2: nomeando sucessor…';
+      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:'',proposal:{type:'DIRECTOR_APPOINTMENT',boardId:board,documents:[],target:{personId:inPerson,linkId:inLink,roleId,startDate:inStart,endDate:inEnd}}},runState.step2,true);
      }
      closeDialog();await load();
     }catch(err){
      const msg=err instanceof Error?err.message:'Falha durante a substituição.';
-     fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${runState.step1Done?'A saída/renúncia do ocupante anterior está preservada com eficácia integral.':'Nenhuma alteração foi concluída.'}</p>${runState.step1Done&&!runState.step2Done?'<button type="button" class="primary-button" data-coord-retry>Retomar nomeação do sucessor</button>':''}`;
+     const statusNote=runState.step2.createdId
+      ?'A saída/renúncia está preservada. Nomeação do sucessor já registrada ('+runState.step2.createdId+'), aguardando efetivação.'
+      :runState.step1.enacted
+       ?'A saída/renúncia do ocupante anterior está preservada com eficácia integral.'
+       :runState.step1.createdId
+        ?'Dispensa já registrada ('+runState.step1.createdId+'), aguardando efetivação.'
+        :'Nenhuma alteração foi concluída.';
+     const retryLabel=runState.step2.createdId
+      ?'Retomar efetivação do sucessor'
+      :runState.step1.enacted
+       ?'Retomar nomeação do sucessor'
+       :runState.step1.createdId
+        ?'Retomar efetivação da dispensa'
+        :'';
+     fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${esc(statusNote)}</p>${retryLabel?`<button type="button" class="primary-button" data-coord-retry>${esc(retryLabel)}</button>`:''}`;
      const rBtn=fb.querySelector<HTMLButtonElement>('[data-coord-retry]');
      if(rBtn)rBtn.onclick=()=>void executeSeq(rBtn);
     }

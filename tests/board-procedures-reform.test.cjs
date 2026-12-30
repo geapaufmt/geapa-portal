@@ -184,10 +184,25 @@ test('coordinated substitution modals and advisor checkbox update modal render c
   a.ok(repHtml.includes('Sucessor Sintético'));
   a.ok(repHtml.includes('sem transferência automática'));
 
-  const dirHtml = m.renderCoordinatedDirectorReplaceModal({
+  const dirOffice = {
     personId: 'PES_OUT', name: 'Diretor Atual', roleId: 'CARGO_COM', roleKey: 'DIRETOR_COMUNICACAO', roleName: 'Diretor de Comunicação',
-    boardId: 'DIR-1', startDate: '2026-06-01', endDate: '2027-05-31', duties: { source: 'Regimento', summary: 'Com', verified: true }, permissions: []
-  }, { ...cat, records: [{ id: 'GOV_EXIT', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: { type: 'VOLUNTARY_EXIT', boardId: 'DIR-1', state: 'RECORDED', target: { personId: 'PES_OUT' }, reason: '', object: '', basis: '', contentHash: '', contentVersion: 1, proposer: 'PES_OUT', createdAt: 1, openedAt: null, deadline: null, closedAt: null, rule: 'NOTICE', electorate: null, votes: [], enactment: { state: 'ENACTED' } } }] });
+    boardId: 'DIR-1', startDate: '2026-06-01', endDate: '2027-05-31',
+    tenure: { segments: [{ idVigencia: 'VIG_COM_1', startDate: '2026-06-01', endDate: '2027-05-31', state: 'ACTIVE' }] },
+    duties: { source: 'Regimento', summary: 'Com', verified: true }, permissions: []
+  };
+  const exitBase = { type: 'VOLUNTARY_EXIT', boardId: 'DIR-1', state: 'RECORDED', target: { personId: 'PES_OUT', functionId: 'VIG_COM_1' }, reason: '', object: '', basis: '', contentHash: '', contentVersion: 1, proposer: 'PES_OUT', createdAt: 1, openedAt: null, deadline: null, closedAt: null, rule: 'NOTICE', electorate: null, votes: [], enactment: { state: 'ENACTED' } };
+  const dirHtml = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_EXIT', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: exitBase }] });
+  a.ok(dirHtml.includes('data-exit-id="GOV_EXIT"'));
   a.ok(dirHtml.includes('Renúncia voluntária já registrada'));
   a.ok(dirHtml.includes('integralmente preservada'));
+
+  for (const invalidProc of [
+    { ...exitBase, state: 'CANCELLED' },
+    { ...exitBase, enactment: { state: 'NOT_ENACTED' } },
+    { ...exitBase, boardId: 'DIR-OTHER' },
+    { ...exitBase, target: { personId: 'PES_OUT', functionId: 'VIG_OTHER' } }
+  ]) {
+    const htmlNoMatch = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_BAD', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: invalidProc }] });
+    a.ok(htmlNoMatch.includes('data-exit-id=""'), 'must ignore non-effective or mismatched resignation');
+  }
 });

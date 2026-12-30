@@ -390,7 +390,8 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
     prepared=r.data.request;
     const form=d?.querySelector<HTMLFormElement>('[data-procedure-form]');
     const typeVal=form?resolveEffectiveType(form):'';
-    const confirmLabel=typeVal?(CONFIRM_LABELS[typeVal]||'Confirmar registro'):'Confirmar registro';
+    const isRetryEnact=Boolean(pendingEnactTarget&&!form);
+    const confirmLabel=isRetryEnact?'Confirmar efetivação':(typeVal?(CONFIRM_LABELS[typeVal]||'Confirmar registro'):'Confirmar registro');
     const permSummary=selectedInlineGrants.length
      ?`<div class="geapa-preview-perms"><strong>Permissões delegáveis selecionadas (${selectedInlineGrants.length}):</strong><ul>${selectedInlineGrants.map(g=>`<li>${esc(CAPABILITY_LABELS[g.capability]||g.capability)}${g.resource?' · '+esc(g.resource):' · área'}</li>`).join('')}</ul></div>`
      :(form&&(form.elements.namedItem('type') as HTMLSelectElement|null)?.value==='ADVISOR_APPOINTMENT'?'<p class="geapa-field-hint">Nenhuma permissão técnica adicional selecionada para esta nomeação.</p>':'');
@@ -418,6 +419,19 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
      pendingEnactTarget={id:r.data.recordId,revision:r.data.revision!,recordRevision:r.data.recordRevision!};
      if(feedback)feedback.innerHTML=procedureRecoveryFeedback('O ato foi registrado, mas a efetivação automática não foi concluída: '+(ep.message||'requisito pendente'),r.data.recordId);
      return;
+    }
+    if(pendingEnactTarget&&selectedInlineGrants.length){
+     const enactedFn=r.data.enactment?.functionId||'';
+     if(!enactedFn){
+      pendingEnactTarget=null;
+      if(feedback)feedback.innerHTML=procedureRecoveryFeedback('A nomeação foi efetivada, mas o identificador da função não foi retornado para aplicar as delegações selecionadas.');
+      return;
+     }
+     pendingEnactTarget=null;
+     pendingGrants=selectedInlineGrants.map(g=>({...g,granteeFunctionId:enactedFn}));
+     selectedInlineGrants=[];
+     try{await executePendingGrants(feedback);return;}
+     catch(err){if(feedback)feedback.innerHTML=procedureRecoveryFeedback('A nomeação foi efetivada, mas uma ou mais delegações falharam: '+(err instanceof Error?err.message:'erro na concessão'),undefined,true);return;}
     }
     close();await reload();
    }else if(feedback)feedback.textContent='Resultado: '+(r.data.state||'desconhecido')+'. Consulte o último envio antes de repetir.';
