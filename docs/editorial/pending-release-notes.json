@@ -3,7 +3,8 @@
   "pending": [
     {
       "id": "pending-board-procedures-reform",
-      "status": "READY_FOR_PROD_PROMOTION",
+      "status": "PUBLISHED",
+      "publishedAs": "2026.12.30.1",
       "originRepos": [
         "geapa-core",
         "geapa-portal"

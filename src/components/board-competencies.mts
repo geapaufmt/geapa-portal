@@ -9,6 +9,180 @@ type Permission={label:string;module:string;action:string;status:'CONDITIONAL'|'
 type CalendarSpan={months:number;residualDays:number};
 type ProcedureSummary={balance:{state:string;unit?:'MONTHS'|'SEMESTERS';reason?:string;asOf?:string;remainingAccrued?:number;remainingAfterDocumentedTerms?:number;ordinaryRemaining?:CalendarSpan;extraordinaryRemaining?:CalendarSpan;notice?:string};pending:{id:string;title:string;state:string;effect:string;at:number}[];latest:{id:string;title:string;state:string;effect:string;at:number}|null};
 type AdvisorGrant={id:string;capabilities:string[];expiresAt:number;targets?:{allowedResources?:string[]} | null};
+export type CoordGrantSnapshot={id?:string;capabilities:string[];expiresAt?:number;active?:boolean;suspended?:boolean;revokedAt?:number|null;granteeFunctionId?:string|null};
+export type CoordReplacementJournal={
+ schemaVersion:'geapa-coord-replace-v1';
+ mode:'ADVISOR_REPLACE'|'DIRECTOR_REPLACE';
+ callerPersonId:string;
+ boardId:string;
+ outPersonId:string;
+ outFunctionId:string;
+ outEndDate:string;
+ outReason:string;
+ outReasonNote?:string;
+ outReasonCode?:string;
+ interventionReason?:string;
+ existingExitId?:string;
+ roleId?:string;
+ respFunctionId?:string;
+ scopeKey?:string;
+ inPersonId:string;
+ inLinkId:string;
+ inStartDate:string;
+ inEndDate:string;
+ inAttributions?:string[];
+ requestedCaps?:string[];
+ step1RecordId:string;
+ step1Enacted:boolean;
+ step2RecordId:string;
+ step2Enacted:boolean;
+ step2FunctionId:string;
+ pendingCaps:string[];
+ savedAt:number;
+};
+const ISO_DATE=/^\d{4}-\d{2}-\d{2}$/;
+export function nextIsoDay(iso:string):string{
+ if(!ISO_DATE.test(iso))return '';
+ const [y,m,d]=iso.split('-').map(Number);
+ const dt=new Date(Date.UTC(y!,m!-1,d!+1));
+ if(Number.isNaN(dt.getTime()))return '';
+ return dt.toISOString().slice(0,10);
+}
+export function validateDirectorReplaceDates(input:{outEndDate:string;inStartDate:string;inEndDate:string;boardEnd?:string|null;existingExit?:boolean}):{ok:boolean;code?:string;message?:string;suggestedStartDate:string}{
+ const suggestedStartDate=nextIsoDay(input.outEndDate);
+ if(!ISO_DATE.test(input.outEndDate)||!suggestedStartDate)return {ok:false,code:'COMMAND_PAYLOAD_INVALID',message:'Informe uma data válida para o encerramento do ocupante atual.',suggestedStartDate:''};
+ if(!ISO_DATE.test(input.inStartDate)||!ISO_DATE.test(input.inEndDate))return {ok:false,code:'COMMAND_PAYLOAD_INVALID',message:'Informe datas válidas para o início e término previsto do sucessor.',suggestedStartDate};
+ if(input.inStartDate<=input.outEndDate){
+  return {
+   ok:false,
+   code:'FUNCTION_EXCLUSIVITY_CONFLICT',
+   message:`As datas civis em cargos diretivos são inclusivas: como ${input.existingExit?'a renúncia já registrada encerra':'o encerramento ocorre'} em ${date(input.outEndDate)}, o sucessor só pode iniciar a partir de ${date(suggestedStartDate)}.`,
+   suggestedStartDate
+  };
+ }
+ if(input.inEndDate<input.inStartDate)return {ok:false,code:'INVALID_TERM',message:'O término previsto do sucessor não pode ser anterior à data de início.',suggestedStartDate};
+ if(input.boardEnd&&ISO_DATE.test(input.boardEnd)&&input.inStartDate>input.boardEnd)return {ok:false,code:'TERM_OUTSIDE_BOARD',message:`A data de encerramento não deixa dia restante nesta gestão (término em ${date(input.boardEnd)}) para iniciar o sucessor.`,suggestedStartDate};
+ if(input.boardEnd&&ISO_DATE.test(input.boardEnd)&&input.inEndDate>input.boardEnd)return {ok:false,code:'TERM_OUTSIDE_BOARD',message:`O término previsto do sucessor excede o fim da gestão (${date(input.boardEnd)}).`,suggestedStartDate};
+ return {ok:true,suggestedStartDate};
+}
+const COORD_JOURNAL_PREFIX='geapa.coord.replace.v1:';
+export function coordJournalKey(boardId:string,callerPersonId:string):string{
+ return `${COORD_JOURNAL_PREFIX}${boardId}:${callerPersonId}`;
+}
+type MinimalStorage=Pick<Storage,'getItem'|'setItem'|'removeItem'>;
+function coordStorage(root:{localStorage?:Storage}=globalThis):MinimalStorage{
+ const unavailable=():never=>{
+  throw Object.assign(Error('Armazenamento indisponível. Abra o Portal em um navegador com armazenamento permitido antes de enviar alterações.'),{code:'COMMAND_RECONCILIATION_REQUIRED'});
+ };
+ return {
+  getItem(k:string){try{return root.localStorage?root.localStorage.getItem(k):null;}catch{return unavailable();}},
+  setItem(k:string,v:string){try{if(!root.localStorage)unavailable();root.localStorage!.setItem(k,v);}catch{unavailable();}},
+  removeItem(k:string){try{root.localStorage?.removeItem(k);}catch{unavailable();}}
+ };
+}
+export function readCoordJournal(boardId:string,callerPersonId:string,storage?:Pick<Storage,'getItem'|'removeItem'>):CoordReplacementJournal|null{
+ if(!boardId||!callerPersonId)return null;
+ try{
+  const s=storage||coordStorage();
+  const raw=s.getItem(coordJournalKey(boardId,callerPersonId));
+  if(!raw)return null;
+  const parsed=JSON.parse(raw) as Partial<CoordReplacementJournal>;
+  if(parsed?.schemaVersion!=='geapa-coord-replace-v1'||parsed.boardId!==boardId||parsed.callerPersonId!==callerPersonId||!['ADVISOR_REPLACE','DIRECTOR_REPLACE'].includes(String(parsed.mode)))return null;
+  return {
+   ...parsed,
+   inAttributions:Array.isArray(parsed.inAttributions)?parsed.inAttributions.filter(x=>typeof x==='string'):[],
+   requestedCaps:Array.isArray(parsed.requestedCaps)?parsed.requestedCaps.filter(x=>typeof x==='string'):[],
+   pendingCaps:Array.isArray(parsed.pendingCaps)?parsed.pendingCaps.filter(x=>typeof x==='string'):[],
+   step1RecordId:typeof parsed.step1RecordId==='string'?parsed.step1RecordId:'',
+   step1Enacted:Boolean(parsed.step1Enacted),
+   step2RecordId:typeof parsed.step2RecordId==='string'?parsed.step2RecordId:'',
+   step2Enacted:Boolean(parsed.step2Enacted),
+   step2FunctionId:typeof parsed.step2FunctionId==='string'?parsed.step2FunctionId:'',
+   savedAt:typeof parsed.savedAt==='number'?parsed.savedAt:Date.now()
+  } as CoordReplacementJournal;
+ }catch{return null;}
+}
+export function saveCoordJournal(j:CoordReplacementJournal,storage?:Pick<Storage,'setItem'>):void{
+ const s=storage||coordStorage();
+ s.setItem(coordJournalKey(j.boardId,j.callerPersonId),JSON.stringify({...j,savedAt:Date.now()}));
+}
+export function clearCoordJournal(boardId:string,callerPersonId:string,storage?:Pick<Storage,'removeItem'>):void{
+ if(!boardId||!callerPersonId)return;
+ try{const s=storage||coordStorage();s.removeItem(coordJournalKey(boardId,callerPersonId));}catch{}
+}
+function listCoordJournalsForBoards(boardIds:Set<string>):CoordReplacementJournal[]{
+ const out:CoordReplacementJournal[]=[];
+ try{
+  const ls=globalThis.localStorage;
+  if(!ls)return out;
+  for(let i=0;i<ls.length;i++){
+   const k=ls.key(i);
+   if(!k||!k.startsWith(COORD_JOURNAL_PREFIX))continue;
+   const rest=k.slice(COORD_JOURNAL_PREFIX.length);
+   const sep=rest.indexOf(':');
+   if(sep<=0)continue;
+   const boardId=rest.slice(0,sep),callerPersonId=rest.slice(sep+1);
+   if(boardIds.size>0&&!boardIds.has(boardId))continue;
+   const j=readCoordJournal(boardId,callerPersonId,ls);
+   if(j)out.push(j);
+  }
+ }catch{}
+ return out;
+}
+export type CoordStage='STEP1_CREATE'|'STEP1_ENACT'|'STEP2_CREATE'|'STEP2_ENACT'|'GRANTS'|'DONE';
+export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:ProcedureCatalog,activeGrantsForInPerson?:CoordGrantSnapshot[]):{journal:CoordReplacementJournal;stage:CoordStage;statusMessage:string;completedLabel:string}{
+ const j:CoordReplacementJournal={
+  ...saved,
+  inAttributions:[...(saved.inAttributions||[])],
+  requestedCaps:[...(saved.requestedCaps||[])],
+  pendingCaps:[...(saved.pendingCaps||[])]
+ };
+ const isDir=j.mode==='DIRECTOR_REPLACE';
+ const activeRecs=(catalog.records||[]).filter(r=>r.kind==='BOARD_PROCEDURE'&&r.procedure&&r.procedure.state!=='CANCELLED');
+ const step1Rec=(j.step1RecordId?activeRecs.find(r=>r.id===j.step1RecordId):undefined)
+  ||(j.existingExitId?activeRecs.find(r=>r.id===j.existingExitId&&r.procedure?.type==='VOLUNTARY_EXIT'):undefined)
+  ||activeRecs.find(r=>{
+   const p=r.procedure!;
+   if(p.boardId!==j.boardId||p.target.personId!==j.outPersonId||p.target.functionId!==j.outFunctionId)return false;
+   return isDir?(p.type==='VOLUNTARY_EXIT'||p.type==='ADMINISTRATIVE_DISMISSAL'):p.type==='ADVISOR_END';
+  });
+ if(step1Rec){
+  j.step1RecordId=step1Rec.id;
+  j.step1Enacted=step1Rec.procedure?.enactment?.state==='ENACTED';
+ }
+ const step2Rec=(j.step2RecordId?activeRecs.find(r=>r.id===j.step2RecordId):undefined)
+  ||activeRecs.find(r=>{
+   const p=r.procedure!;
+   if(p.boardId!==j.boardId||p.target.personId!==j.inPersonId||p.target.startDate!==j.inStartDate)return false;
+   return isDir
+    ?(p.type==='DIRECTOR_APPOINTMENT'&&(!j.roleId||p.target.roleId===j.roleId))
+    :(p.type==='ADVISOR_APPOINTMENT'&&(!j.respFunctionId||p.target.responsibleFunctionId===j.respFunctionId));
+  });
+ if(step2Rec){
+  j.step2RecordId=step2Rec.id;
+  j.step2Enacted=step2Rec.procedure?.enactment?.state==='ENACTED';
+  if(step2Rec.procedure?.enactment?.functionId)j.step2FunctionId=step2Rec.procedure.enactment.functionId;
+ }
+ if(!isDir&&j.step2Enacted&&j.requestedCaps?.length&&Array.isArray(activeGrantsForInPerson)){
+  const already=new Set<string>();
+  for(const g of activeGrantsForInPerson){
+   if(g.active===false||g.suspended===true||g.revokedAt)continue;
+   if(g.granteeFunctionId&&j.step2FunctionId&&g.granteeFunctionId!==j.step2FunctionId)continue;
+   for(const c of g.capabilities||[])already.add(c);
+  }
+  j.pendingCaps=(j.requestedCaps||j.pendingCaps).filter(c=>!already.has(c));
+ }
+ if(!j.step1RecordId)return {journal:j,stage:'STEP1_CREATE',statusMessage:'Nenhuma etapa foi registrada no Core até o momento.',completedLabel:isDir?'Retomar substituição de ocupante':'Retomar substituição de assessor'};
+ if(!j.step1Enacted)return {journal:j,stage:'STEP1_ENACT',statusMessage:`Etapa 1 (${isDir?'saída':'encerramento'}) registrada (${j.step1RecordId}), aguardando efetivação.`,completedLabel:isDir?'Retomar efetivação da dispensa':'Retomar efetivação do encerramento'};
+ if(!j.step2RecordId)return {journal:j,stage:'STEP2_CREATE',statusMessage:`Etapa 1 (${j.step1RecordId}) já concluída e preservada. Resta registrar a nomeação do sucessor.`,completedLabel:'Retomar nomeação do sucessor'};
+ if(!j.step2Enacted)return {journal:j,stage:'STEP2_ENACT',statusMessage:`Etapa 1 concluída. Nomeação do sucessor já registrada (${j.step2RecordId}), aguardando efetivação.`,completedLabel:'Retomar efetivação do sucessor'};
+ if(!isDir&&j.pendingCaps.length>0)return {journal:j,stage:'GRANTS',statusMessage:`Saída e nomeação concluídas. Resta conceder ${j.pendingCaps.length} delegação(ões) selecionada(s).`,completedLabel:'Retomar delegações pendentes'};
+ return {journal:j,stage:'DONE',statusMessage:'Substituição coordenada integralmente concluída.',completedLabel:''};
+}
+export function renderCoordRecoveryBanner(journal:CoordReplacementJournal,statusMessage:string,retryLabel='Retomar substituição'):string{
+ const kind=journal.mode==='DIRECTOR_REPLACE'?'Substituição de ocupante':'Substituição de assessor';
+ return `<div class="geapa-preview-box geapa-coord-recovery-banner" role="status" aria-live="polite" data-coord-recovery-banner data-coord-board="${esc(journal.boardId)}" data-coord-caller="${esc(journal.callerPersonId)}"><strong>${esc(kind)} pendente de retomada</strong><p>${esc(statusMessage)}</p><div class="geapa-advisor-actions"><button type="button" class="primary-button compact-button" data-coord-resume>${esc(retryLabel||'Retomar substituição')}</button><button type="button" class="secondary-button compact-button" data-coord-dismiss>Descartar lembrete local</button></div></div>`;
+}
 type Advisor={functionId:string;personId:string;name:string;boardId:string;scopeKey:string;responsibleFunctionId:string|null;responsiblePersonId:string|null;startDate:string;endDate:string;maxEndDate?:string|null;purpose:string;duties:string;attributions:string[];activeGrantsCount:number;activeGrants?:AdvisorGrant[];contextualActions:string[]};
 type Office={procedureSummary?:ProcedureSummary|null;procedureActions?:(ProcedureContext&{label:string})[];personId:string;name:string;roleId?:string|null;roleKey:string;roleName?:string|null;boardId:string;startDate:string;endDate:string|null;tenure?:Tenure;status?:string;advisoryAllowed?:boolean;freeDismissalAllowed?:boolean;duties:{source:string;summary:string;verified:boolean};permissions:Permission[]};
 type BoardAction={id:string;label:string;enabled:boolean;reason:string;reasonCode:string|null;stage:'PROPOSAL'|'READ';condition:string;context?:ProcedureContext};
@@ -128,7 +302,48 @@ function clear(){current=undefined;closeDialog();clearTimeout(timer);}
 function expired(el:HTMLElement){clear();el.innerHTML=header('Vigências','Atualize para revalidar os vínculos e as permissões.','<button type="button" data-board-refresh>Atualizar consulta</button>');}
 function showDetails(index:number){const el=document.getElementById('placeholder-content');if(!current||!el)return;if(current.validUntil<=Date.now()){expired(el);return;}const html=renderBoardOfficeDetail(current,index);if(!html)return;closeDialog();const modal=document.createElement('div');modal.className='modal-backdrop geapa-board-modal';modal.hidden=true;modal.innerHTML=html;document.body.append(modal);dialog=modal;openDetailDialog(modal,()=>{modal.remove();if(dialog===modal)dialog=undefined;});}
 async function load(){const w=window as PortalWindow,el=document.getElementById('placeholder-content');if(!el||!['diretoria-competencias','historico-diretorias'].includes(w.PortalGeapaNavigation?.getRotaAtual()||''))return;selectedTab=w.PortalGeapaNavigation?.getRotaAtual()==='historico-diretorias'?'history':'offices';const epoch=++generation;clear();el.classList.add('geapa-admin');el.textContent='Consultando a Diretoria e suas autorizações…';
- try{const r=await w.PortalGeapaApi?.apiGet('/admin/diretoria-competencias',{});if(epoch!==generation||!el.isConnected)return;if(!r?.ok){if(isManifestationBlockedResult(r))throw Object.assign(Error(r?.message||'Acesso restrito por manifestação institucional pendente.'),{code:(r as {errorCode?:string;code?:string})?.errorCode||(r as {errorCode?:string;code?:string})?.code||'DOCUMENT_MANIFESTATION_REQUIRED'});throw Error(r?.message||'Não foi possível consultar a Diretoria.');}if(r.data.schemaVersion!=='board-competencies-v1'||r.data.validUntil<=Date.now())throw Error('A autorização da consulta expirou. Atualize para consultar novamente.');current=r.data;el.innerHTML=renderBoardCompetencies(r.data,selectedTab);timer=setTimeout(()=>{if(epoch===generation)expired(el);},r.data.validUntil-Date.now());}
+ try{const r=await w.PortalGeapaApi?.apiGet('/admin/diretoria-competencias',{});if(epoch!==generation||!el.isConnected)return;if(!r?.ok){if(isManifestationBlockedResult(r))throw Object.assign(Error(r?.message||'Acesso restrito por manifestação institucional pendente.'),{code:(r as {errorCode?:string;code?:string})?.errorCode||(r as {errorCode?:string;code?:string})?.code||'DOCUMENT_MANIFESTATION_REQUIRED'});throw Error(r?.message||'Não foi possível consultar a Diretoria.');}if(r.data.schemaVersion!=='board-competencies-v1'||r.data.validUntil<=Date.now())throw Error('A autorização da consulta expirou. Atualize para consultar novamente.');current=r.data;el.innerHTML=renderBoardCompetencies(r.data,selectedTab);timer=setTimeout(()=>{if(epoch===generation)expired(el);},r.data.validUntil-Date.now());
+  if(selectedTab==='offices'){
+   const boardIds=new Set<string>([...r.data.items.map(o=>o.boardId),...(r.data.advisors||[]).map(a=>a.boardId)].filter(Boolean));
+   const savedList=listCoordJournalsForBoards(boardIds);
+   const govApi=(window as unknown as {PortalGeapaApi?:GovApi}).PortalGeapaApi;
+   if(savedList.length&&govApi){
+    void(async()=>{
+     try{
+      const catalog=await fetchGovCatalog(govApi);
+      if(epoch!==generation||!el.isConnected)return;
+      const caller=catalog.procedureOptions?.callerPersonId||'';
+      const matched=savedList.find(j=>!!caller&&j.callerPersonId===caller);
+      if(!matched)return;
+      let grants:CoordGrantSnapshot[]|undefined;
+      if(matched.mode==='ADVISOR_REPLACE'&&matched.step2Enacted&&matched.pendingCaps.length){
+       const pClient=resolvePermissionsClientFromHost();
+       if(pClient){try{const pr=await pClient.read({view:'PERSON',personId:matched.inPersonId});grants=pr.grants;}catch{}}
+      }
+      const rec=reconcileCoordReplacement(matched,catalog,grants);
+      if(rec.stage==='DONE'){clearCoordJournal(matched.boardId,matched.callerPersonId);return;}
+      saveCoordJournal(rec.journal);
+      el.querySelector('[data-coord-recovery-banner]')?.remove();
+      const pattern=el.querySelector('.geapa-pattern');
+      if(pattern)pattern.insertAdjacentHTML('afterbegin',renderCoordRecoveryBanner(rec.journal,rec.statusMessage,rec.completedLabel));
+      else el.insertAdjacentHTML('afterbegin',renderCoordRecoveryBanner(rec.journal,rec.statusMessage,rec.completedLabel));
+      const resumeBtn=el.querySelector<HTMLButtonElement>('[data-coord-resume]');
+      const dismissBtn=el.querySelector<HTMLButtonElement>('[data-coord-dismiss]');
+      if(dismissBtn)dismissBtn.onclick=()=>{clearCoordJournal(matched.boardId,matched.callerPersonId);el.querySelector('[data-coord-recovery-banner]')?.remove();};
+      if(resumeBtn)resumeBtn.onclick=()=>{
+       closeDialog();
+       const modal=document.createElement('div');modal.className='modal-backdrop geapa-board-modal';modal.hidden=true;
+       modal.innerHTML=`<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="coord-res-title"><header class="modal-topbar"><h2 id="coord-res-title">Retomar substituição coordenada</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><p>${esc(rec.statusMessage)}</p><div role="status" aria-live="polite" data-coord-resume-feedback></div><button type="button" class="primary-button" data-coord-resume-confirm>${esc(rec.completedLabel||'Retomar substituição')}</button></section>`;
+       document.body.append(modal);dialog=modal;openDetailDialog(modal,()=>{modal.remove();if(dialog===modal)dialog=undefined;});
+       const fb=modal.querySelector<HTMLElement>('[data-coord-resume-feedback]')!;
+       const btn=modal.querySelector<HTMLButtonElement>('[data-coord-resume-confirm]')!;
+       btn.onclick=()=>void executeCoordSequence(govApi,rec.journal,fb,btn,async()=>{closeDialog();await load();});
+      };
+     }catch{}
+    })();
+   }
+  }
+ }
  catch(e){if(epoch===generation){clear();el.replaceChildren();if(isManifestationBlockedResult(e)){el.innerHTML=renderManifestationRestrictionNotice();}else{const p=document.createElement('p');p.setAttribute('role','alert');p.textContent=e instanceof Error?e.message:'Consulta indisponível.';const b=document.createElement('button');b.type='button';b.dataset.boardRefresh='';b.textContent='Atualizar consulta';el.append(p,b);}}}
 }
 type GovApi={apiGet:(r:string,p:object)=>Promise<{ok:boolean;message?:string;data?:{governance?:ProcedureCatalog}}>;apiPost:(r:string,p:{payload:string})=>Promise<{ok:boolean;message?:string;data?:{state?:string;recordId?:string;revision?:number;recordRevision?:number;enactment?:{functionId?:string};request?:unknown;preview?:{value:string}}}>};
@@ -166,7 +381,7 @@ export function renderCoordinatedAdvisorReplaceModal(adv:Advisor,catalog:Procedu
  const grantsList=(adv.activeGrants&&adv.activeGrants.length)
   ?`<ul>${adv.activeGrants.map(g=>`<li>${esc(g.capabilities.map(c=>CAPABILITY_LABELS[c]||c).join(', '))}</li>`).join('')}</ul>`
   :`<p class="geapa-field-hint">Nenhuma delegação ativa dependente.</p>`;
- return `<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="adv-rep-title"><header class="modal-topbar"><h2 id="adv-rep-title">Substituir assessor · ${esc(adv.scopeKey.replaceAll('_',' '))}</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><form data-advisor-replace-form data-fn="${esc(adv.functionId)}" data-out-person="${esc(adv.personId)}" data-board="${esc(adv.boardId)}" data-resp="${esc(adv.responsibleFunctionId||'')}" data-scope="${esc(adv.scopeKey)}"><div class="geapa-coord-steps"><div class="geapa-coord-step"><h3>1. Saída do assessor atual</h3>${detailFacts([['Assessor atual',adv.name],['Área',adv.scopeKey.replaceAll('_',' ')]])}<label>Data de encerramento<input type="date" name="outEndDate" required value="${cuiabaToday()}"></label><label>Motivo não disciplinar<select name="outReason" required><option value="TEAM_REORGANIZATION">Reorganização da equipe</option><option value="VOLUNTARY_REQUEST">Solicitação do assessor</option><option value="ASSIGNMENT_COMPLETED">Conclusão das atribuições</option><option value="RESPONSIBLE_DECISION">Decisão do responsável</option><option value="OTHER">Outro motivo</option></select></label><label data-out-reason-note-wrap hidden>Especifique o motivo<textarea name="outReasonNote" minlength="5" maxlength="1500"></textarea></label><div class="geapa-field-hint"><strong>Delegações revogadas na saída (sem transferência automática):</strong>${grantsList}</div></div><div class="geapa-coord-step"><h3>2. Nomeação do sucessor</h3><label>Pesquisar sucessor<input type="search" data-coord-person-filter placeholder="Digite parte do nome" autocomplete="off"></label><label>Sucessor elegível (ingressante ou efetivo)<select name="inPersonId" required><option value="">${people.length?'Selecione':'Nenhum candidato elegível'}</option>${people.map(p=>`<option value="${esc(p.personId)}">${esc(p.name)}</option>`).join('')}</select></label><label>Vínculo do sucessor<select name="inLinkId" required></select></label><label>Início do sucessor<input type="date" name="inStartDate" required value="${cuiabaToday()}"></label><label>Término previsto<input type="date" name="inEndDate" required value="${esc(limit.date)}"></label><p class="geapa-field-hint" data-coord-limit-hint>${esc(limit.reason)}</p><fieldset><legend>Atribuições do sucessor (sem permissão implícita)</legend>${attrs.map(a=>`<label class="geapa-check-row"><input type="checkbox" name="inAttributions" value="${esc(a.id)}"> <span>${esc(a.label)}</span></label>`).join('')}</fieldset><div data-coord-inline-perms></div></div></div>${needsIntervention?'<label>Justificativa da intervenção presidencial<textarea name="interventionReason" required minlength="10" maxlength="1500"></textarea></label>':''}<p class="geapa-field-hint">As etapas são executadas em sequência com recibos independentes. Nenhuma permissão pessoal é transferida automaticamente.</p><div role="status" aria-live="polite" data-advisor-replace-feedback></div><button type="submit" class="primary-button">Conferir substituição coordenada</button></form></section>`;
+ return `<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="adv-rep-title"><header class="modal-topbar"><h2 id="adv-rep-title">Substituir assessor · ${esc(adv.scopeKey.replaceAll('_',' '))}</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><form data-advisor-replace-form data-fn="${esc(adv.functionId)}" data-out-person="${esc(adv.personId)}" data-board="${esc(adv.boardId)}" data-resp="${esc(adv.responsibleFunctionId||'')}" data-scope="${esc(adv.scopeKey)}"><div class="geapa-coord-steps"><div class="geapa-coord-step"><h3>1. Saída do assessor atual</h3>${detailFacts([['Assessor atual',adv.name],['Área',adv.scopeKey.replaceAll('_',' ')]])}<label>Data de encerramento<input type="date" name="outEndDate" required value="${cuiabaToday()}"></label><label>Motivo não disciplinar<select name="outReason" required><option value="TEAM_REORGANIZATION">Reorganização da equipe</option><option value="VOLUNTARY_REQUEST">Solicitação do assessor</option><option value="ASSIGNMENT_COMPLETED">Conclusão das atribuições</option><option value="RESPONSIBLE_DECISION">Decisão do responsável</option><option value="OTHER">Outro motivo</option></select></label><label data-out-reason-note-wrap hidden>Especifique o motivo<textarea name="outReasonNote" minlength="5" maxlength="1500"></textarea></label><div class="geapa-field-hint"><strong>Delegações revogadas na saída (sem transferência automática):</strong>${grantsList}</div></div><div class="geapa-coord-step"><h3>2. Nomeação do sucessor</h3><label>Pesquisar sucessor<input type="search" data-coord-person-filter placeholder="Digite parte do nome" autocomplete="off"></label><label>Sucessor elegível (ingressante ou efetivo)<select name="inPersonId" required><option value="">${people.length?'Selecione':'Nenhum candidato elegível'}</option>${people.map(p=>`<option value="${esc(p.personId)}">${esc(p.name)}</option>`).join('')}</select></label><label>Vínculo do sucessor<select name="inLinkId" required></select></label><label>Início do sucessor<input type="date" name="inStartDate" required value="${cuiabaToday()}"></label><p class="geapa-field-hint">Assessorias admitem múltiplos ocupantes e transição no mesmo dia.</p><label>Término previsto<input type="date" name="inEndDate" required value="${esc(limit.date)}"></label><p class="geapa-field-hint" data-coord-limit-hint>${esc(limit.reason)}</p><fieldset><legend>Atribuições do sucessor (sem permissão implícita)</legend>${attrs.map(a=>`<label class="geapa-check-row"><input type="checkbox" name="inAttributions" value="${esc(a.id)}"> <span>${esc(a.label)}</span></label>`).join('')}</fieldset><div data-coord-inline-perms></div></div></div>${needsIntervention?'<label>Justificativa da intervenção presidencial<textarea name="interventionReason" required minlength="10" maxlength="1500"></textarea></label>':''}<p class="geapa-field-hint">As etapas são executadas em sequência com recibos independentes. Nenhuma permissão pessoal é transferida automaticamente.</p><div role="status" aria-live="polite" data-advisor-replace-feedback></div><button type="submit" class="primary-button">Conferir substituição coordenada</button></form></section>`;
 }
 export function renderCoordinatedDirectorReplaceModal(office:Office,catalog:ProcedureCatalog):string{
  const officeFnIds=new Set((office.tenure?.segments||[]).map(s=>s.idVigencia).filter(Boolean));
@@ -174,10 +389,19 @@ export function renderCoordinatedDirectorReplaceModal(office:Office,catalog:Proc
  const people=eligiblePeopleFor('DIRECTOR_APPOINTMENT',catalog.procedurePeople||[],office.boardId).filter(p=>p.personId!==office.personId);
  const board=(catalog.procedureOptions?.boardsMeta||catalog.boards).find(b=>b.id===office.boardId);
  const roleId=office.roleId||'';
- return `<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="dir-rep-title"><header class="modal-topbar"><h2 id="dir-rep-title">Substituir ocupante · ${esc(office.roleName||office.roleKey)}</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><form data-director-replace-form data-out-person="${esc(office.personId)}" data-board="${esc(office.boardId)}" data-role="${esc(roleId)}" data-exit-id="${esc(existingExit?.id||'')}"><div class="geapa-coord-steps"><div class="geapa-coord-step"><h3>1. Saída do ocupante atual</h3>${detailFacts([['Ocupante atual',office.name],['Cargo',office.roleName||office.roleKey]])}${existingExit?`<p class="geapa-board-notice">Renúncia voluntária já registrada (${esc(existingExit.id)}). Sua eficácia será integralmente preservada mesmo se a nomeação do sucessor falhar.</p>`:`<label>Data de encerramento<input type="date" name="outEndDate" required value="${cuiabaToday()}"></label><label>Motivo institucional<textarea name="outReason" required minlength="10" maxlength="2000">Substituição na condução da área pela Presidência.</textarea></label>`}<p class="geapa-field-hint">Assessorias da área terão suas delegações revogadas e entrarão na janela de 15 dias para confirmação pelo sucessor.</p></div><div class="geapa-coord-step"><h3>2. Nomeação do sucessor</h3><label>Pesquisar sucessor<input type="search" data-coord-person-filter placeholder="Digite parte do nome" autocomplete="off"></label><label>Sucessor elegível (membro efetivo)<select name="inPersonId" required><option value="">${people.length?'Selecione':'Nenhum candidato elegível'}</option>${people.map(p=>`<option value="${esc(p.personId)}">${esc(p.name)}</option>`).join('')}</select></label><label>Vínculo do sucessor<select name="inLinkId" required></select></label><div data-coord-enrollment aria-live="polite"></div><label>Início do sucessor<input type="date" name="inStartDate" required value="${cuiabaToday()}"></label><label>Término previsto<input type="date" name="inEndDate" required value="${esc(board?.endDate||'')}"></label></div></div><div role="status" aria-live="polite" data-director-replace-feedback></div><button type="submit" class="primary-button">Conferir substituição coordenada</button></form></section>`;
+ const outFn=office.tenure?.segments?.[0]?.idVigencia||'';
+ const rawExitEnd=existingExit?.procedure?.target?.endDate;
+ const exitEndDate=typeof rawExitEnd==='string'&&ISO_DATE.test(rawExitEnd)?rawExitEnd:cuiabaToday();
+ const suggestedStart=nextIsoDay(exitEndDate);
+ const boardEnd=board?.endDate&&ISO_DATE.test(board.endDate)?board.endDate:'';
+ const boardExhausted=Boolean(boardEnd&&suggestedStart>boardEnd);
+ const dateHint=boardExhausted
+  ?`A data de encerramento (${date(exitEndDate)}) não deixa dia restante nesta gestão (término em ${date(boardEnd)}) para iniciar o sucessor.`
+  :`Em cargos diretivos, a data de encerramento é inclusiva: o sucessor inicia no dia seguinte (${date(suggestedStart)}).`;
+ return `<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="dir-rep-title"><header class="modal-topbar"><h2 id="dir-rep-title">Substituir ocupante · ${esc(office.roleName||office.roleKey)}</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><form data-director-replace-form data-out-person="${esc(office.personId)}" data-out-fn="${esc(outFn)}" data-board="${esc(office.boardId)}" data-board-end="${esc(boardEnd)}" data-role="${esc(roleId)}" data-exit-id="${esc(existingExit?.id||'')}" data-out-end-date="${esc(exitEndDate)}"><div class="geapa-coord-steps"><div class="geapa-coord-step"><h3>1. Saída do ocupante atual</h3>${detailFacts([['Ocupante atual',office.name],['Cargo',office.roleName||office.roleKey]])}${existingExit?`<p class="geapa-board-notice">Renúncia voluntária já registrada (${esc(existingExit.id)}), com término em ${esc(date(exitEndDate))}. Sua eficácia será integralmente preservada mesmo se a nomeação do sucessor falhar.</p>`:`<label>Data de encerramento<input type="date" name="outEndDate" required value="${esc(exitEndDate)}"></label><label>Motivo institucional<textarea name="outReason" required minlength="10" maxlength="2000">Substituição na condução da área pela Presidência.</textarea></label>`}<p class="geapa-field-hint">Assessorias da área terão suas delegações revogadas e entrarão na janela de 15 dias para confirmação pelo sucessor.</p></div><div class="geapa-coord-step"><h3>2. Nomeação do sucessor</h3><label>Pesquisar sucessor<input type="search" data-coord-person-filter placeholder="Digite parte do nome" autocomplete="off"></label><label>Sucessor elegível (membro efetivo)<select name="inPersonId" required><option value="">${people.length?'Selecione':'Nenhum candidato elegível'}</option>${people.map(p=>`<option value="${esc(p.personId)}">${esc(p.name)}</option>`).join('')}</select></label><label>Vínculo do sucessor<select name="inLinkId" required></select></label><div data-coord-enrollment aria-live="polite"></div><label>Início do sucessor<input type="date" name="inStartDate" required min="${esc(suggestedStart)}" value="${esc(boardExhausted?'':suggestedStart)}" data-auto-suggested="true"></label><p class="geapa-field-hint${boardExhausted?' geapa-field-error':''}" data-coord-date-hint>${esc(dateHint)}</p><label>Término previsto<input type="date" name="inEndDate" required value="${esc(boardEnd)}"></label></div></div><div role="status" aria-live="polite" data-director-replace-feedback></div><button type="submit" class="primary-button">Conferir substituição coordenada</button></form></section>`;
 }
 type StepProgress={createdId:string;revision:number;recordRevision:number;enacted:boolean;functionId:string};
-async function runStep(api:GovApi,payload:Record<string,unknown>,progress:StepProgress,chainEnact=true):Promise<StepProgress>{
+async function runStep(api:GovApi,payload:Record<string,unknown>,progress:StepProgress,chainEnact=true,onProgress?:(p:StepProgress)=>void):Promise<StepProgress>{
  if(!progress.createdId){
   const prev=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload})});
   if(!prev.ok||!prev.data?.request)throw Error(prev.message||'Falha na conferência.');
@@ -186,6 +410,7 @@ async function runStep(api:GovApi,payload:Record<string,unknown>,progress:StepPr
   progress.createdId=exec.data.recordId;
   progress.revision=exec.data.revision??0;
   progress.recordRevision=exec.data.recordRevision??1;
+  onProgress?.(progress);
  }
  if(!chainEnact||progress.enacted)return progress;
  const latest=await fetchGovCatalog(api).catch(()=>null);
@@ -197,6 +422,7 @@ async function runStep(api:GovApi,payload:Record<string,unknown>,progress:StepPr
   progress.revision=expectedRevision;
   progress.recordRevision=expectedRecordRevision;
   progress.functionId=rec.procedure.enactment.functionId||progress.functionId;
+  onProgress?.(progress);
   return progress;
  }
  const ep=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload:{action:'BP_ENACT',id:progress.createdId,expectedRevision,expectedRecordRevision,reason:''}})});
@@ -207,7 +433,103 @@ async function runStep(api:GovApi,payload:Record<string,unknown>,progress:StepPr
  progress.revision=ex.data.revision??expectedRevision;
  progress.recordRevision=ex.data.recordRevision??expectedRecordRevision;
  progress.functionId=ex.data.enactment?.functionId||'';
+ onProgress?.(progress);
  return progress;
+}
+let coordBusy=false;
+async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,fb:HTMLElement,btn:HTMLButtonElement,onDone:()=>Promise<void>,storage?:MinimalStorage):Promise<void>{
+ if(coordBusy)return;
+ coordBusy=true;
+ btn.disabled=true;
+ let journal:CoordReplacementJournal={...initial,inAttributions:[...(initial.inAttributions||[])],requestedCaps:[...(initial.requestedCaps||[])],pendingCaps:[...(initial.pendingCaps||[])]};
+ const persist=(strict=false)=>{if(strict){if(journal.callerPersonId)saveCoordJournal(journal,storage);return;}try{if(journal.callerPersonId)saveCoordJournal(journal,storage);}catch{}};
+ try{
+  if(journal.callerPersonId&&!journal.step1Enacted)persist(true);
+  else persist();
+  let g=await fetchGovCatalog(api);
+  if(!journal.callerPersonId&&g.procedureOptions?.callerPersonId){
+   journal.callerPersonId=g.procedureOptions.callerPersonId;
+   if(!journal.step1Enacted)persist(true);
+  }
+  let grants:CoordGrantSnapshot[]|undefined;
+  const pClient=journal.mode==='ADVISOR_REPLACE'?resolvePermissionsClientFromHost():null;
+  if(pClient&&journal.requestedCaps?.length){
+   try{const pr=await pClient.read({view:'PERSON',personId:journal.inPersonId});grants=pr.grants;}catch{}
+  }
+  const initialRec=reconcileCoordReplacement(journal,g,grants);
+  journal=initialRec.journal;
+  persist();
+  if(initialRec.stage==='DONE'){
+   clearCoordJournal(journal.boardId,journal.callerPersonId,storage);
+   await onDone();
+   return;
+  }
+  const isDir=journal.mode==='DIRECTOR_REPLACE';
+  const step1:StepProgress={createdId:journal.step1RecordId,revision:0,recordRevision:0,enacted:journal.step1Enacted,functionId:''};
+  if(!step1.enacted){
+   fb.textContent=step1.createdId?'Etapa 1/2: retomando efetivação do encerramento…':(isDir?'Etapa 1/2: dispensando ocupante atual…':'Etapa 1/2: encerrando assessoria anterior…');
+   const outProposal=isDir
+    ?{type:'ADMINISTRATIVE_DISMISSAL',boardId:journal.boardId,documents:[],target:{personId:journal.outPersonId,functionId:journal.outFunctionId,endDate:journal.outEndDate,reasonCode:journal.outReasonCode||'REPLACEMENT',reason:journal.outReason}}
+    :{type:'ADVISOR_END',boardId:journal.boardId,documents:[],target:{personId:journal.outPersonId,functionId:journal.outFunctionId,endDate:journal.outEndDate,reason:journal.outReason,...(journal.outReason==='OTHER'&&journal.outReasonNote?{reasonNote:journal.outReasonNote}:{})}};
+   await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:journal.interventionReason||'',proposal:outProposal},step1,true,p=>{
+    journal.step1RecordId=p.createdId;journal.step1Enacted=p.enacted;persist();
+   });
+   g=await fetchGovCatalog(api);
+  }
+  const step2:StepProgress={createdId:journal.step2RecordId,revision:0,recordRevision:0,enacted:journal.step2Enacted,functionId:journal.step2FunctionId};
+  if(!step2.enacted){
+   fb.textContent=step2.createdId?'Etapa 2/2: retomando efetivação da nomeação do sucessor…':'Etapa 2/2: nomeando sucessor…';
+   const inProposal=isDir
+    ?{type:'DIRECTOR_APPOINTMENT',boardId:journal.boardId,documents:[],target:{personId:journal.inPersonId,linkId:journal.inLinkId,roleId:journal.roleId||'',startDate:journal.inStartDate,endDate:journal.inEndDate}}
+    :{type:'ADVISOR_APPOINTMENT',boardId:journal.boardId,documents:[],target:{personId:journal.inPersonId,linkId:journal.inLinkId,responsibleFunctionId:journal.respFunctionId||'',startDate:journal.inStartDate,endDate:journal.inEndDate,...(journal.inAttributions?.length?{attributions:journal.inAttributions}:{})}};
+   await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:journal.interventionReason||'',proposal:inProposal},step2,true,p=>{
+    journal.step2RecordId=p.createdId;journal.step2Enacted=p.enacted;if(p.functionId)journal.step2FunctionId=p.functionId;persist();
+   });
+  }
+  if(!isDir&&journal.pendingCaps.length&&journal.step2FunctionId){
+   if(!pClient)throw Error('Módulo de delegações indisponível para concluir as permissões selecionadas.');
+   try{
+    const pr=await pClient.read({view:'PERSON',personId:journal.inPersonId});
+    const recAfter=reconcileCoordReplacement(journal,await fetchGovCatalog(api).catch(()=>g),pr.grants);
+    journal=recAfter.journal;persist();
+   }catch{}
+   if(journal.pendingCaps.length){
+    fb.textContent='Aplicando permissões delegáveis explicitamente selecionadas…';
+    const expMs=Date.parse(journal.inEndDate+'T23:59:59-04:00');
+    while(journal.pendingCaps.length){
+     const cap=journal.pendingCaps[0]!;
+     const pr=await pClient.preview({action:'GRANT_ISSUE',grantKind:'ADVISOR_DELEGATION',boardId:journal.boardId,targetAreaScopeKey:journal.scopeKey||'',scopeKeys:journal.scopeKey?[journal.scopeKey]:[],granteePersonId:journal.inPersonId,granteeFunctionId:journal.step2FunctionId,capabilities:[cap],grantScopeMode:'AREA',expiresAt:expMs,singleUse:false,justification:'Delegação explícita na substituição coordenada de assessoria.'});
+     await pClient.execute(pr.request);
+     journal.pendingCaps.shift();
+     persist();
+    }
+   }
+  }
+  clearCoordJournal(journal.boardId,journal.callerPersonId,storage);
+  await onDone();
+ }catch(err){
+  const msg=err instanceof Error?err.message:'Falha durante a substituição.';
+  let rec=reconcileCoordReplacement(journal,{revision:0,records:[],boards:[]});
+  try{
+   const freshCat=await fetchGovCatalog(api);
+   let grantsAfter:CoordGrantSnapshot[]|undefined;
+   const pClientAfter=journal.mode==='ADVISOR_REPLACE'?resolvePermissionsClientFromHost():null;
+   if(pClientAfter&&journal.requestedCaps?.length&&journal.step2Enacted){
+    try{const pr=await pClientAfter.read({view:'PERSON',personId:journal.inPersonId});grantsAfter=pr.grants;}catch{}
+   }
+   rec=reconcileCoordReplacement(journal,freshCat,grantsAfter);
+   journal=rec.journal;
+  }catch{}
+  if(journal.step1RecordId||journal.step2RecordId)persist();
+  else clearCoordJournal(journal.boardId,journal.callerPersonId,storage);
+  const retryLabel=rec.stage==='DONE'?'':rec.completedLabel;
+  fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${esc(rec.statusMessage)}</p>${retryLabel?`<button type="button" class="primary-button" data-coord-retry>${esc(retryLabel)}</button>`:''}`;
+  const rBtn=fb.querySelector<HTMLButtonElement>('[data-coord-retry]');
+  if(rBtn)rBtn.onclick=()=>void executeCoordSequence(api,journal,fb,rBtn,onDone,storage);
+ }finally{
+  coordBusy=false;
+  if(btn.isConnected&&fb.querySelector('[data-coord-retry]')!==btn)btn.disabled=false;
+ }
 }
 async function fetchGovCatalog(api:GovApi):Promise<ProcedureCatalog>{
  const g=await api.apiGet('/admin/gestao-institucional',{section:'governance',view:'instruments',instrument:'',query:'',visibility:'VISIBLE',page:1});
@@ -226,10 +548,51 @@ if(typeof document!=='undefined'){
    const sel=target.closest('form')?.querySelector<HTMLSelectElement>('[name="inPersonId"]');
    if(sel)for(const opt of sel.options){if(!opt.value)continue;opt.hidden=Boolean(q&&!opt.text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().includes(q));}
   }
+  if(target instanceof HTMLInputElement&&target.matches('[data-director-replace-form] [name="outEndDate"], [data-director-replace-form] [name="inStartDate"], [data-director-replace-form] [name="inEndDate"]')){
+   syncDirectorReplaceDates(target);
+  }
  });
+ function syncDirectorReplaceDates(target:HTMLInputElement):void{
+  const form=target.closest<HTMLFormElement>('[data-director-replace-form]');if(!form)return;
+  const outInp=form.querySelector<HTMLInputElement>('[name="outEndDate"]');
+  const inInp=form.querySelector<HTMLInputElement>('[name="inStartDate"]');
+  const endInp=form.querySelector<HTMLInputElement>('[name="inEndDate"]');
+  const hint=form.querySelector<HTMLElement>('[data-coord-date-hint]');
+  if(!inInp)return;
+  const outEnd=outInp?.value||form.dataset.outEndDate||'';
+  const boardEnd=form.dataset.boardEnd||'';
+  const next=nextIsoDay(outEnd);
+  if(target.name==='outEndDate'&&next){
+   inInp.min=next;
+   if(inInp.dataset.autoSuggested==='true'||!inInp.value||inInp.value<=outEnd){
+    inInp.value=boardEnd&&next>boardEnd?'':next;
+    inInp.dataset.autoSuggested='true';
+   }
+  }else if(target.name==='inStartDate'){
+   inInp.dataset.autoSuggested='false';
+  }
+  if(hint){
+   if(boardEnd&&next&&next>boardEnd){
+    hint.textContent=`A data de encerramento (${date(outEnd)}) não deixa dia restante nesta gestão (término em ${date(boardEnd)}) para iniciar o sucessor.`;
+    hint.classList.add('geapa-field-error');
+   }else{
+    const check=validateDirectorReplaceDates({outEndDate:outEnd,inStartDate:inInp.value||next,inEndDate:endInp?.value||boardEnd||next,boardEnd,existingExit:Boolean(form.dataset.exitId)});
+    if(!check.ok){
+     hint.textContent=check.message||'Intervalo de datas inválido.';
+     hint.classList.add('geapa-field-error');
+    }else{
+     hint.textContent=`Em cargos diretivos, a data de encerramento é inclusiva: o sucessor inicia no dia seguinte (${date(next)}).`;
+     hint.classList.remove('geapa-field-error');
+    }
+   }
+  }
+ }
  document.addEventListener('change',e=>{
   const target=e.target;
   if(target instanceof HTMLSelectElement&&target.matches('[data-board-history-state]')){historyFilter.state=target.value;applyHistoryFilter();}
+  if(target instanceof HTMLInputElement&&target.matches('[data-director-replace-form] [name="outEndDate"], [data-director-replace-form] [name="inStartDate"], [data-director-replace-form] [name="inEndDate"]')){
+   syncDirectorReplaceDates(target);
+  }
   if(target instanceof HTMLSelectElement&&target.matches('[name="outReason"]')){
    const form=target.closest('form');
    const wrap=form?.querySelector<HTMLElement>('[data-out-reason-note-wrap]');
@@ -349,116 +712,59 @@ if(typeof document!=='undefined'){
    const inPerson=val('inPersonId'),inLink=val('inLinkId'),inStart=val('inStartDate'),inEnd=val('inEndDate'),outEnd=val('outEndDate'),outReason=val('outReason'),outNote=val('outReasonNote'),intReason=val('interventionReason');
    const inAttrs=f.getAll('inAttributions').map(String).filter(Boolean);
    const inPerms=f.getAll('inPerms').map(String).filter(Boolean);
-   const runState={
-    step1:{createdId:'',revision:0,recordRevision:0,enacted:false,functionId:''},
-    step2:{createdId:'',revision:0,recordRevision:0,enacted:false,functionId:''},
-    pendingCaps:[...inPerms]
-   };
-   const executeSeq=async(btn:HTMLButtonElement)=>{
-    btn.disabled=true;
+   fb.textContent='Validando elegibilidade, vínculo e disponibilidade do sucessor antes da saída…';
+   void(async()=>{
     try{
-     let g=await fetchGovCatalog(api);
-     if(!runState.step1.enacted){
-      fb.textContent=runState.step1.createdId?'Etapa 1/2: retomando efetivação do encerramento…':'Etapa 1/2: encerrando assessoria anterior…';
-      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:intReason,proposal:{type:'ADVISOR_END',boardId:board,documents:[],target:{personId:outPerson,functionId:outFn,endDate:outEnd,reason:outReason,...(outReason==='OTHER'?{reasonNote:outNote}:{})}}},runState.step1,true);
-      g=await fetchGovCatalog(api);
-     }
-     if(!runState.step2.enacted){
-      fb.textContent=runState.step2.createdId?'Etapa 2/2: retomando efetivação da nomeação do sucessor…':'Etapa 2/2: nomeando sucessor…';
-      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:intReason,proposal:{type:'ADVISOR_APPOINTMENT',boardId:board,documents:[],target:{personId:inPerson,linkId:inLink,responsibleFunctionId:respFn,startDate:inStart,endDate:inEnd,...(inAttrs.length?{attributions:inAttrs}:{})}}},runState.step2,true);
-     }
-     if(runState.pendingCaps.length&&runState.step2.functionId){
-      const pClient=resolvePermissionsClientFromHost();
-      if(pClient){
-       fb.textContent='Aplicando permissões delegáveis explicitamente selecionadas…';
-       const expMs=Date.parse(inEnd+'T23:59:59-04:00');
-       while(runState.pendingCaps.length){
-        const cap=runState.pendingCaps[0]!;
-        const pr=await pClient.preview({action:'GRANT_ISSUE',grantKind:'ADVISOR_DELEGATION',boardId:board,targetAreaScopeKey:scope,scopeKeys:[scope],granteePersonId:inPerson,granteeFunctionId:runState.step2.functionId,capabilities:[cap],grantScopeMode:'AREA',expiresAt:expMs,singleUse:false,justification:'Delegação explícita na substituição coordenada de assessoria.'});
-        await pClient.execute(pr.request);
-        runState.pendingCaps.shift();
-       }
-      }
-     }
-     closeDialog();await load();
+     const pre=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload:{action:'BP_REPLACE_PRECHECK',boardId:board,mode:'ADVISOR_REPLACE',outgoing:{personId:outPerson,functionId:outFn,endDate:outEnd,reason:outReason,...(outReason==='OTHER'?{reasonNote:outNote}:{})},incoming:{personId:inPerson,linkId:inLink,responsibleFunctionId:respFn,startDate:inStart,endDate:inEnd,...(inAttrs.length?{attributions:inAttrs}:{})},reason:intReason}})});
+     if(!pre.ok)throw Error(pre.message||'Não foi possível validar a substituição do assessor.');
+     const caller=activeCoordCatalog?.procedureOptions?.callerPersonId||'';
+     const journal:CoordReplacementJournal={
+      schemaVersion:'geapa-coord-replace-v1',mode:'ADVISOR_REPLACE',callerPersonId:caller,boardId:board,
+      outPersonId:outPerson,outFunctionId:outFn,outEndDate:outEnd,outReason,...(outNote?{outReasonNote:outNote}:{}),...(intReason?{interventionReason:intReason}:{}),
+      respFunctionId:respFn,scopeKey:scope,inPersonId:inPerson,inLinkId:inLink,inStartDate:inStart,inEndDate:inEnd,inAttributions:inAttrs,
+      requestedCaps:[...inPerms],pendingCaps:[...inPerms],
+      step1RecordId:'',step1Enacted:false,step2RecordId:'',step2Enacted:false,step2FunctionId:'',savedAt:Date.now()
+     };
+     fb.innerHTML=`<div class="geapa-preview-box"><strong>Conferência conjunta aprovada</strong><p>Saída: ${esc(outFn)} em ${esc(date(outEnd))} (delegações dependentes revogadas; zero transferência automática).</p><p>Entrada: ${esc(inPerson)} de ${esc(date(inStart))} até ${esc(date(inEnd))}${inPerms.length?' · '+inPerms.length+' permissão(ões) selecionada(s)':' · sem permissões adicionais'}.</p><button type="button" class="primary-button" data-coord-confirm>Confirmar substituição coordenada</button></div>`;
+     const cBtn=fb.querySelector<HTMLButtonElement>('[data-coord-confirm]');
+     if(cBtn)cBtn.onclick=()=>void executeCoordSequence(api,journal,fb,cBtn,async()=>{closeDialog();await load();});
     }catch(err){
-     const msg=err instanceof Error?err.message:'Falha durante a substituição.';
-     const statusNote=runState.step2.enacted
-      ?'Saída e nomeação concluídas; resta concluir as delegações selecionadas.'
-      :runState.step2.createdId
-       ?'Etapa 1 concluída. Nomeação do sucessor já registrada ('+runState.step2.createdId+'), aguardando efetivação.'
-       :runState.step1.enacted
-        ?'Etapa 1 (encerramento) já concluída e preservada.'
-        :runState.step1.createdId
-         ?'Encerramento já registrado ('+runState.step1.createdId+'), aguardando efetivação.'
-         :'Nenhuma alteração foi concluída.';
-     const retryLabel=runState.step2.enacted
-      ?'Retomar delegações pendentes'
-      :runState.step2.createdId
-       ?'Retomar efetivação do sucessor'
-       :runState.step1.enacted
-        ?'Retomar nomeação do sucessor'
-        :runState.step1.createdId
-         ?'Retomar efetivação do encerramento'
-         :'';
-     fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${esc(statusNote)}</p>${retryLabel?`<button type="button" class="primary-button" data-coord-retry>${esc(retryLabel)}</button>`:''}`;
-     const rBtn=fb.querySelector<HTMLButtonElement>('[data-coord-retry]');
-     if(rBtn)rBtn.onclick=()=>void executeSeq(rBtn);
+     fb.innerHTML=`<p role="alert">${esc(err instanceof Error?err.message:'Pré-validação recusada antes da efetivação.')}</p>`;
     }
-   };
-   fb.innerHTML=`<div class="geapa-preview-box"><strong>Conferência conjunta</strong><p>Saída: ${esc(outFn)} em ${esc(date(outEnd))} (delegações dependentes revogadas; zero transferência automática).</p><p>Entrada: ${esc(inPerson)} de ${esc(date(inStart))} até ${esc(date(inEnd))}${inPerms.length?' · '+inPerms.length+' permissão(ões) selecionada(s)':' · sem permissões adicionais'}.</p><button type="button" class="primary-button" data-coord-confirm>Confirmar substituição coordenada</button></div>`;
-   const cBtn=fb.querySelector<HTMLButtonElement>('[data-coord-confirm]');
-   if(cBtn)cBtn.onclick=()=>void executeSeq(cBtn);
+   })();
    return;
   }
   if(e.target.matches('[data-director-replace-form]')){
    e.preventDefault();const form=e.target,fb=form.querySelector<HTMLElement>('[data-director-replace-feedback]');if(!fb||!api)return;
    const f=new FormData(form),val=(k:string)=>String(f.get(k)||'').trim();
-   const outPerson=form.dataset.outPerson||'',board=form.dataset.board||'',roleId=form.dataset.role||'',existingExitId=form.dataset.exitId||'';
-   const inPerson=val('inPersonId'),inLink=val('inLinkId'),inStart=val('inStartDate'),inEnd=val('inEndDate'),outEnd=val('outEndDate'),outReason=val('outReason');
-   const runState={
-    step1:{createdId:existingExitId,revision:0,recordRevision:0,enacted:Boolean(existingExitId),functionId:''},
-    step2:{createdId:'',revision:0,recordRevision:0,enacted:false,functionId:''}
-   };
-   const executeSeq=async(btn:HTMLButtonElement)=>{
-    btn.disabled=true;
+   const outPerson=form.dataset.outPerson||'',outFn=form.dataset.outFn||(current?.items.find(o=>o.personId===outPerson&&o.boardId===(form.dataset.board||''))?.tenure?.segments?.[0]?.idVigencia||''),board=form.dataset.board||'',boardEnd=form.dataset.boardEnd||'',roleId=form.dataset.role||'',existingExitId=form.dataset.exitId||'';
+   const inPerson=val('inPersonId'),inLink=val('inLinkId'),inStart=val('inStartDate'),inEnd=val('inEndDate'),outEnd=existingExitId?(form.dataset.outEndDate||''):val('outEndDate'),outReason=val('outReason');
+   const dateCheck=validateDirectorReplaceDates({outEndDate:outEnd,inStartDate:inStart,inEndDate:inEnd,boardEnd,existingExit:Boolean(existingExitId)});
+   if(!dateCheck.ok){
+    fb.innerHTML=`<p role="alert">${esc(dateCheck.message||'Intervalo de datas inválido para substituição de cargo diretivo.')}</p>`;
+    return;
+   }
+   fb.textContent='Validando exclusividade, elegibilidade, matrícula e disponibilidade do sucessor antes da saída…';
+   void(async()=>{
     try{
-     let g=await fetchGovCatalog(api);
-     if(!runState.step1.enacted){
-      const outFn=(current?.items.find(o=>o.personId===outPerson&&o.boardId===board)?.tenure?.segments?.[0]?.idVigencia)||'';
-      fb.textContent=runState.step1.createdId?'Etapa 1/2: retomando efetivação da dispensa…':'Etapa 1/2: dispensando ocupante atual…';
-      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:'',proposal:{type:'ADMINISTRATIVE_DISMISSAL',boardId:board,documents:[],target:{personId:outPerson,functionId:outFn,endDate:outEnd,reasonCode:'REPLACEMENT',reason:outReason}}},runState.step1,true);
-      g=await fetchGovCatalog(api);
-     }
-     if(!runState.step2.enacted){
-      fb.textContent=runState.step2.createdId?'Etapa 2/2: retomando efetivação da nomeação do sucessor…':'Etapa 2/2: nomeando sucessor…';
-      await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:'',proposal:{type:'DIRECTOR_APPOINTMENT',boardId:board,documents:[],target:{personId:inPerson,linkId:inLink,roleId,startDate:inStart,endDate:inEnd}}},runState.step2,true);
-     }
-     closeDialog();await load();
+     const outgoing=existingExitId?{existingExitId,personId:outPerson,functionId:outFn}:{personId:outPerson,functionId:outFn,endDate:outEnd,reasonCode:'REPLACEMENT',reason:outReason};
+     const pre=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload:{action:'BP_REPLACE_PRECHECK',boardId:board,mode:'DIRECTOR_REPLACE',outgoing,incoming:{personId:inPerson,linkId:inLink,roleId,startDate:inStart,endDate:inEnd},reason:''}})});
+     if(!pre.ok)throw Error(pre.message||'Não foi possível validar a substituição do ocupante.');
+     const caller=activeCoordCatalog?.procedureOptions?.callerPersonId||'';
+     const journal:CoordReplacementJournal={
+      schemaVersion:'geapa-coord-replace-v1',mode:'DIRECTOR_REPLACE',callerPersonId:caller,boardId:board,
+      outPersonId:outPerson,outFunctionId:outFn,outEndDate:outEnd,outReason,outReasonCode:'REPLACEMENT',...(existingExitId?{existingExitId}:{}),
+      roleId,inPersonId:inPerson,inLinkId:inLink,inStartDate:inStart,inEndDate:inEnd,
+      requestedCaps:[],pendingCaps:[],
+      step1RecordId:existingExitId,step1Enacted:Boolean(existingExitId),step2RecordId:'',step2Enacted:false,step2FunctionId:'',savedAt:Date.now()
+     };
+     fb.innerHTML=`<div class="geapa-preview-box"><strong>Conferência conjunta aprovada</strong><p>Saída: ${existingExitId?'renúncia já registrada preservada ('+esc(existingExitId)+', término em '+esc(date(outEnd))+')':'dispensa administrativa em '+esc(date(outEnd))}.</p><p>Entrada: ${esc(inPerson)} de ${esc(date(inStart))} até ${esc(date(inEnd))}.</p><button type="button" class="primary-button" data-coord-confirm>Confirmar substituição coordenada</button></div>`;
+     const cBtn=fb.querySelector<HTMLButtonElement>('[data-coord-confirm]');
+     if(cBtn)cBtn.onclick=()=>void executeCoordSequence(api,journal,fb,cBtn,async()=>{closeDialog();await load();});
     }catch(err){
-     const msg=err instanceof Error?err.message:'Falha durante a substituição.';
-     const statusNote=runState.step2.createdId
-      ?'A saída/renúncia está preservada. Nomeação do sucessor já registrada ('+runState.step2.createdId+'), aguardando efetivação.'
-      :runState.step1.enacted
-       ?'A saída/renúncia do ocupante anterior está preservada com eficácia integral.'
-       :runState.step1.createdId
-        ?'Dispensa já registrada ('+runState.step1.createdId+'), aguardando efetivação.'
-        :'Nenhuma alteração foi concluída.';
-     const retryLabel=runState.step2.createdId
-      ?'Retomar efetivação do sucessor'
-      :runState.step1.enacted
-       ?'Retomar nomeação do sucessor'
-       :runState.step1.createdId
-        ?'Retomar efetivação da dispensa'
-        :'';
-     fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${esc(statusNote)}</p>${retryLabel?`<button type="button" class="primary-button" data-coord-retry>${esc(retryLabel)}</button>`:''}`;
-     const rBtn=fb.querySelector<HTMLButtonElement>('[data-coord-retry]');
-     if(rBtn)rBtn.onclick=()=>void executeSeq(rBtn);
+     fb.innerHTML=`<p role="alert">${esc(err instanceof Error?err.message:'Pré-validação recusada antes da efetivação.')}</p>`;
     }
-   };
-   fb.innerHTML=`<div class="geapa-preview-box"><strong>Conferência conjunta</strong><p>Saída: ${existingExitId?'renúncia já registrada preservada ('+esc(existingExitId)+')':'dispensa administrativa em '+esc(date(outEnd))}.</p><p>Entrada: ${esc(inPerson)} de ${esc(date(inStart))} até ${esc(date(inEnd))}.</p><button type="button" class="primary-button" data-coord-confirm>Confirmar substituição coordenada</button></div>`;
-   const cBtn=fb.querySelector<HTMLButtonElement>('[data-coord-confirm]');
-   if(cBtn)cBtn.onclick=()=>void executeSeq(cBtn);
+   })();
   }
  });
  document.addEventListener('portal:act-session-cleared',()=>{generation++;clear();if(['diretoria-competencias','historico-diretorias'].includes((window as PortalWindow).PortalGeapaNavigation?.getRotaAtual()||''))document.getElementById('placeholder-content')?.replaceChildren();});

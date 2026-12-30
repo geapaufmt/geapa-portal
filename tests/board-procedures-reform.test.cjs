@@ -206,3 +206,137 @@ test('coordinated substitution modals and advisor checkbox update modal render c
     a.ok(htmlNoMatch.includes('data-exit-id=""'), 'must ignore non-effective or mismatched resignation');
   }
 });
+
+test('director substitution enforces next-day continuity while advisor allows same-day handover', async () => {
+  const m = await load('board-competencies');
+  a.equal(m.nextIsoDay('2026-12-29'), '2026-12-30');
+  a.equal(m.nextIsoDay('2026-12-31'), '2027-01-01');
+  a.equal(m.nextIsoDay('2028-02-28'), '2028-02-29');
+
+  const overlap = m.validateDirectorReplaceDates({ outEndDate: '2026-12-29', inStartDate: '2026-12-29', inEndDate: '2027-05-31', boardEnd: '2027-05-31' });
+  a.equal(overlap.ok, false);
+  a.equal(overlap.code, 'FUNCTION_EXCLUSIVITY_CONFLICT');
+  a.equal(overlap.suggestedStartDate, '2026-12-30');
+
+  const beforeExit = m.validateDirectorReplaceDates({ outEndDate: '2026-12-29', inStartDate: '2026-12-28', inEndDate: '2027-05-31', boardEnd: '2027-05-31' });
+  a.equal(beforeExit.ok, false);
+  a.equal(beforeExit.code, 'FUNCTION_EXCLUSIVITY_CONFLICT');
+
+  const exhausted = m.validateDirectorReplaceDates({ outEndDate: '2027-05-31', inStartDate: '2027-06-01', inEndDate: '2027-06-01', boardEnd: '2027-05-31' });
+  a.equal(exhausted.ok, false);
+  a.equal(exhausted.code, 'TERM_OUTSIDE_BOARD');
+
+  const valid = m.validateDirectorReplaceDates({ outEndDate: '2026-12-29', inStartDate: '2026-12-30', inEndDate: '2027-05-31', boardEnd: '2027-05-31' });
+  a.equal(valid.ok, true);
+
+  const cat = {
+    revision: 1, records: [], boards: [{ id: 'DIR-1', name: 'Gestão 2026-2027', endDate: '2027-05-31' }],
+    procedurePeople: [{ personId: 'PES_IN', name: 'Sucessor Sintético', state: 'MEMBRO_EFETIVO', eligible: true, eligibleTypes: ['ADVISOR_APPOINTMENT', 'DIRECTOR_APPOINTMENT'], links: [{ id: 'L_IN', type: 'MEMBRO_EFETIVO' }], functions: [] }],
+    procedureOptions: { roles: [], responsibleFunctions: [{ id: 'FN_ADM', label: 'Dir Adm', boardId: 'DIR-1', personId: 'PES_ADM', scopeKey: 'ADMINISTRACAO', endDate: '2027-05-31' }], callerPersonId: 'PES_PRES', callerIsPresident: true }
+  };
+  const dirOffice = {
+    personId: 'PES_OUT', name: 'Diretor Atual', roleId: 'CARGO_COM', roleKey: 'DIRETOR_COMUNICACAO', roleName: 'Diretor de Comunicação',
+    boardId: 'DIR-1', startDate: '2026-06-01', endDate: '2027-05-31',
+    tenure: { segments: [{ idVigencia: 'VIG_COM_1', startDate: '2026-06-01', endDate: '2027-05-31', state: 'ACTIVE' }] },
+    duties: { source: 'Regimento', summary: 'Com', verified: true }, permissions: []
+  };
+  const enactedExit = { type: 'VOLUNTARY_EXIT', boardId: 'DIR-1', state: 'RECORDED', target: { personId: 'PES_OUT', functionId: 'VIG_COM_1', endDate: '2027-01-10' }, reason: '', object: '', basis: '', contentHash: '', contentVersion: 1, proposer: 'PES_OUT', createdAt: 1, openedAt: null, deadline: null, closedAt: null, rule: 'NOTICE', electorate: null, votes: [], enactment: { state: 'ENACTED' } };
+  const dirWithExit = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_EXIT', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: enactedExit }] });
+  a.ok(dirWithExit.includes('name="inStartDate" required min="2027-01-11" value="2027-01-11" data-auto-suggested="true"'));
+  a.ok(dirWithExit.includes('data-out-end-date="2027-01-10"'));
+
+  const lastDayExit = { ...enactedExit, target: { personId: 'PES_OUT', functionId: 'VIG_COM_1', endDate: '2027-05-31' } };
+  const dirExhausted = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_EXIT_END', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: lastDayExit }] });
+  a.ok(dirExhausted.includes('não deixa dia restante nesta gestão'));
+  a.ok(dirExhausted.includes('name="inStartDate" required min="2027-06-01" value=""'));
+
+  const adv = {
+    functionId: 'VIG_ADV_1', personId: 'PES_OUT', name: 'Assessor Atual', boardId: 'DIR-1',
+    scopeKey: 'ADMINISTRACAO', responsibleFunctionId: 'FN_ADM', responsiblePersonId: 'PES_ADM',
+    startDate: '2026-12-01', endDate: '2027-05-31', purpose: 'Apoiar', duties: 'Atas',
+    attributions: ['ADM_DOCUMENTS'], activeGrantsCount: 0, contextualActions: ['ADVISOR_REPLACE']
+  };
+  const advHtml = m.renderCoordinatedAdvisorReplaceModal(adv, cat);
+  a.ok(advHtml.includes('múltiplos ocupantes e transição no mesmo dia'));
+});
+
+test('coordinated substitution journal persists and reconciles against Core state across all recovery scenarios', async () => {
+  const m = await load('board-competencies');
+  const map = new Map();
+  const storage = { getItem: (k) => (map.has(k) ? map.get(k) : null), setItem: (k, v) => map.set(k, v), removeItem: (k) => map.delete(k) };
+
+  const baseJournal = {
+    schemaVersion: 'geapa-coord-replace-v1', mode: 'ADVISOR_REPLACE', callerPersonId: 'PES_ADM', boardId: 'DIR-1',
+    outPersonId: 'PES_OUT', outFunctionId: 'VIG_ADV_OUT', outEndDate: '2026-12-30', outReason: 'TEAM_REORGANIZATION',
+    respFunctionId: 'FN_ADM', scopeKey: 'ADMINISTRACAO',
+    inPersonId: 'PES_IN', inLinkId: 'L_IN', inStartDate: '2026-12-30', inEndDate: '2027-05-31', inAttributions: ['ADM_MINUTES_DRAFT'],
+    requestedCaps: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED', 'MEMBERS_RH_PREREGISTRATION_PREP'],
+    pendingCaps: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED', 'MEMBERS_RH_PREREGISTRATION_PREP'],
+    step1RecordId: '', step1Enacted: false, step2RecordId: '', step2Enacted: false, step2FunctionId: '', savedAt: 1
+  };
+  // Persists across modal close, page reload, and session re-auth (scoped strictly to boardId + callerPersonId)
+  m.saveCoordJournal(baseJournal, storage);
+  a.equal(m.readCoordJournal('DIR-1', 'PES_OTHER', storage), null);
+  const reloaded = m.readCoordJournal('DIR-1', 'PES_ADM', storage);
+  a.ok(reloaded);
+  a.equal(reloaded.inPersonId, 'PES_IN');
+
+  const mkProc = (id, type, target, enactment) => ({
+    id, revision: 1, kind: 'BOARD_PROCEDURE', title: id,
+    procedure: { type, boardId: 'DIR-1', state: 'RECORDED', target, reason: '', object: '', basis: '', contentHash: '', contentVersion: 1, proposer: 'PES_ADM', createdAt: 1, openedAt: null, deadline: null, closedAt: null, rule: 'ADMINISTRATIVE', electorate: null, votes: [], enactment }
+  });
+
+  // Scenario A: step 1 created & enacted in Core (even before local step1RecordId was saved -> no duplicate!)
+  const r1 = m.reconcileCoordReplacement(reloaded, {
+    revision: 2, boards: [],
+    records: [mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT' }, { state: 'ENACTED' })]
+  });
+  a.equal(r1.stage, 'STEP2_CREATE');
+  a.equal(r1.journal.step1RecordId, 'GOV_OUT');
+  a.equal(r1.journal.step1Enacted, true);
+
+  // Scenario B: step 2 created, awaiting enactment
+  const r2 = m.reconcileCoordReplacement(r1.journal, {
+    revision: 3, boards: [],
+    records: [
+      mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT' }, { state: 'ENACTED' }),
+      mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'NOT_ENACTED' })
+    ]
+  });
+  a.equal(r2.stage, 'STEP2_ENACT');
+  a.equal(r2.journal.step2RecordId, 'GOV_IN');
+
+  // Scenario C: step 2 enacted, 1 of 2 grants already issued (different function grant ignored!) -> only 1 pending
+  const r3 = m.reconcileCoordReplacement(r2.journal, {
+    revision: 4, boards: [],
+    records: [
+      mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT' }, { state: 'ENACTED' }),
+      mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'ENACTED', functionId: 'VIG_ADV_NEW' })
+    ]
+  }, [
+    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_ADV_NEW' },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_OTHER_FN' }
+  ]);
+  a.equal(r3.stage, 'GRANTS');
+  a.deepEqual(r3.journal.pendingCaps, ['MEMBERS_RH_PREREGISTRATION_PREP']);
+
+  // Scenario D: all grants persisted -> DONE
+  const r4 = m.reconcileCoordReplacement(r3.journal, {
+    revision: 4, boards: [],
+    records: [
+      mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT' }, { state: 'ENACTED' }),
+      mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'ENACTED', functionId: 'VIG_ADV_NEW' })
+    ]
+  }, [
+    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_ADV_NEW' },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_ADV_NEW' }
+  ]);
+  a.equal(r4.stage, 'DONE');
+
+  const banner = m.renderCoordRecoveryBanner(r3.journal, r3.statusMessage, r3.completedLabel);
+  a.ok(banner.includes('data-coord-recovery-banner'));
+  a.ok(banner.includes('Retomar delegações pendentes'));
+  a.ok(banner.includes('Descartar lembrete local'));
+  m.clearCoordJournal('DIR-1', 'PES_ADM', storage);
+  a.equal(m.readCoordJournal('DIR-1', 'PES_ADM', storage), null);
+});
