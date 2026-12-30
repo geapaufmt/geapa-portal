@@ -320,7 +320,34 @@ test('coordinated substitution journal persists and reconciles against Core stat
   a.equal(r3.stage, 'GRANTS');
   a.deepEqual(r3.journal.pendingCaps, ['MEMBERS_RH_PREREGISTRATION_PREP']);
 
-  // Scenario D: all grants persisted -> DONE
+  // Scenario D: expired or effectively unauthorized grant does NOT count as fulfilled (Codex P2)
+  const rExpired = m.reconcileCoordReplacement(r3.journal, {
+    revision: 4, boards: [],
+    records: [
+      mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT' }, { state: 'ENACTED' }),
+      mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'ENACTED', functionId: 'VIG_ADV_NEW' })
+    ]
+  }, [
+    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 2000, granteeFunctionId: 'VIG_ADV_NEW' },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: false, effectiveExpiresAt: 500, granteeFunctionId: 'VIG_ADV_NEW' }
+  ], 1000);
+  a.equal(rExpired.stage, 'GRANTS');
+  a.deepEqual(rExpired.journal.pendingCaps, ['MEMBERS_RH_PREREGISTRATION_PREP']);
+
+  const rTimeExpired = m.reconcileCoordReplacement(r3.journal, {
+    revision: 4, boards: [],
+    records: [
+      mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT' }, { state: 'ENACTED' }),
+      mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'ENACTED', functionId: 'VIG_ADV_NEW' })
+    ]
+  }, [
+    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 2000, granteeFunctionId: 'VIG_ADV_NEW' },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, effectiveExpiresAt: 900, granteeFunctionId: 'VIG_ADV_NEW' }
+  ], 1000);
+  a.equal(rTimeExpired.stage, 'GRANTS');
+  a.deepEqual(rTimeExpired.journal.pendingCaps, ['MEMBERS_RH_PREREGISTRATION_PREP']);
+
+  // Scenario E: all grants effectively authorized & unexpired -> DONE
   const r4 = m.reconcileCoordReplacement(r3.journal, {
     revision: 4, boards: [],
     records: [
@@ -328,10 +355,15 @@ test('coordinated substitution journal persists and reconciles against Core stat
       mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'ENACTED', functionId: 'VIG_ADV_NEW' })
     ]
   }, [
-    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_ADV_NEW' },
-    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_ADV_NEW' }
-  ]);
+    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 5000, granteeFunctionId: 'VIG_ADV_NEW' },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 5000, granteeFunctionId: 'VIG_ADV_NEW' }
+  ], 1000);
   a.equal(r4.stage, 'DONE');
+
+  // Pending-journal overwrite guard (Codex P2)
+  a.equal(m.isSameCoordTarget(reloaded, { mode: 'ADVISOR_REPLACE', outFunctionId: 'VIG_ADV_OUT', inPersonId: 'PES_IN' }), true);
+  a.equal(m.isSameCoordTarget(reloaded, { mode: 'ADVISOR_REPLACE', outFunctionId: 'VIG_ADV_OTHER', inPersonId: 'PES_IN' }), false);
+  a.match(m.coordPendingConflictMessage(reloaded), /pendente de retomada/);
 
   const banner = m.renderCoordRecoveryBanner(r3.journal, r3.statusMessage, r3.completedLabel);
   a.ok(banner.includes('data-coord-recovery-banner'));

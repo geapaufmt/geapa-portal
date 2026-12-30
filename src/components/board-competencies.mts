@@ -9,7 +9,7 @@ type Permission={label:string;module:string;action:string;status:'CONDITIONAL'|'
 type CalendarSpan={months:number;residualDays:number};
 type ProcedureSummary={balance:{state:string;unit?:'MONTHS'|'SEMESTERS';reason?:string;asOf?:string;remainingAccrued?:number;remainingAfterDocumentedTerms?:number;ordinaryRemaining?:CalendarSpan;extraordinaryRemaining?:CalendarSpan;notice?:string};pending:{id:string;title:string;state:string;effect:string;at:number}[];latest:{id:string;title:string;state:string;effect:string;at:number}|null};
 type AdvisorGrant={id:string;capabilities:string[];expiresAt:number;targets?:{allowedResources?:string[]} | null};
-export type CoordGrantSnapshot={id?:string;capabilities:string[];expiresAt?:number;active?:boolean;suspended?:boolean;revokedAt?:number|null;granteeFunctionId?:string|null};
+export type CoordGrantSnapshot={id?:string;capabilities:string[];expiresAt?:number;effectiveAuthorized?:boolean;effectiveExpiresAt?:number|null;active?:boolean;suspended?:boolean;revokedAt?:number|null;granteeFunctionId?:string|null};
 export type CoordReplacementJournal={
  schemaVersion:'geapa-coord-replace-v1';
  mode:'ADVISOR_REPLACE'|'DIRECTOR_REPLACE';
@@ -129,8 +129,15 @@ function listCoordJournalsForBoards(boardIds:Set<string>):CoordReplacementJourna
  }catch{}
  return out;
 }
+export function isSameCoordTarget(a:Pick<CoordReplacementJournal,'mode'|'outFunctionId'|'inPersonId'>,b:Pick<CoordReplacementJournal,'mode'|'outFunctionId'|'inPersonId'>):boolean{
+ return a.mode===b.mode&&a.outFunctionId===b.outFunctionId&&a.inPersonId===b.inPersonId;
+}
+export function coordPendingConflictMessage(existing:CoordReplacementJournal):string{
+ const kind=existing.mode==='DIRECTOR_REPLACE'?'substituição de ocupante':'substituição de assessor';
+ return `Já existe uma ${kind} pendente de retomada nesta gestão (${existing.step1RecordId||'etapa inicial em reconciliação'}). Retome ou descarte explicitamente o lembrete pendente em Vigências antes de iniciar outra substituição.`;
+}
 export type CoordStage='STEP1_CREATE'|'STEP1_ENACT'|'STEP2_CREATE'|'STEP2_ENACT'|'GRANTS'|'DONE';
-export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:ProcedureCatalog,activeGrantsForInPerson?:CoordGrantSnapshot[]):{journal:CoordReplacementJournal;stage:CoordStage;statusMessage:string;completedLabel:string}{
+export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:ProcedureCatalog,activeGrantsForInPerson?:CoordGrantSnapshot[],now=Date.now()):{journal:CoordReplacementJournal;stage:CoordStage;statusMessage:string;completedLabel:string}{
  const j:CoordReplacementJournal={
   ...saved,
   inAttributions:[...(saved.inAttributions||[])],
@@ -167,6 +174,9 @@ export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:
   const already=new Set<string>();
   for(const g of activeGrantsForInPerson){
    if(g.active===false||g.suspended===true||g.revokedAt)continue;
+   if(typeof g.effectiveAuthorized==='boolean'&&g.effectiveAuthorized!==true)continue;
+   const effExp=typeof g.effectiveExpiresAt==='number'?g.effectiveExpiresAt:(typeof g.expiresAt==='number'?g.expiresAt:null);
+   if(effExp!==null&&effExp<=now)continue;
    if(g.granteeFunctionId&&j.step2FunctionId&&g.granteeFunctionId!==j.step2FunctionId)continue;
    for(const c of g.capabilities||[])already.add(c);
   }
@@ -443,12 +453,19 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
  btn.disabled=true;
  let journal:CoordReplacementJournal={...initial,inAttributions:[...(initial.inAttributions||[])],requestedCaps:[...(initial.requestedCaps||[])],pendingCaps:[...(initial.pendingCaps||[])]};
  const persist=(strict=false)=>{if(strict){if(journal.callerPersonId)saveCoordJournal(journal,storage);return;}try{if(journal.callerPersonId)saveCoordJournal(journal,storage);}catch{}};
+ let attemptedCreate=false;
  try{
+  if(journal.callerPersonId){
+   const existing=readCoordJournal(journal.boardId,journal.callerPersonId,storage);
+   if(existing&&!isSameCoordTarget(existing,journal))throw Error(coordPendingConflictMessage(existing));
+  }
   if(journal.callerPersonId&&!journal.step1Enacted)persist(true);
   else persist();
   let g=await fetchGovCatalog(api);
   if(!journal.callerPersonId&&g.procedureOptions?.callerPersonId){
    journal.callerPersonId=g.procedureOptions.callerPersonId;
+   const existing=readCoordJournal(journal.boardId,journal.callerPersonId,storage);
+   if(existing&&!isSameCoordTarget(existing,journal))throw Error(coordPendingConflictMessage(existing));
    if(!journal.step1Enacted)persist(true);
   }
   let grants:CoordGrantSnapshot[]|undefined;
@@ -471,6 +488,7 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
    const outProposal=isDir
     ?{type:'ADMINISTRATIVE_DISMISSAL',boardId:journal.boardId,documents:[],target:{personId:journal.outPersonId,functionId:journal.outFunctionId,endDate:journal.outEndDate,reasonCode:journal.outReasonCode||'REPLACEMENT',reason:journal.outReason}}
     :{type:'ADVISOR_END',boardId:journal.boardId,documents:[],target:{personId:journal.outPersonId,functionId:journal.outFunctionId,endDate:journal.outEndDate,reason:journal.outReason,...(journal.outReason==='OTHER'&&journal.outReasonNote?{reasonNote:journal.outReasonNote}:{})}};
+   if(!step1.createdId)attemptedCreate=true;
    await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:journal.interventionReason||'',proposal:outProposal},step1,true,p=>{
     journal.step1RecordId=p.createdId;journal.step1Enacted=p.enacted;persist();
    });
@@ -482,6 +500,7 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
    const inProposal=isDir
     ?{type:'DIRECTOR_APPOINTMENT',boardId:journal.boardId,documents:[],target:{personId:journal.inPersonId,linkId:journal.inLinkId,roleId:journal.roleId||'',startDate:journal.inStartDate,endDate:journal.inEndDate}}
     :{type:'ADVISOR_APPOINTMENT',boardId:journal.boardId,documents:[],target:{personId:journal.inPersonId,linkId:journal.inLinkId,responsibleFunctionId:journal.respFunctionId||'',startDate:journal.inStartDate,endDate:journal.inEndDate,...(journal.inAttributions?.length?{attributions:journal.inAttributions}:{})}};
+   if(!step2.createdId)attemptedCreate=true;
    await runStep(api,{action:'BP_CREATE',id:'',expectedRevision:g.revision,expectedRecordRevision:0,reason:journal.interventionReason||'',proposal:inProposal},step2,true,p=>{
     journal.step2RecordId=p.createdId;journal.step2Enacted=p.enacted;if(p.functionId)journal.step2FunctionId=p.functionId;persist();
    });
@@ -510,6 +529,7 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
  }catch(err){
   const msg=err instanceof Error?err.message:'Falha durante a substituição.';
   let rec=reconcileCoordReplacement(journal,{revision:0,records:[],boards:[]});
+  let reconciled=false;
   try{
    const freshCat=await fetchGovCatalog(api);
    let grantsAfter:CoordGrantSnapshot[]|undefined;
@@ -519,11 +539,30 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
    }
    rec=reconcileCoordReplacement(journal,freshCat,grantsAfter);
    journal=rec.journal;
+   reconciled=true;
   }catch{}
-  if(journal.step1RecordId||journal.step2RecordId)persist();
-  else clearCoordJournal(journal.boardId,journal.callerPersonId,storage);
-  const retryLabel=rec.stage==='DONE'?'':rec.completedLabel;
-  fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${esc(rec.statusMessage)}</p>${retryLabel?`<button type="button" class="primary-button" data-coord-retry>${esc(retryLabel)}</button>`:''}`;
+  const hasExistingOther=(()=>{
+   try{
+    const ex=journal.callerPersonId?readCoordJournal(journal.boardId,journal.callerPersonId,storage):null;
+    return Boolean(ex&&!isSameCoordTarget(ex,journal));
+   }catch{return false;}
+  })();
+  if(hasExistingOther){
+   // Preserve the previously pending replacement journal intact.
+  }else if(reconciled&&rec.stage==='DONE'){
+   clearCoordJournal(journal.boardId,journal.callerPersonId,storage);
+  }else if(journal.step1RecordId||journal.step2RecordId||attemptedCreate||!reconciled){
+   persist();
+  }else{
+   clearCoordJournal(journal.boardId,journal.callerPersonId,storage);
+  }
+  const statusText=!reconciled&&attemptedCreate
+   ?'Não foi possível reconciliar com o Core após a falha; o lembrete local foi preservado para evitar duplicidades.'
+   :rec.statusMessage;
+  const retryLabel=hasExistingOther||((reconciled&&rec.stage==='DONE'))
+   ?''
+   :(!reconciled&&attemptedCreate?'Reconciliar e retomar':rec.completedLabel);
+  fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${esc(statusText)}</p>${retryLabel?`<button type="button" class="primary-button" data-coord-retry>${esc(retryLabel)}</button>`:''}`;
   const rBtn=fb.querySelector<HTMLButtonElement>('[data-coord-retry]');
   if(rBtn)rBtn.onclick=()=>void executeCoordSequence(api,journal,fb,rBtn,onDone,storage);
  }finally{
@@ -712,12 +751,17 @@ if(typeof document!=='undefined'){
    const inPerson=val('inPersonId'),inLink=val('inLinkId'),inStart=val('inStartDate'),inEnd=val('inEndDate'),outEnd=val('outEndDate'),outReason=val('outReason'),outNote=val('outReasonNote'),intReason=val('interventionReason');
    const inAttrs=f.getAll('inAttributions').map(String).filter(Boolean);
    const inPerms=f.getAll('inPerms').map(String).filter(Boolean);
+   const caller=activeCoordCatalog?.procedureOptions?.callerPersonId||'';
+   const existingPending=caller?readCoordJournal(board,caller):null;
+   if(existingPending&&!isSameCoordTarget(existingPending,{mode:'ADVISOR_REPLACE',outFunctionId:outFn,inPersonId:inPerson})){
+    fb.innerHTML=`<p role="alert">${esc(coordPendingConflictMessage(existingPending))}</p>`;
+    return;
+   }
    fb.textContent='Validando elegibilidade, vínculo e disponibilidade do sucessor antes da saída…';
    void(async()=>{
     try{
      const pre=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload:{action:'BP_REPLACE_PRECHECK',boardId:board,mode:'ADVISOR_REPLACE',outgoing:{personId:outPerson,functionId:outFn,endDate:outEnd,reason:outReason,...(outReason==='OTHER'?{reasonNote:outNote}:{})},incoming:{personId:inPerson,linkId:inLink,responsibleFunctionId:respFn,startDate:inStart,endDate:inEnd,...(inAttrs.length?{attributions:inAttrs}:{})},reason:intReason}})});
      if(!pre.ok)throw Error(pre.message||'Não foi possível validar a substituição do assessor.');
-     const caller=activeCoordCatalog?.procedureOptions?.callerPersonId||'';
      const journal:CoordReplacementJournal={
       schemaVersion:'geapa-coord-replace-v1',mode:'ADVISOR_REPLACE',callerPersonId:caller,boardId:board,
       outPersonId:outPerson,outFunctionId:outFn,outEndDate:outEnd,outReason,...(outNote?{outReasonNote:outNote}:{}),...(intReason?{interventionReason:intReason}:{}),
@@ -744,13 +788,18 @@ if(typeof document!=='undefined'){
     fb.innerHTML=`<p role="alert">${esc(dateCheck.message||'Intervalo de datas inválido para substituição de cargo diretivo.')}</p>`;
     return;
    }
+   const caller=activeCoordCatalog?.procedureOptions?.callerPersonId||'';
+   const existingPending=caller?readCoordJournal(board,caller):null;
+   if(existingPending&&!isSameCoordTarget(existingPending,{mode:'DIRECTOR_REPLACE',outFunctionId:outFn,inPersonId:inPerson})){
+    fb.innerHTML=`<p role="alert">${esc(coordPendingConflictMessage(existingPending))}</p>`;
+    return;
+   }
    fb.textContent='Validando exclusividade, elegibilidade, matrícula e disponibilidade do sucessor antes da saída…';
    void(async()=>{
     try{
      const outgoing=existingExitId?{existingExitId,personId:outPerson,functionId:outFn}:{personId:outPerson,functionId:outFn,endDate:outEnd,reasonCode:'REPLACEMENT',reason:outReason};
      const pre=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload:{action:'BP_REPLACE_PRECHECK',boardId:board,mode:'DIRECTOR_REPLACE',outgoing,incoming:{personId:inPerson,linkId:inLink,roleId,startDate:inStart,endDate:inEnd},reason:''}})});
      if(!pre.ok)throw Error(pre.message||'Não foi possível validar a substituição do ocupante.');
-     const caller=activeCoordCatalog?.procedureOptions?.callerPersonId||'';
      const journal:CoordReplacementJournal={
       schemaVersion:'geapa-coord-replace-v1',mode:'DIRECTOR_REPLACE',callerPersonId:caller,boardId:board,
       outPersonId:outPerson,outFunctionId:outFn,outEndDate:outEnd,outReason,outReasonCode:'REPLACEMENT',...(existingExitId?{existingExitId}:{}),
