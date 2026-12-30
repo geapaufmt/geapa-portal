@@ -261,8 +261,16 @@ test('temporal states in Cuiaba distinguish future appointment, active, active w
 
   const compHtml = bc.renderBoardCompetencies({
     schemaVersion: 'board-competencies-v1', asOf: '2026-12-30T16:00:00Z', validUntil: Date.now() + 60000, notice: 'Nota.',
-    items: [{ personId: 'P1', name: 'Saída Futura', roleKey: 'DIRETOR_COMUNICACAO', boardId: '2026-2027', startDate: '2026-06-01', endDate: '2027-01-15', endKind: 'SCHEDULED', tenure: { endDateReal: '2027-01-15', segments: [] }, duties: { source: 'Regimento', summary: 'Com', verified: true }, permissions: [] }]
+    items: [{ personId: 'P1', name: 'Saída Futura', roleKey: 'DIRETOR_COMUNICACAO', boardId: '2026-2027', startDate: '2026-06-01', endDate: '2027-01-15', endKind: 'SCHEDULED', tenure: { boardName: '3ª Diretoria', endDateReal: '2027-01-15', segments: [] }, duties: { source: 'Regimento', summary: 'Com', verified: true }, permissions: [] }]
   });
   a.ok(compHtml.includes('Em exercício · término definido'));
   a.ok(compHtml.includes('Término definido'));
+  a.ok(compHtml.includes('3ª Diretoria'));
+  a.ok(!compHtml.includes('>2026-2027<'));
+  const detailCompHtml = bc.renderBoardOfficeDetail({
+    schemaVersion: 'board-competencies-v1', asOf: '2026-12-30T16:00:00Z', validUntil: Date.now() + 60000, notice: 'Nota.',
+    items: [{ personId: 'P1', name: 'Saída Futura', roleKey: 'DIRETOR_COMUNICACAO', boardId: '2026-2027', startDate: '2026-06-01', endDate: '2027-01-15', endKind: 'SCHEDULED', tenure: { boardName: '3ª Diretoria', endDateReal: '2027-01-15', segments: [] }, duties: { source: 'Regimento', summary: 'Com', verified: true }, permissions: [] }]
+  }, 5);
+  a.ok(detailCompHtml.includes('3ª Diretoria'));
+  a.ok(!detailCompHtml.includes('>2026-2027<'));
 });
