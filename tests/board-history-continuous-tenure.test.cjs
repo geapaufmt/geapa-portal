@@ -128,6 +128,14 @@ test('boardHistoryDetail renders 5 canonical sections, distinguishes 31/05 regim
   });
   a.ok(!html3Applied.includes('sujeita à verificação de exercício regular'));
   a.ok(html3Applied.includes('Transição regimental aplicada'));
+
+  // Planned / future exercise cards must preserve Previsto status instead of Em exercício
+  const htmlPlanned = m.boardHistoryDetail({
+    ...board2, status: 'PLANNED', regimentoTransition: null,
+    occupations: [{ ...board2.occupations[0], status: 'FUTURE', endKind: 'PLANNED', endDateReal: null }]
+  });
+  a.ok(htmlPlanned.includes('Previsto'));
+  a.ok(!htmlPlanned.includes('Em exercício'));
 });
 
 test('boardProcedureSummary renders 5 distinct balance indicators, post-transition 378d, and never fabricates zero on pending', async () => {

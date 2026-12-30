@@ -88,7 +88,11 @@ function renderExerciseCard(o:HistoricalOccupation,b:HistoricalBoard,options:Boa
  const auditBlock=showAudit
   ?`<details class="geapa-tenure-segments"><summary>Referências técnicas (${o.segments.length})</summary>${o.explicit?`<p class="geapa-detail-note">Ocupação contínua: ${esc(o.occupationId)}</p>`:''}${o.segments.map(s=>`<p>${esc(s.functionId)}${s.linkId?' · '+esc(s.linkId):''} · ${esc(s.termId||'Sem termo semestral')} · ${esc(date(s.startDate))} a ${esc(date(s.endDate))} · rev. ${s.revision}${s.cancelled?' · Cancelado antes do exercício':''}</p>`).join('')}</details>`
   :'';
- return `<article class="geapa-record geapa-history-exercise-card"><header class="geapa-record-head"><h4>${esc(o.name||'Não informado')}</h4>${statusBadge(o.endKind==='REALIZED'||o.status==='ENDED'||b.status==='ENDED'?'Encerrado':'Em exercício',statusToneFor(o.endKind==='REALIZED'||o.status==='ENDED'||b.status==='ENDED'?'ENDED':'CURRENT','board'))}</header>${detailFacts(facts)}${renderTransitionNote(o.transition)}${auditBlock}</article>`;
+ const isEnded=o.endKind==='REALIZED'||o.status==='ENDED'||b.status==='ENDED';
+ const isFuture=!isEnded&&(o.status==='FUTURE'||b.status==='PLANNED');
+ const exStatus=isEnded?'ENDED':isFuture?'PLANNED':'CURRENT';
+ const exLabel=isEnded?'Encerrado':isFuture?'Previsto':'Em exercício';
+ return `<article class="geapa-record geapa-history-exercise-card"><header class="geapa-record-head"><h4>${esc(o.name||'Não informado')}</h4>${statusBadge(exLabel,statusToneFor(exStatus,'board'))}</header>${detailFacts(facts)}${renderTransitionNote(o.transition)}${auditBlock}</article>`;
 }
 function renderAdvisorsByArea(advisors:HistoricalOccupation[],b:HistoricalBoard,options:BoardHistoryRenderOptions):string{
  if(!advisors.length)return '<p>Nenhuma assessoria registrada nesta gestão.</p>';
