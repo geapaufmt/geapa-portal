@@ -71,11 +71,12 @@ test('2B.2 Portal: safe-member-function-v14 (idTermo: null), mixed tenureSegment
     pending: [],
     latest: null
   }, true);
-  a.ok(calDetail.includes('12 mês(es)'));
-  a.ok(calDetail.includes('6 mês(es)'));
+  a.ok(calDetail.includes('12 meses'));
+  a.ok(calDetail.includes('6 meses'));
   a.ok(calDetail.includes('01/06/2027'));
   a.ok(calDetail.includes('Não constitui autorização automática.'));
   a.ok(!calDetail.includes('semestre(s)'));
+  a.ok(!calDetail.includes('mês(es)'));
 
   // Pending evidence state must never fabricate numeric balance
   const pendingHtml = boardMod.boardProcedureSummary({
@@ -84,7 +85,8 @@ test('2B.2 Portal: safe-member-function-v14 (idTermo: null), mixed tenureSegment
     latest: null
   }, true);
   a.ok(pendingHtml.includes('Conferir os intervalos das prorrogações anteriores.'));
-  a.ok(!pendingHtml.includes('0 mês(es)'));
+  a.ok(!pendingHtml.includes('0 meses'));
+  a.ok(!pendingHtml.includes('0 mês'));
 });
 
 test('2B.2 Portal: TEMPORARY_OFFICE freeDismissalAllowed and regular enrollment status rendering without internal ID inputs', async () => {

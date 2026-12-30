@@ -115,10 +115,15 @@ test('boardHistoryDetail renders 5 canonical sections, distinguishes 31/05 regim
     ]
   };
   const html3 = m.boardHistoryDetail(board3);
-  a.ok(html3.includes('Término regimental da gestão em 31/05/2027'));
+  a.ok(html3.includes('Período regimental'));
+  a.ok(html3.includes('31/05/2027'));
+  a.ok(html3.includes('Término documental registrado'));
   a.ok(html3.includes('18/05/2027'));
   a.ok(html3.includes('01/03/2027'));
-  a.equal((html3.match(/sujeita à verificação de exercício regular/g) || []).length, 1);
+  a.equal((html3.match(/geapa-transition-note/g) || []).length, 2);
+  const idx01 = html3.indexOf('Dir 01-03');
+  const idxPrev = html3.indexOf('Dir Prevista');
+  a.ok(!html3.slice(idx01, idxPrev > idx01 ? idxPrev : undefined).includes('condicionada à verificação de exercício regular'));
 
   // After transition is applied, pending notice must disappear
   const html3Applied = m.boardHistoryDetail({
@@ -126,19 +131,19 @@ test('boardHistoryDetail renders 5 canonical sections, distinguishes 31/05 regim
     regimentoTransition: { ...board3.regimentoTransition, applied: true, documentedBoardEndDate: '2027-05-31' },
     occupations: [{ ...board3.occupations[0], endDate: '2027-05-31', transition: { eligibleByDate: true, applied: true, verificationDate: '2027-05-18', regimentalEndDate: '2027-05-31', transitionalDays: 13 } }]
   });
-  a.ok(!html3Applied.includes('sujeita à verificação de exercício regular'));
+  a.ok(!html3Applied.includes('condicionada à verificação de exercício regular'));
   a.ok(html3Applied.includes('Transição regimental aplicada'));
 
-  // Planned / future exercise cards must preserve Previsto status instead of Em exercício
+  // Planned / future exercise cards must preserve Exercício previsto status instead of Em exercício
   const htmlPlanned = m.boardHistoryDetail({
     ...board2, status: 'PLANNED', regimentoTransition: null,
     occupations: [{ ...board2.occupations[0], status: 'FUTURE', endKind: 'PLANNED', endDateReal: null }]
   });
-  a.ok(htmlPlanned.includes('Previsto'));
+  a.ok(htmlPlanned.includes('Exercício previsto'));
   a.ok(!htmlPlanned.includes('Em exercício'));
 });
 
-test('boardProcedureSummary renders 5 distinct balance indicators, post-transition 378d, and never fabricates zero on pending', async () => {
+test('boardProcedureSummary renders 5 distinct balance indicators, post-transition 378d, proper inflection and no redundant empty lines', async () => {
   const m = await load('board-competencies');
   const html = m.boardProcedureSummary({
     balance: {
@@ -154,14 +159,26 @@ test('boardProcedureSummary renders 5 distinct balance indicators, post-transiti
     pending: [], latest: null
   }, true);
   a.ok(html.includes('Tempo computado até 30/12/2026'));
-  a.ok(html.includes('7 mês(es) e 12 dia(s)'));
+  a.ok(html.includes('7 meses e 12 dias'));
   a.ok(html.includes('Saldo ordinário nesta data'));
-  a.ok(html.includes('10 mês(es) e 19 dia(s)'));
+  a.ok(html.includes('10 meses e 19 dias'));
   a.ok(html.includes('Tempo comprometido'));
-  a.ok(html.includes('12 mês(es)'));
+  a.ok(html.includes('12 meses'));
   a.ok(html.includes('Saldo ordinário após vigências'));
-  a.ok(html.includes('6 mês(es)'));
+  a.ok(html.includes('6 meses'));
   a.ok(html.includes('Saldo extraordinário (sujeito a deliberação)'));
+  a.ok(!html.includes('mês(es)'));
+  a.ok(!html.includes('dia(s)'));
+  a.ok(!html.includes('0 procedimento'));
+  a.ok(!html.includes('Nenhum procedimento informado nesta consulta.'));
+  a.ok(html.includes('Nenhum procedimento pendente ou registrado para esta função.'));
+
+  const cardHtml = m.boardProcedureSummary({
+    balance: { state: 'CALCULATED', unit: 'MONTHS', asOf: '2026-12-30', ordinaryRemaining: { months: 1, residualDays: 1 } },
+    pending: [], latest: null
+  }, false);
+  a.ok(cardHtml.includes('1 mês e 1 dia'));
+  a.ok(!cardHtml.includes('Nenhum procedimento'));
 
   const postTransHtml = m.boardProcedureSummary({
     balance: {
@@ -179,12 +196,73 @@ test('boardProcedureSummary renders 5 distinct balance indicators, post-transiti
   }, true);
   a.ok(postTransHtml.includes('13 dias transitórios sem consumo de limite'));
   a.ok(postTransHtml.includes('378 dias'));
-  a.ok(postTransHtml.includes('12 mês(es)'));
+  a.ok(postTransHtml.includes('12 meses'));
 
   const pendingHtml = m.boardProcedureSummary({
     balance: { state: 'PENDING_EVIDENCE', unit: 'MONTHS', reason: 'Evidência ausente.' },
     pending: [], latest: null
   }, true);
   a.ok(pendingHtml.includes('Evidência ausente.'));
-  a.ok(!pendingHtml.includes('0 mês(es)'));
+  a.ok(!pendingHtml.includes('0 meses'));
+});
+
+test('temporal states in Cuiaba distinguish future appointment, active, active with defined end, and ended', async () => {
+  const ten = await load('institutional-tenure');
+  const bh = await load('board-history');
+  const bc = await load('board-competencies');
+
+  // Scheduled future exit (2027-01-15)
+  const scheduled = { startDate: '2026-06-01', endDate: '2027-01-15', endDateReal: '2027-01-15', endKind: 'SCHEDULED', status: 'CURRENT' };
+  const sBefore = ten.resolveTenureTemporalState(scheduled, '2026-12-30T12:00:00-04:00');
+  a.equal(sBefore.state, 'CURRENT_ENDING');
+  a.equal(sBefore.badgeLabel, 'Em exercício · término definido');
+  a.equal(sBefore.endLabel, 'Término definido');
+
+  // Last inclusive day (2027-01-15 23:59 Cuiabá = 2027-01-16T03:59Z) -> still active with defined end!
+  const sLast = ten.resolveTenureTemporalState(scheduled, '2027-01-16T03:59:00Z');
+  a.equal(sLast.state, 'CURRENT_ENDING');
+  a.equal(sLast.badgeLabel, 'Em exercício · término definido');
+
+  // Next day (2027-01-16 00:00 Cuiabá = 2027-01-16T04:00Z) -> ended!
+  const sAfter = ten.resolveTenureTemporalState(scheduled, '2027-01-16T04:00:00Z');
+  a.equal(sAfter.state, 'ENDED');
+  a.equal(sAfter.badgeLabel, 'Encerrado');
+  a.equal(sAfter.endLabel, 'Término realizado');
+
+  // Future appointment
+  const fut = { startDate: '2027-02-01', endDate: '2027-05-18', endDateReal: null, endKind: 'PLANNED', status: 'FUTURE' };
+  const sFut = ten.resolveTenureTemporalState(fut, '2026-12-30T12:00:00-04:00');
+  a.equal(sFut.state, 'FUTURE');
+  a.equal(sFut.badgeLabel, 'Exercício previsto');
+  a.equal(sFut.endLabel, 'Término previsto');
+
+  // Render in boardHistoryDetail & board-competencies card
+  const detailHtml = bh.boardHistoryDetail({
+    id: '2026-2027', name: '3ª Diretoria', startDate: '2026-05-19', endDate: '2027-05-18', revision: 1, status: 'CURRENT',
+    slogan: null, presidents: [], directors: 2, advisors: 0, functions: [], terms: [], documents: [], issues: [], asOf: '2026-12-30T12:00:00-04:00',
+    occupations: [
+      { occupationId: 'O1', explicit: true, personId: 'P1', name: 'Saída Futura', roleKey: 'DIRETOR_COMUNICACAO', roleName: 'Diretoria de Comunicação', group: 'DIRETORIA', ...scheduled, segments: [] },
+      { occupationId: 'O2', explicit: true, personId: 'P2', name: 'Nomeação Futura', roleKey: 'DIRETOR_EXTENSAO', roleName: 'Diretoria de Extensão', group: 'DIRETORIA', ...fut, segments: [] }
+    ],
+    compositionChanges: [
+      { date: '2026-11-18', enactedDate: '2026-11-18', effectiveDate: '2027-03-01', resultingPeriod: { startDate: '2026-09-10', endDate: '2027-03-01' }, kind: 'EXTRAORDINARY_EXTENSION', label: 'Prorrogação extraordinária', roleName: 'Diretoria Administrativa', roleKey: 'DIRETOR_ADMINISTRATIVO', group: 'DIRETORIA', personName: 'Titular P5', source: 'PROCEDURE' },
+      { date: '2026-12-30', enactedDate: '2026-12-30', effectiveDate: '2027-01-15', resultingPeriod: { startDate: '2026-06-01', endDate: '2027-01-15' }, kind: 'VOLUNTARY_EXIT', label: 'Saída voluntária', roleName: 'Diretoria de Comunicação', roleKey: 'DIRETOR_COMUNICACAO', group: 'DIRETORIA', personName: 'Saída Futura', source: 'PROCEDURE' }
+    ]
+  });
+  a.ok(detailHtml.includes('Em exercício · término definido'));
+  a.ok(detailHtml.includes('Término definido'));
+  a.ok(detailHtml.includes('Exercício previsto'));
+  a.ok(detailHtml.includes('Efetivado em 18/11/2026 · Vigência resultante: 10/09/2026 a 01/03/2027'));
+  a.ok(detailHtml.includes('Efetivado em 30/12/2026 · Término definido para 15/01/2027'));
+
+  const cardsHtml = bh.boardHistoryCards({ schemaVersion: 'board-history-v1', validUntil: Date.now() + 60000, notice: 'Nota.', records: [{ id: 'B1', name: 'Gestão 1', startDate: '2025-05-19', endDate: '2026-05-18', revision: 1, status: 'ENDED', slogan: null, presidents: [], directors: 1, advisors: 0, functions: [], terms: [], documents: [], issues: [] }] });
+  a.ok(cardsHtml.includes('1 gestão'));
+  a.ok(!cardsHtml.includes('gestão(ões)'));
+
+  const compHtml = bc.renderBoardCompetencies({
+    schemaVersion: 'board-competencies-v1', asOf: '2026-12-30T16:00:00Z', validUntil: Date.now() + 60000, notice: 'Nota.',
+    items: [{ personId: 'P1', name: 'Saída Futura', roleKey: 'DIRETOR_COMUNICACAO', boardId: '2026-2027', startDate: '2026-06-01', endDate: '2027-01-15', endKind: 'SCHEDULED', tenure: { endDateReal: '2027-01-15', segments: [] }, duties: { source: 'Regimento', summary: 'Com', verified: true }, permissions: [] }]
+  });
+  a.ok(compHtml.includes('Em exercício · término definido'));
+  a.ok(compHtml.includes('Término definido'));
 });

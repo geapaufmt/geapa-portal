@@ -111,7 +111,8 @@
     },
     {
       "id": "pending-board-history-continuous-tenure",
-      "status": "READY_FOR_PROD_PROMOTION",
+      "status": "PUBLISHED",
+      "publishedAs": "2026.12.30.3",
       "originRepos": [
         "geapa-core",
         "geapa-portal"

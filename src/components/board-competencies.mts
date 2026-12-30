@@ -1,7 +1,7 @@
 import {queueProcedureContext,computeAdvisorSuggestedEndDate,renderRegularEnrollmentStatus,eligiblePeopleFor,type ProcedureContext,type ProcedureCatalog,type AttributionOption} from './board-procedures.mjs';
 import {boardHistoryCards,boardHistoryDetail,type BoardHistory,type BoardTransitionInfo,type HistoryFilter} from './board-history.mjs';
 import {esc,header,badge,statusBadge,statusToneFor,formatDateTimePtBr,detailFacts,detailSection,openDetailDialog,closeDetailDialog} from './design-system.mjs';
-import {type Tenure,type TenureDuration,type TenureTransitionMarker,formatTenureDuration,formatTenureEndLabel,renderTransitionNote} from './institutional-tenure.mjs';
+import {type Tenure,type TenureDuration,type TenureEndKind,type TenureTransitionMarker,formatTenureDuration,resolveTenureTemporalState,renderTransitionNote} from './institutional-tenure.mjs';
 import {restricted} from './admin-navigation.mjs';
 import {isManifestationBlockedResult,renderManifestationRestrictionNotice,watchManifestationRestoration} from './document-manifestations-dialog.mjs';
 import {resolvePermissionsClientFromHost,CAPABILITY_LABELS} from './permissions-client.mjs';
@@ -419,7 +419,7 @@ export function renderCoordRecoveryBanner(journal:CoordReplacementJournal,status
  return `<div class="geapa-preview-box geapa-coord-recovery-banner" role="status" aria-live="polite" data-coord-recovery-banner data-coord-board="${esc(journal.boardId)}"><strong>${esc(kind)} pendente de retomada</strong><p>${esc(statusMessage)}</p><div class="geapa-advisor-actions"><button type="button" class="primary-button compact-button" data-coord-resume>${esc(retryLabel||'Retomar substituição')}</button><button type="button" class="secondary-button compact-button" data-coord-dismiss>Descartar lembrete local</button></div></div>`;
 }
 type Advisor={functionId:string;personId:string;name:string;boardId:string;scopeKey:string;responsibleFunctionId:string|null;responsiblePersonId:string|null;startDate:string;endDate:string;maxEndDate?:string|null;purpose:string;duties:string;attributions:string[];activeGrantsCount:number;activeGrants?:AdvisorGrant[];contextualActions:string[]};
-type Office={procedureSummary?:ProcedureSummary|null;procedureActions?:(ProcedureContext&{label:string})[];personId:string;name:string;roleId?:string|null;roleKey:string;roleName?:string|null;scopeKey?:string|null;currentFunctionId?:string|null;boardId:string;startDate:string;endDate:string|null;endKind?:'PLANNED'|'REALIZED';duration?:TenureDuration|null;transition?:TenureTransitionMarker|null;tenure?:Tenure;status?:string;advisoryAllowed?:boolean;freeDismissalAllowed?:boolean;duties:{source:string;summary:string;verified:boolean};permissions:Permission[]};
+type Office={procedureSummary?:ProcedureSummary|null;procedureActions?:(ProcedureContext&{label:string})[];personId:string;name:string;roleId?:string|null;roleKey:string;roleName?:string|null;scopeKey?:string|null;currentFunctionId?:string|null;boardId:string;startDate:string;endDate:string|null;endKind?:TenureEndKind;duration?:TenureDuration|null;transition?:TenureTransitionMarker|null;tenure?:Tenure;status?:string;advisoryAllowed?:boolean;freeDismissalAllowed?:boolean;duties:{source:string;summary:string;verified:boolean};permissions:Permission[]};
 type BoardAction={id:string;label:string;enabled:boolean;reason:string;reasonCode:string|null;stage:'PROPOSAL'|'READ';condition:string;context?:ProcedureContext};
 type BoardActions={schemaVersion:'board-action-catalog-v1';validUntil:number;items:BoardAction[]};
 export type BoardCompetencies={schemaVersion:'board-competencies-v1';asOf:string;validUntil:number;items:Office[];advisors?:Advisor[];history?:BoardHistory|null;actionCatalog?:BoardActions;boardTransitions?:Record<string,BoardTransitionInfo>;notice:string};
@@ -520,49 +520,65 @@ export function boardSlots(data:BoardCompetencies):OfficeSlot[]{
  return slots;
 }
 function date(value:string|null):string{if(!value)return 'Não informado';const d=new Date(value.length===10?value+'T12:00:00-04:00':value);return Number.isNaN(d.getTime())?'Data não reconhecida':new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba'}).format(d);}
+const plural=(n:number,singular:string,pluralWord:string)=>`${n} ${Math.abs(n)===1?singular:pluralWord}`;
+const formatSpanPt=(s:CalendarSpan|undefined)=>{
+ if(!s||!Number.isFinite(s.months)||!Number.isFinite(s.residualDays))return 'Pendente de conferência';
+ return `${plural(s.months,'mês','meses')}${s.residualDays?` e ${plural(s.residualDays,'dia','dias')}`:''}`;
+};
 function situation(slot:OfficeSlot,asOf:string):string{
  const o=slot.offices[0];if(!o)return 'Sem ocupante informado';if(slot.offices.length>1)return 'Conferir registros';
- const explicit:Record<string,string>={VACANT:'Vago',PENDING_APPOINTMENT:'Nomeação pendente',ENDED:'Encerrado',ACTIVE:'Em exercício'};
- if(o.status)return explicit[o.status]||'Situação a conferir';
- const ref=new Intl.DateTimeFormat('en-CA',{timeZone:'America/Cuiaba',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date(asOf));
- if(o.endDate&&/^\d{4}-\d{2}-\d{2}$/.test(o.endDate)&&o.endDate<ref)return 'Encerrado';
- if(o.startDate&&/^\d{4}-\d{2}-\d{2}$/.test(o.startDate)&&o.startDate>ref)return 'Exercício previsto';
- return 'Em exercício'; // Canonical v1 reader resolves current functions; not an authorization check.
+ const explicit:Record<string,string>={VACANT:'Vago',PENDING_APPOINTMENT:'Nomeação pendente',ENDED:'Encerrado',ACTIVE:'Em exercício',FUTURE:'Exercício previsto'};
+ if(o.status&&o.status!=='ACTIVE')return explicit[o.status]||'Situação a conferir';
+ const temporal=resolveTenureTemporalState({
+  status:o.status,endKind:o.endKind||o.tenure?.endKind,startDate:o.startDate,endDate:o.endDate,endDateReal:o.tenure?.endDateReal
+ },asOf);
+ return temporal.badgeLabel;
 }
 const short=(s:string,max=136)=>s.length>max?s.slice(0,max-1).trimEnd()+'…':s;
 const permissionLabel=(p:Permission)=>p.label==='presentation material exception'?'Analisar exceção de material':p.label;
 export function boardProcedureSummary(value:ProcedureSummary|null|undefined,detail=false):string{
  if(!value)return '<p class="geapa-detail-note">Saldo e procedimentos dependem de consulta institucional autorizada.</p>';
- const b=value.balance,n=(v:number|undefined)=>typeof v==='number'&&Number.isFinite(v)?v.toLocaleString('pt-BR',{maximumFractionDigits:3}):'Não calculado';
- const spanText=(s:CalendarSpan|undefined)=>s&&Number.isFinite(s.months)&&Number.isFinite(s.residualDays)?`${s.months} mês(es)${s.residualDays?` e ${s.residualDays} dia(s)`:''}`:'Pendente de conferência';
+ const b=value.balance,fmtSem=(v:number|undefined)=>{
+  if(typeof v!=='number'||!Number.isFinite(v))return 'Não calculado';
+  return `${v.toLocaleString('pt-BR',{maximumFractionDigits:3})} ${Math.abs(v)===1?'semestre':'semestres'}`;
+ };
  const hasAccrued=b.accrued&&Number.isFinite(b.accrued.months)&&Number.isFinite(b.accrued.residualDays);
  const hasCommitted=b.committed&&Number.isFinite(b.committed.months)&&Number.isFinite(b.committed.residualDays);
  const balance=b.state==='CALCULATED'
   ?(b.unit==='MONTHS'
    ?(detail
     ?`<div class="geapa-balance-grid">`
-      +(hasAccrued?`<div class="geapa-balance-item"><span>Tempo computado até ${esc(date(b.asOf||null))}</span><strong>${esc(spanText(b.accrued))}</strong></div>`:'')
-      +(b.remainingOrdinaryAccrued?`<div class="geapa-balance-item"><span>Saldo ordinário nesta data</span><strong>${esc(spanText(b.remainingOrdinaryAccrued))}</strong></div>`:'')
-      +(hasCommitted?`<div class="geapa-balance-item"><span>Tempo comprometido (vigências assumidas)</span><strong>${esc(spanText(b.committed))}</strong></div>`:'')
-      +`<div class="geapa-balance-item"><span>Saldo ordinário após vigências</span><strong>${esc(spanText(b.ordinaryRemaining))}</strong></div>`
-      +(b.extraordinaryRemaining?`<div class="geapa-balance-item"><span>Saldo extraordinário (sujeito a deliberação)</span><strong>${esc(spanText(b.extraordinaryRemaining))}</strong></div>`:'')
-      +(b.transitionalDays&&b.transitionalDays>0&&b.historical?`<div class="geapa-balance-item"><span>Histórico total (inclui ${b.transitionalDays} dias transitórios sem consumo de limite)</span><strong>${esc(formatTenureDuration(b.historical))}</strong></div>`:'')
+      +(hasAccrued?`<div class="geapa-balance-item"><span>Tempo computado até ${esc(date(b.asOf||null))}</span><strong>${esc(formatSpanPt(b.accrued))}</strong></div>`:'')
+      +(b.remainingOrdinaryAccrued?`<div class="geapa-balance-item"><span>Saldo ordinário nesta data</span><strong>${esc(formatSpanPt(b.remainingOrdinaryAccrued))}</strong></div>`:'')
+      +(hasCommitted?`<div class="geapa-balance-item"><span>Tempo comprometido (vigências assumidas)</span><strong>${esc(formatSpanPt(b.committed))}</strong></div>`:'')
+      +`<div class="geapa-balance-item"><span>Saldo ordinário após vigências</span><strong>${esc(formatSpanPt(b.ordinaryRemaining))}</strong></div>`
+      +(b.extraordinaryRemaining?`<div class="geapa-balance-item"><span>Saldo extraordinário (sujeito a deliberação)</span><strong>${esc(formatSpanPt(b.extraordinaryRemaining))}</strong></div>`:'')
+      +(b.transitionalDays&&b.transitionalDays>0&&b.historical?`<div class="geapa-balance-item"><span>Histórico total (inclui ${esc(plural(b.transitionalDays,'dia transitório','dias transitórios'))} sem consumo de limite)</span><strong>${esc(formatTenureDuration(b.historical))}</strong></div>`:'')
      +`</div>`
      +`<p class="geapa-detail-note">${b.asOf?`Referência: ${esc(date(b.asOf))}. `:''}${esc(b.notice||'Saldo não constitui autorização.')}</p>`
-    :`<p>Saldo ordinário após vigências: <strong>${esc(spanText(b.ordinaryRemaining))}</strong></p>`+(hasAccrued?`<p class="geapa-detail-note">Computado até ${esc(date(b.asOf||null))}: ${esc(spanText(b.accrued))}</p>`:''))
-   :`<p>Saldo após as vigências documentadas: <strong>${esc(n(b.remainingAfterDocumentedTerms))} semestre(s)</strong></p>`)
+    :`<p>Saldo ordinário após vigências: <strong>${esc(formatSpanPt(b.ordinaryRemaining))}</strong></p>`+(hasAccrued?`<p class="geapa-detail-note">Computado até ${esc(date(b.asOf||null))}: ${esc(formatSpanPt(b.accrued))}</p>`:''))
+   :`<p>Saldo após as vigências documentadas: <strong>${esc(fmtSem(b.remainingAfterDocumentedTerms))}</strong></p>`)
   :`<p>${esc(b.reason||'Saldo documental pendente de conferência.')}</p>`;
  const states:Record<string,string>={OPEN:'Em deliberação',DRAFT:'Em preparação',CONSENT_PENDING:'Aguardando aceite',DEFENSE_PENDING:'Aguardando manifestação',APPROVED:'Aprovada',REJECTED:'Rejeitada',RECORDED:'Registrada',CANCELLED:'Cancelada',INSUFFICIENT_MANIFESTATIONS:'Manifestações insuficientes'};
- return balance+`<p>${value.pending.length} procedimento(s) pendente(s)</p>`+(detail&&b.state==='CALCULATED'&&b.unit!=='MONTHS'?`<p>Saldo acumulado até ${esc(date(b.asOf||null))}: ${esc(n(b.remainingAccrued))} semestre(s). ${esc(b.notice||'Saldo não constitui autorização.')}</p>`:'')+(value.latest?`<p>Último registro: ${esc(value.latest.title)} · ${esc(states[value.latest.state]||value.latest.state)} · ${value.latest.effect==='ENACTED'?'Efetivado':'Não efetivado'}</p>`:'<p>Nenhum procedimento informado nesta consulta.</p>')+(detail&&value.pending.length?'<ul>'+value.pending.map(p=>`<li>${esc(p.title)} · ${esc(states[p.state]||p.state)}</li>`).join('')+'</ul>':'');
+ const semNote=detail&&b.state==='CALCULATED'&&b.unit!=='MONTHS'?`<p>Saldo acumulado até ${esc(date(b.asOf||null))}: ${esc(fmtSem(b.remainingAccrued))}. ${esc(b.notice||'Saldo não constitui autorização.')}</p>`:'';
+ const hasAnyProc=value.pending.length>0||Boolean(value.latest);
+ const procHtml=hasAnyProc
+  ?(value.pending.length?`<p>${esc(plural(value.pending.length,'procedimento pendente','procedimentos pendentes'))}</p>`:'')
+   +(value.latest?`<p>Último registro: ${esc(value.latest.title)} · ${esc(states[value.latest.state]||value.latest.state)} · ${value.latest.effect==='ENACTED'?'Efetivado':'Não efetivado'}</p>`:'')
+   +(detail&&value.pending.length?'<ul>'+value.pending.map(p=>`<li>${esc(p.title)} · ${esc(states[p.state]||p.state)}</li>`).join('')+'</ul>':'')
+  :(detail?'<p class="geapa-detail-note">Nenhum procedimento pendente ou registrado para esta função.</p>':'');
+ return balance+semNote+procHtml;
 }
 function officeCard(slot:OfficeSlot,index:number,asOf:string):string{
  const state=situation(slot,asOf),o=slot.offices[0],multiple=slot.offices.length>1,all=slot.offices.flatMap(v=>v.permissions),enabled=all.filter(p=>p.status==='CONDITIONAL').length,disabled=all.length-enabled;
  const permissionSummary=!o?'Permissões não informadas':multiple?'Permissões separadas por registro':enabled+' '+(enabled===1?'permissão configurada':'permissões configuradas')+' no Portal';
- const endLbl=o?formatTenureEndLabel({endKind:o.endKind,endDateReal:o.tenure?.endDateReal,status:o.status}):'Término previsto';
+ const temporal=o?resolveTenureTemporalState({status:o.status,endKind:o.endKind||o.tenure?.endKind,startDate:o.startDate,endDate:o.endDate,endDateReal:o.tenure?.endDateReal},asOf):null;
+ const endLbl=temporal?temporal.endLabel:'Término previsto';
+ const tone=state==='Em exercício · término definido'?statusToneFor('PENDING','board'):statusToneFor(state,'board');
  const facts=o&&!multiple?detailFacts([['Gestão',o.boardId||'Não informada'],['Início',date(o.startDate)],[endLbl,date(o.endDate)]]):'';
  const trNote=o&&!multiple?renderTransitionNote(o.transition||o.tenure?.transition):'';
  const description=!o?'Nenhum ocupante foi informado pelo Core nesta consulta.':multiple?'Mais de um registro foi retornado para este cargo. Consulte os detalhes antes de interpretar sua situação.':o.duties.verified?short(o.duties.summary):'Atribuições específicas aguardam vinculação do ato institucional.';
- return `<article class="geapa-record geapa-board-card" data-board-office="${index}" aria-labelledby="board-office-${index}"><header class="geapa-record-head"><h3 id="board-office-${index}">${esc(slot.label)}</h3>${statusBadge(state,statusToneFor(state,'board'))}</header><p class="geapa-board-person">${esc(slot.offices.map(v=>v.name||'Nome não informado').join(' · ')||'Ocupante não informado')}</p>${facts}${trNote}${o&&!multiple?boardProcedureSummary(o.procedureSummary):''}<p class="geapa-board-duty">${esc(description)}</p><p class="geapa-board-source">${esc(o&&!multiple?o.duties.source||'Referência não informada':'Sem referência documental suficiente nesta consulta.')}</p><footer class="geapa-record-foot"><div><span>${esc(permissionSummary)}</span>${disabled&&!multiple?`<small>${disabled} ${disabled===1?'item não habilitado':'itens não habilitados'}</small>`:''}</div><button class="secondary-button" type="button" data-board-detail="${index}" aria-haspopup="dialog" aria-label="Ver permissões e detalhes: ${esc(slot.label)}">Ver permissões</button></footer></article>`;
+ return `<article class="geapa-record geapa-board-card" data-board-office="${index}" aria-labelledby="board-office-${index}"><header class="geapa-record-head"><h3 id="board-office-${index}">${esc(slot.label)}</h3>${statusBadge(state,tone)}</header><p class="geapa-board-person">${esc(slot.offices.map(v=>v.name||'Nome não informado').join(' · ')||'Ocupante não informado')}</p>${facts}${trNote}${o&&!multiple?boardProcedureSummary(o.procedureSummary):''}<p class="geapa-board-duty">${esc(description)}</p><p class="geapa-board-source">${esc(o&&!multiple?o.duties.source||'Referência não informada':'Sem referência documental suficiente nesta consulta.')}</p><footer class="geapa-record-foot"><div><span>${esc(permissionSummary)}</span>${disabled&&!multiple?`<small>${disabled} ${disabled===1?'item não habilitado':'itens não habilitados'}</small>`:''}</div><button class="secondary-button" type="button" data-board-detail="${index}" aria-haspopup="dialog" aria-label="Ver permissões e detalhes: ${esc(slot.label)}">Ver permissões</button></footer></article>`;
 }
 export function renderAdvisorCards(advisors:Advisor[]=[]):string{
  if(!advisors.length)return '';
@@ -572,7 +588,7 @@ export function renderAdvisorCards(advisors:Advisor[]=[]):string{
 export function renderBoardCompetencies(data:BoardCompetencies,tab:'offices'|'history'='offices'):string{
  const slots=boardSlots(data);
  if(tab==='history')return '<div class="geapa-pattern geapa-pattern-list">'+header('Vigências','Gestões, composição e documentação institucional.','<button type="button" data-board-refresh>Atualizar consulta</button>')+boardHistoryCards(data.history,historyFilter)+'</div>';
- const trNotes=Object.values(data.boardTransitions||{}).filter(tr=>tr.applicable&&!tr.applied).map(tr=>`<p class="geapa-board-notice geapa-transition-note"><strong>Término regimental da gestão em ${esc(date(tr.regimentalEndDate))}.</strong> O término documental vigente permanece em ${esc(date(tr.documentedBoardEndDate))}; a continuidade até ${esc(date(tr.regimentalEndDate))} depende da verificação de exercício regular em ${esc(date(tr.verificationDate))}.</p>`).join('');
+ const trNotes=Object.values(data.boardTransitions||{}).filter(tr=>tr.applicable&&!tr.applied).map(tr=>`<p class="geapa-board-notice geapa-transition-note"><strong>Referência regimental da gestão: término em ${esc(date(tr.regimentalEndDate))}.</strong> Término documental atualmente registrado: ${esc(date(tr.documentedBoardEndDate))} (data de verificação da continuidade), preservando términos individuais anteriores.</p>`).join('');
  return '<div class="geapa-pattern geapa-pattern-list">'+header('Vigências','Quem compõe a gestão e quais acessos estão configurados no Portal.',boardOptions(data))+trNotes+`<p class="geapa-board-notice">${esc(data.notice)}</p><p class="geapa-results">Consulta atualizada em ${esc(formatDateTimePtBr(data.asOf))}</p><div class="geapa-record-grid geapa-board-grid">${slots.slice(0,7).map((slot,i)=>officeCard(slot,i,data.asOf)).join('')}</div>`+(slots.length>7?`<h3 class="geapa-board-extra">Outros cargos informados pelo Core</h3><div class="geapa-record-grid geapa-board-grid">${slots.slice(7).map((slot,i)=>officeCard(slot,i+7,data.asOf)).join('')}</div>`:'')+renderAdvisorCards(data.advisors)+'</div>';
 }
 function permissionGroups(items:Permission[]):string{
@@ -584,7 +600,7 @@ export function renderBoardOfficeDetail(data:BoardCompetencies,index:number):str
  const slot=boardSlots(data)[index];if(!slot)return '';
  return `<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="board-dialog-title"><header class="modal-topbar"><div><p class="geapa-eyebrow">Diretoria e competências</p><h2 id="board-dialog-title">${esc(slot.label)}</h2></div><button type="button" data-admin-modal-close aria-label="Fechar detalhes do cargo">×</button></header>${slot.offices.length>1?'<p role="status" class="geapa-board-notice">Há mais de um registro para este cargo. Todos estão preservados abaixo; a interface não escolhe um ocupante por conta própria.</p>':''}${!slot.offices.length?detailSection('Situação do cargo','<p>Sem ocupante informado pelo Core nesta consulta. Essa ausência, por si só, não comprova vacância formal ou nomeação pendente.</p>'):slot.offices.map(o=>{
   const itemIdx=data.items.indexOf(o);
-  const endLbl=formatTenureEndLabel({endKind:o.endKind,endDateReal:o.tenure?.endDateReal,status:o.status});
+  const endLbl=resolveTenureTemporalState({status:o.status,endKind:o.endKind||o.tenure?.endKind,startDate:o.startDate,endDate:o.endDate,endDateReal:o.tenure?.endDateReal},data.asOf).endLabel;
   const dur=formatTenureDuration(o.duration||o.tenure?.duration);
   const facts:[string,string][]=[['Cargo',slot.key==='DIRETOR_FINANCEIRO'?'Diretor Financeiro':slot.label],['Gestão',o.boardId||'Não informada'],['Início',date(o.startDate)],[endLbl,date(o.endDate)],...(dur?[['Duração',dur] as [string,string]]:[])];
   return `<section class="geapa-board-occupant"><p class="geapa-board-person">${esc(o.name||'Nome não informado')}</p>${detailFacts(facts)}${renderTransitionNote(o.transition||o.tenure?.transition)}${detailSection('Permanência e procedimentos',boardProcedureSummary(o.procedureSummary,true))}${o.procedureActions?.length?detailSection('Procedimentos para esta função',o.procedureActions.map((a,i)=>`<button type="button" data-office-procedure="${i}" data-office-item-idx="${itemIdx}" data-office-person="${esc(o.personId)}" data-office-board="${esc(o.boardId)}" data-office-role="${esc(o.roleId||o.roleKey||'')}" data-office-fn="${esc(a.functionId||o.currentFunctionId||'')}">${esc(a.label)}</button>`).join('')):''}${detailSection('Atribuições institucionais',`<p>${esc(o.duties.summary)}</p><p class="geapa-board-source">${esc(o.duties.source)}</p>`)}${detailSection('Permissões técnicas do Portal',permissionGroups(o.permissions))}${detailSection('Observações documentais',`${o.duties.verified?'<p>A síntese acima possui referência documental vinculada pelo Core.</p>':'<p>Documento específico pendente de vinculação. Não é possível deduzir atribuições institucionais apenas pelas permissões técnicas.</p>'}${slot.key==='DIRETOR_FINANCEIRO'&&o.roleKey==='TESOUREIRO'?'<p>Diretoria Financeira é o rótulo de exibição. O registro canônico permanece TESOUREIRO, sem renomeação institucional.</p>':''}<p>Vínculo, função vigente, recurso, estado e precondições são revalidados em cada operação.</p>`)}</section>`;
@@ -1076,7 +1092,7 @@ if(typeof document!=='undefined'){
    queueProcedureContext(action);closeDialog();location.hash='/admin/gestao-institucional/governance';
    return;
   }
-  const hb=e.target.closest<HTMLElement>('[data-board-history-detail]'),hc=e.target.closest<HTMLElement>('[data-board-history-card]');if(hc&&current&&(hb||!e.target.closest('button,a,input,select,summary'))){if(current.validUntil<=Date.now())return;const b=current.history?.records.find(b=>b.id===hc.dataset.boardHistoryCard);if(b){closeDialog();const m=document.createElement('div');m.className='modal-backdrop';m.hidden=true;m.innerHTML=boardHistoryDetail(b);document.body.append(m);dialog=m;openDetailDialog(m,()=>{m.remove();if(dialog===m)dialog=undefined;});}return;}if(e.target.closest('[data-board-refresh]')){void load();return;}const button=e.target.closest<HTMLElement>('[data-board-detail]'),card=e.target.closest<HTMLElement>('[data-board-office]');if(!card?.closest('#placeholder-content')||(!button&&(e.target.closest('button,a,input,select,summary')||window.getSelection()?.toString())))return;const value=button?.dataset.boardDetail??card.dataset.boardOffice;if(value!==undefined&&/^\d+$/.test(value)){if(!button)card.querySelector<HTMLElement>('[data-board-detail]')?.focus();showDetails(Number(value));}
+  const hb=e.target.closest<HTMLElement>('[data-board-history-detail]'),hc=e.target.closest<HTMLElement>('[data-board-history-card]');if(hc&&current&&(hb||!e.target.closest('button,a,input,select,summary'))){if(current.validUntil<=Date.now())return;const b=current.history?.records.find(b=>b.id===hc.dataset.boardHistoryCard);if(b){closeDialog();const m=document.createElement('div');m.className='modal-backdrop';m.hidden=true;m.innerHTML=boardHistoryDetail(b,{asOf:current.history?.asOf||current.asOf});document.body.append(m);dialog=m;openDetailDialog(m,()=>{m.remove();if(dialog===m)dialog=undefined;});}return;}if(e.target.closest('[data-board-refresh]')){void load();return;}const button=e.target.closest<HTMLElement>('[data-board-detail]'),card=e.target.closest<HTMLElement>('[data-board-office]');if(!card?.closest('#placeholder-content')||(!button&&(e.target.closest('button,a,input,select,summary')||window.getSelection()?.toString())))return;const value=button?.dataset.boardDetail??card.dataset.boardOffice;if(value!==undefined&&/^\d+$/.test(value)){if(!button)card.querySelector<HTMLElement>('[data-board-detail]')?.focus();showDetails(Number(value));}
  });
  document.addEventListener('submit',e=>{
   if(!(e.target instanceof HTMLFormElement))return;

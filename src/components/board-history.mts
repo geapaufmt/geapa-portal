@@ -1,12 +1,12 @@
 import {esc,statusBadge,statusToneFor,formatDatePtBr,detailFacts,detailSection} from './design-system.mjs';
-import {formatTenureDuration,formatTenureEndLabel,renderTransitionNote,type TenureDuration,type TenureTransitionMarker} from './institutional-tenure.mjs';
+import {formatTenureDuration,resolveTenureTemporalState,renderTransitionNote,type TenureDuration,type TenureEndKind,type TenureTransitionMarker} from './institutional-tenure.mjs';
 export type HistoricalFunction={occupationId?:string;cancelled?:boolean;termId?:string|null;personId:string;name:string;functionId:string;linkId:string;roleId:string;roleName:string;roleKey:string;group:string;scopeKey?:string|null;startDate:string;endDate:string|null;endDatePlanned?:string|null;endDateReal?:string|null;revision:number};
-export type HistoricalOccupation={occupationId:string;explicit:boolean;sourceKind?:string;personId?:string;name?:string;roleId?:string;roleName?:string;roleKey?:string;group?:string;scopeKey?:string|null;startDate:string;endDate:string|null;endDatePlanned?:string|null;endDateReal?:string|null;endKind?:'PLANNED'|'REALIZED';duration?:TenureDuration|null;status?:string;hasTransitionalExtension?:boolean;transition?:TenureTransitionMarker|null;segmentIds?:string[];segments:HistoricalFunction[];cancelledSegments?:HistoricalFunction[]};
+export type HistoricalOccupation={occupationId:string;explicit:boolean;sourceKind?:string;personId?:string;name?:string;roleId?:string;roleName?:string;roleKey?:string;group?:string;scopeKey?:string|null;startDate:string;endDate:string|null;endDatePlanned?:string|null;endDateReal?:string|null;endKind?:TenureEndKind;duration?:TenureDuration|null;status?:string;hasTransitionalExtension?:boolean;transition?:TenureTransitionMarker|null;segmentIds?:string[];segments:HistoricalFunction[];cancelledSegments?:HistoricalFunction[]};
 export type BoardTransitionInfo={applicable:boolean;applied:boolean;documentedBoardEndDate:string;regimentalEndDate:string;verificationDate:string;transitionalWindowStart:string;transitionalWindowEnd:string;transitionalDays:number;countTransitionalDaysInLimit:boolean};
-export type CompositionChange={date:string;kind:string;label:string;roleName:string;roleKey:string;group:string;scopeKey?:string|null;personName?:string|null;source:'PROCEDURE'|'RECORD_DATE'};
-export type HistoricalBoard={occupations?:HistoricalOccupation[];id:string;name:string;startDate:string;endDate:string;revision:number;status:'PLANNED'|'ENDED'|'CURRENT';slogan:string|null;presidents:string[];directors:number;advisors:number;directorExercises?:number;advisorExercises?:number;totalExercises?:number;regimentoTransition?:BoardTransitionInfo|null;compositionChanges?:CompositionChange[];functions:HistoricalFunction[];terms:{associationId:string;id:string;name:string;startDate:string;endDate:string}[];documents:{kind:string;label:string;url:string;sha256:string}[];issues:string[]};
-export type BoardHistory={schemaVersion:'board-history-v1';validUntil:number;records:HistoricalBoard[];notice:string};
-export type BoardHistoryRenderOptions={showTechnicalAudit?:boolean};
+export type CompositionChange={date:string;enactedDate?:string|null;effectiveDate?:string|null;resultingPeriod?:{startDate?:string|null;endDate?:string|null}|null;kind:string;label:string;roleName:string;roleKey:string;group:string;scopeKey?:string|null;personName?:string|null;source:'PROCEDURE'|'RECORD_DATE'};
+export type HistoricalBoard={asOf?:string;occupations?:HistoricalOccupation[];id:string;name:string;startDate:string;endDate:string;revision:number;status:'PLANNED'|'ENDED'|'CURRENT';slogan:string|null;presidents:string[];directors:number;advisors:number;directorExercises?:number;advisorExercises?:number;totalExercises?:number;regimentoTransition?:BoardTransitionInfo|null;compositionChanges?:CompositionChange[];functions:HistoricalFunction[];terms:{associationId:string;id:string;name:string;startDate:string;endDate:string}[];documents:{kind:string;label:string;url:string;sha256:string}[];issues:string[]};
+export type BoardHistory={schemaVersion:'board-history-v1';asOf?:string;validUntil:number;records:HistoricalBoard[];notice:string};
+export type BoardHistoryRenderOptions={showTechnicalAudit?:boolean;asOf?:string|number|null|undefined};
 const states:Record<string,string>={PLANNED:'Planejada',ENDED:'Encerrada',CURRENT:'Em exercício'};
 const date=(s:string|null)=>formatDatePtBr(s,'Não documentado');
 const roleOrder=['PRESIDENTE','VICE_PRESIDENTE','DIRETOR_ADMINISTRATIVO','SECRETARIO_GERAL','SECRETARIO_EXECUTIVO','DIRETOR_RECURSOS_HUMANOS','DIRETOR_FINANCEIRO','TESOUREIRO','DIRETOR_COMUNICACAO','DIRETOR_EXTENSAO','DIRETOR_EVENTOS','DIRETOR_TEMPORARIO'];
@@ -65,34 +65,34 @@ function countLabel(n:number,singular:string,plural:string):string{
 export function boardHistoryCards(data:BoardHistory|null|undefined,filter:HistoryFilter={query:'',state:''}):string{
  if(!data)return '<p role="status">O histórico ainda não está disponível nesta autorização. A consulta de cargos permanece preservada.</p>';
  const filtered=filterBoardHistory(data.records,filter);
- return `<p class="geapa-board-notice">${esc(data.notice)}</p><div class="geapa-list-toolbar geapa-list-toolbar-box"><label>Buscar gestão<input type="search" data-board-history-query value="${esc(filter.query)}"></label><label>Situação<select data-board-history-state>${[["","Todas"],["CURRENT","Em exercício"],["ENDED","Encerrada"],["PLANNED","Planejada"]].map(([value,label])=>'<option value="'+value+'"'+(filter.state===value?' selected':'')+'>'+label+'</option>').join('')}</select></label><button type="button" data-board-history-clear>Limpar filtros</button></div><div data-board-history-results><p class="geapa-results" role="status">${filtered.length} gestão(ões)</p><div class="geapa-record-grid">${filtered.map(b=>{
+ return `<p class="geapa-board-notice">${esc(data.notice)}</p><div class="geapa-list-toolbar geapa-list-toolbar-box"><label>Buscar gestão<input type="search" data-board-history-query value="${esc(filter.query)}"></label><label>Situação<select data-board-history-state>${[["","Todas"],["CURRENT","Em exercício"],["ENDED","Encerrada"],["PLANNED","Planejada"]].map(([value,label])=>'<option value="'+value+'"'+(filter.state===value?' selected':'')+'>'+label+'</option>').join('')}</select></label><button type="button" data-board-history-clear>Limpar filtros</button></div><div data-board-history-results><p class="geapa-results" role="status">${esc(countLabel(filtered.length,'gestão','gestões'))}</p><div class="geapa-record-grid">${filtered.map(b=>{
   const occs=normalizedOccupations(b);
   const dirEx=typeof b.directorExercises==='number'?b.directorExercises:occs.filter(o=>o.group==='DIRETORIA').length;
   const advEx=typeof b.advisorExercises==='number'?b.advisorExercises:occs.filter(o=>o.group==='ASSESSORIA').length;
   const tr=b.regimentoTransition;
-  const regLine=tr?.applicable?`<p class="geapa-detail-note">Término regimental da gestão em ${esc(date(tr.regimentalEndDate))}.</p>`:'';
-  return `<article class="geapa-record geapa-board-card geapa-board-history-card" data-board-history-card="${esc(b.id)}"><header class="geapa-record-head"><h3>${esc(b.name)}</h3>${statusBadge(states[b.status]||b.status,statusToneFor(b.status,'board'))}</header><p>${esc(date(b.startDate))} a ${esc(date(b.endDate))}</p>${regLine}${b.slogan?`<p>${esc(b.slogan)}</p>`:''}<p>Presidência: ${esc(b.presidents.join('; ')||'Não documentada')}</p><p>${esc(countLabel(b.directors,'diretor','diretores'))} (${esc(countLabel(dirEx,'exercício','exercícios'))}) · ${esc(countLabel(b.advisors,'assessor','assessores'))}${advEx!==b.advisors?' ('+esc(countLabel(advEx,'exercício','exercícios'))+')':''}</p><button type="button" class="secondary-button" data-board-history-detail="${esc(b.id)}" aria-haspopup="dialog">Consultar gestão</button></article>`;
+  const periodLine=tr?.applicable&&!tr.applied
+   ?`<p>Período regimental: ${esc(date(b.startDate))} a ${esc(date(tr.regimentalEndDate))}</p><p class="geapa-detail-note">Término documental registrado: ${esc(date(tr.documentedBoardEndDate))} (verificação de continuidade).</p>`
+   :`<p>${esc(date(b.startDate))} a ${esc(date(b.endDate))}</p>`;
+  return `<article class="geapa-record geapa-board-card geapa-board-history-card" data-board-history-card="${esc(b.id)}"><header class="geapa-record-head"><h3>${esc(b.name)}</h3>${statusBadge(states[b.status]||b.status,statusToneFor(b.status,'board'))}</header>${periodLine}${b.slogan?`<p>${esc(b.slogan)}</p>`:''}<p>Presidência: ${esc(b.presidents.join('; ')||'Não documentada')}</p><p>${esc(countLabel(b.directors,'diretor','diretores'))} (${esc(countLabel(dirEx,'exercício','exercícios'))}) · ${esc(countLabel(b.advisors,'assessor','assessores'))}${advEx!==b.advisors?' ('+esc(countLabel(advEx,'exercício','exercícios'))+')':''}</p><button type="button" class="secondary-button" data-board-history-detail="${esc(b.id)}" aria-haspopup="dialog">Consultar gestão</button></article>`;
  }).join('')}</div></div>`;
 }
 function renderExerciseCard(o:HistoricalOccupation,b:HistoricalBoard,options:BoardHistoryRenderOptions):string{
  const roleLabel=fallbackRoleLabel(o.roleKey||'',o.roleName);
- const endLabel=formatTenureEndLabel({endKind:o.endKind,endDateReal:o.endDateReal,status:o.status||(b.status==='ENDED'?'ENDED':undefined)});
+ const temporal=resolveTenureTemporalState({
+  status:o.status,endKind:o.endKind,startDate:o.startDate,endDate:o.endDate,endDateReal:o.endDateReal,boardStatus:b.status
+ },options.asOf||b.asOf);
  const dur=formatTenureDuration(o.duration);
  const facts:[string,string][]=[
   ['Cargo histórico',roleLabel],
   ['Início',date(o.startDate)],
-  [endLabel,date(o.endDate)],
+  [temporal.endLabel,date(o.endDate)],
   ...(dur?[['Duração',dur] as [string,string]]:[])
  ];
  const showAudit=options.showTechnicalAudit===true;
  const auditBlock=showAudit
   ?`<details class="geapa-tenure-segments"><summary>Referências técnicas (${o.segments.length})</summary>${o.explicit?`<p class="geapa-detail-note">Ocupação contínua: ${esc(o.occupationId)}</p>`:''}${o.segments.map(s=>`<p>${esc(s.functionId)}${s.linkId?' · '+esc(s.linkId):''} · ${esc(s.termId||'Sem termo semestral')} · ${esc(date(s.startDate))} a ${esc(date(s.endDate))} · rev. ${s.revision}${s.cancelled?' · Cancelado antes do exercício':''}</p>`).join('')}</details>`
   :'';
- const isEnded=o.endKind==='REALIZED'||o.status==='ENDED'||b.status==='ENDED';
- const isFuture=!isEnded&&(o.status==='FUTURE'||b.status==='PLANNED');
- const exStatus=isEnded?'ENDED':isFuture?'PLANNED':'CURRENT';
- const exLabel=isEnded?'Encerrado':isFuture?'Previsto':'Em exercício';
- return `<article class="geapa-record geapa-history-exercise-card"><header class="geapa-record-head"><h4>${esc(o.name||'Não informado')}</h4>${statusBadge(exLabel,statusToneFor(exStatus,'board'))}</header>${detailFacts(facts)}${renderTransitionNote(o.transition)}${auditBlock}</article>`;
+ return `<article class="geapa-record geapa-history-exercise-card"><header class="geapa-record-head"><h4>${esc(o.name||'Não informado')}</h4>${statusBadge(temporal.badgeLabel,temporal.badgeTone)}</header>${detailFacts(facts)}${renderTransitionNote(o.transition)}${auditBlock}</article>`;
 }
 function renderAdvisorsByArea(advisors:HistoricalOccupation[],b:HistoricalBoard,options:BoardHistoryRenderOptions):string{
  if(!advisors.length)return '<p>Nenhuma assessoria registrada nesta gestão.</p>';
@@ -108,9 +108,31 @@ function renderAdvisorsByArea(advisors:HistoricalOccupation[],b:HistoricalBoard,
   return `<section class="geapa-history-area-group"><h4>${esc(title)}</h4><div class="geapa-record-grid geapa-history-exercise-grid">${rows.map(o=>renderExerciseCard(o,b,options)).join('')}</div></section>`;
  }).join('');
 }
+function formatCompositionDetail(c:CompositionChange):string{
+ const isExt=c.kind==='ORDINARY_EXTENSION'||c.kind==='EXTRAORDINARY_EXTENSION';
+ const period=c.resultingPeriod;
+ const periodTxt=period?.startDate&&period?.endDate
+  ?`Vigência resultante: ${date(period.startDate)} a ${date(period.endDate)}`
+  :(period?.endDate?`Novo término: ${date(period.endDate)}`:'');
+ const parts:string[]=[];
+ if(c.source==='PROCEDURE'&&c.enactedDate)parts.push(`Efetivado em ${date(c.enactedDate)}`);
+ if(isExt){
+  if(periodTxt)parts.push(periodTxt);
+  else if(c.effectiveDate)parts.push(`Novo término: ${date(c.effectiveDate)}`);
+ }else if(c.source==='PROCEDURE'&&c.effectiveDate&&c.effectiveDate!==c.enactedDate){
+  parts.push(`${c.kind==='VOLUNTARY_EXIT'||c.kind==='ADMINISTRATIVE_DISMISSAL'||c.kind==='ADVISOR_END'?'Término definido para':'Início em'} ${date(c.effectiveDate)}`);
+ }else if(c.source==='RECORD_DATE'&&periodTxt&&c.kind!=='ENTRY'&&c.kind!=='EXIT'&&c.kind!=='SCHEDULED_EXIT'){
+  parts.push(periodTxt);
+ }
+ return parts.length?`<span class="geapa-detail-note">${esc(parts.join(' · '))}</span>`:'';
+}
 function renderCompositionChanges(changes:CompositionChange[]|undefined):string{
  if(!changes||!changes.length)return '<p>Nenhuma alteração de composição comprovada além dos registros da própria gestão.</p>';
- return `<ul class="geapa-history-changes-list">${changes.map(c=>`<li><span class="geapa-history-change-date">${esc(date(c.date))}</span> <strong>${esc(c.label)}</strong> · ${esc(fallbackRoleLabel(c.roleKey,c.roleName))}${c.personName?` — ${esc(c.personName)}`:''}</li>`).join('')}</ul>`;
+ return `<ul class="geapa-history-changes-list">${changes.map(c=>{
+  const primaryDate=c.source==='PROCEDURE'?(c.enactedDate||c.effectiveDate||c.date):(c.effectiveDate||c.date);
+  const detail=formatCompositionDetail(c);
+  return `<li><span class="geapa-history-change-date">${esc(date(primaryDate))}</span> <strong>${esc(c.label)}</strong> · ${esc(fallbackRoleLabel(c.roleKey,c.roleName))}${c.personName?` — ${esc(c.personName)}`:''}${detail?' '+detail:''}</li>`;
+ }).join('')}</ul>`;
 }
 export function boardHistoryDetail(b:HistoricalBoard,options:BoardHistoryRenderOptions={}):string{
  const occs=normalizedOccupations(b);
@@ -122,15 +144,19 @@ export function boardHistoryDetail(b:HistoricalBoard,options:BoardHistoryRenderO
  const generalFacts:[string,string][]=[
   ['Gestão',b.name],
   ['Situação',states[b.status]||b.status],
-  ['Período institucional',`${date(b.startDate)} a ${date(b.endDate)}`],
-  ...(tr?.applicable?[['Término regimental da gestão',date(tr.regimentalEndDate)] as [string,string]]:[]),
+  ...(tr?.applicable
+   ?[
+     ['Período regimental',`${date(b.startDate)} a ${date(tr.regimentalEndDate)}`] as [string,string],
+     ...(!tr.applied?[['Término documental registrado',`${date(tr.documentedBoardEndDate)} (data de verificação da continuidade)`] as [string,string]]:[])
+    ]
+   :[['Período institucional',`${date(b.startDate)} a ${date(b.endDate)}`] as [string,string]]),
   ['Presidência',b.presidents.join('; ')||'Não documentada'],
   ['Diretoria',`${countLabel(b.directors,'pessoa','pessoas')} · ${countLabel(dirEx,'exercício','exercícios')}`],
   ['Assessorias',`${countLabel(b.advisors,'pessoa','pessoas')} · ${countLabel(advEx,'exercício','exercícios')}`],
   ...(b.slogan?[['Lema',b.slogan] as [string,string]]:[])
  ];
  const transitionBanner=tr?.applicable&&!tr.applied
-  ?`<p class="geapa-detail-note geapa-transition-note"><strong>Término regimental da gestão em ${esc(date(tr.regimentalEndDate))}.</strong> O término documental vigente permanece em ${esc(date(tr.documentedBoardEndDate))}; a continuidade individual de 19/05 a 31/05/2027 depende da verificação de exercício regular em ${esc(date(tr.verificationDate))}.</p>`
+  ?`<p class="geapa-detail-note geapa-transition-note">Continuidade de 19/05 a 31/05/2027 condicionada à verificação de exercício regular em ${esc(date(tr.verificationDate))}, preservando términos individuais anteriores já definidos.</p>`
   :(tr?.applicable&&tr.applied
    ?`<p class="geapa-detail-note">Transição regimental aplicada conforme art. 43 (período de 19/05 a 31/05/2027 registrado sem consumo dos limites individuais de 18 e 6 meses).</p>`
    :'');
