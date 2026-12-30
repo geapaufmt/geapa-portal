@@ -26,134 +26,114 @@ function withDomGlobals(dom, fn) {
     });
 }
 
-test('public/changelog.json keeps canonical entries descending without invented history or sensitive data', () => {
+const {
+  validateChangelogManifest,
+  validatePendingNotes,
+  evaluatePrEditorialCompliance,
+  evaluatePreProdReadiness
+} = require('../scripts/check-editorial-governance.cjs');
+
+const HISTORICAL_BASELINE = [
+  ['2026.12.29.1', '2026-12-29'],
+  ['2026.12.25.2', '2026-12-25'],
+  ['2026.12.25.1', '2026-12-25'],
+  ['2026.12.19.2', '2026-12-19'],
+  ['2026.12.19.1', '2026-12-19'],
+  ['2026.12.18.1', '2026-12-18'],
+  ['2026.12.15.1', '2026-12-15'],
+  ['2026.12.14.1', '2026-12-14'],
+  ['2026.12.12.1', '2026-12-12'],
+  ['2026.12.11.1', '2026-12-11'],
+  ['2026.12.09.2', '2026-12-09'],
+  ['2026.12.09.1', '2026-12-09'],
+  ['2026.12.07.2', '2026-12-07'],
+  ['2026.12.07.1', '2026-12-07'],
+  ['2026.12.06.4', '2026-12-06'],
+  ['2026.12.06.2', '2026-12-06'],
+  ['2026.12.06.1', '2026-12-06'],
+  ['2026.12.05.1', '2026-12-05'],
+  ['2026.12.04.1', '2026-12-04'],
+  ['2026.12.02.1', '2026-12-02'],
+  ['2026.12.02', '2026-12-02']
+];
+
+test('public/changelog.json passes integrity, ordering, uniqueness, anti-leak and historical baseline checks', () => {
   const raw = JSON.parse(read('public/changelog.json'));
-  assert.equal(raw.schemaVersion, 1);
-  assert.equal(raw.currentEditorialId, '2026.12.25.1');
-  assert.equal(raw.updates.length, 18);
+  const result = validateChangelogManifest(raw);
+  assert.equal(result.ok, true, result.errors.join('\n'));
+  assert.equal(raw.currentEditorialId, raw.updates[0].id);
 
-  const minutesV2Release = raw.updates[0];
-  assert.equal(minutesV2Release.id, '2026.12.25.1');
-  assert.equal(minutesV2Release.releaseRef, '2026.12.25.1');
-  assert.equal(minutesV2Release.publishedDate, '2026-12-25');
-  assert.equal(minutesV2Release.categories.design.items.length, 2);
-  assert.equal(minutesV2Release.categories.functional.items.length, 3);
-  assert.equal(minutesV2Release.categories.technical.items.length, 1);
+  // Protect historical entries from accidental deletion or date mutation without freezing future growth.
+  const byId = new Map(raw.updates.map((u) => [u.id, u]));
+  for (const [id, publishedDate] of HISTORICAL_BASELINE) {
+    const entry = byId.get(id);
+    assert(entry, `Historical changelog entry ${id} must be preserved`);
+    assert.equal(entry.publishedDate, publishedDate, `Historical entry ${id} publishedDate changed`);
+    assert.equal(entry.releaseRef, id, `Historical entry ${id} releaseRef changed`);
+  }
 
-  const minutesRelease = raw.updates[1];
-  assert.equal(minutesRelease.id, '2026.12.19.1');
-  assert.equal(minutesRelease.releaseRef, '2026.12.19.1');
-  assert.equal(minutesRelease.publishedDate, '2026-12-19');
-  assert.equal(minutesRelease.title, 'Gestão simplificada de atas, anexos e links do Google Drive');
-  assert.equal(minutesRelease.categories.design.items.length, 2);
-  assert.equal(minutesRelease.categories.functional.items.length, 2);
-  assert.equal(minutesRelease.categories.technical.items.length, 1);
-
-  const settingsRelease = raw.updates[2];
-  assert.equal(settingsRelease.id, '2026.12.18.1');
-  assert.equal(settingsRelease.releaseRef, '2026.12.18.1');
-  assert.equal(settingsRelease.publishedDate, '2026-12-18');
-  assert.equal(settingsRelease.title, 'Configurações e novo modo escuro no Portal GEAPA');
-  assert.equal(settingsRelease.categories.design.items.length, 1);
-  assert.equal(settingsRelease.categories.functional.items.length, 1);
-
-  const closure3abRelease = raw.updates[3];
-  assert.equal(closure3abRelease.id, '2026.12.15.1');
-  assert.equal(closure3abRelease.releaseRef, '2026.12.15.1');
-  assert.equal(closure3abRelease.publishedDate, '2026-12-15');
-
-  const closure2bcdRelease = raw.updates[4];
-  assert.equal(closure2bcdRelease.id, '2026.12.14.1');
-  assert.equal(closure2bcdRelease.releaseRef, '2026.12.14.1');
-  assert.equal(closure2bcdRelease.publishedDate, '2026-12-14');
-
-  const dirFixRelease = raw.updates[5];
-  assert.equal(dirFixRelease.id, '2026.12.12.1');
-  assert.equal(dirFixRelease.releaseRef, '2026.12.12.1');
-  assert.equal(dirFixRelease.publishedDate, '2026-12-12');
-
-  const peopleGovRelease = raw.updates[6];
-  assert.equal(peopleGovRelease.id, '2026.12.11.1');
-  assert.equal(peopleGovRelease.releaseRef, '2026.12.11.1');
-  assert.equal(peopleGovRelease.publishedDate, '2026-12-11');
-
-  const estabilizacaoRelease = raw.updates[7];
-  assert.equal(estabilizacaoRelease.id, '2026.12.09.2');
-  assert.equal(estabilizacaoRelease.releaseRef, '2026.12.09.2');
-  assert.equal(estabilizacaoRelease.publishedDate, '2026-12-09');
-
-  const consolidacaoRelease = raw.updates[8];
-  assert.equal(consolidacaoRelease.id, '2026.12.09.1');
-  assert.equal(consolidacaoRelease.releaseRef, '2026.12.09.1');
-  assert.equal(consolidacaoRelease.publishedDate, '2026-12-09');
-
-  const onda1rRelease = raw.updates[9];
-  assert.equal(onda1rRelease.id, '2026.12.07.2');
-  assert.equal(onda1rRelease.releaseRef, '2026.12.07.2');
-  assert.equal(onda1rRelease.publishedDate, '2026-12-07');
-
-  const onda0rRelease = raw.updates[10];
-  assert.equal(onda0rRelease.id, '2026.12.07.1');
-  assert.equal(onda0rRelease.releaseRef, '2026.12.07.1');
-  assert.equal(onda0rRelease.publishedDate, '2026-12-07');
-
-  const regularizeHotfixRelease = raw.updates[11];
-  assert.equal(regularizeHotfixRelease.id, '2026.12.06.4');
-  assert.equal(regularizeHotfixRelease.releaseRef, '2026.12.06.4');
-  assert.equal(regularizeHotfixRelease.publishedDate, '2026-12-06');
-
-  const onda1Release = raw.updates[12];
-  assert.equal(onda1Release.id, '2026.12.06.2');
-  assert.equal(onda1Release.releaseRef, '2026.12.06.2');
-  assert.equal(onda1Release.publishedDate, '2026-12-06');
-
-  const mediaRelease = raw.updates[13];
-  assert.equal(mediaRelease.id, '2026.12.06.1');
-  assert.equal(mediaRelease.releaseRef, '2026.12.06.1');
-  assert.equal(mediaRelease.publishedDate, '2026-12-06');
-
-  const rhRelease = raw.updates[14];
-  assert.equal(rhRelease.id, '2026.12.05.1');
-  assert.equal(rhRelease.releaseRef, '2026.12.05.1');
-  assert.equal(rhRelease.publishedDate, '2026-12-05');
-
-  const actRelease = raw.updates[15];
-  assert.equal(actRelease.id, '2026.12.04.1');
-  assert.equal(actRelease.releaseRef, '2026.12.04.1');
-  assert.equal(actRelease.publishedDate, '2026-12-04');
-  assert.equal(actRelease.title, 'Gestão de atividades mais simples e flexível');
-
-  const latest = raw.updates[16];
-  assert.equal(latest.id, '2026.12.02.1');
-  assert.equal(latest.releaseRef, '2026.12.02.1');
-  assert.equal(latest.publishedDate, '2026-12-02');
-  assert.equal(latest.title, 'Aprimoramento da gestão e regularização de apresentações');
-
-  const entry = raw.updates[17];
-  assert.equal(entry.id, '2026.12.02');
-  assert.equal(entry.releaseRef, '2026.12.02');
-  assert.equal(entry.publishedDate, '2026-12-02');
-  assert.equal(entry.title, 'Modernização do Portal GEAPA');
-  assert.equal(entry.categories.design.items.length, 7);
-  assert.equal(entry.categories.functional.items.length, 5);
-  assert.equal(entry.categories.technical.items.length, 5);
-
-  const rawText = read('public/changelog.json');
-  assert(!/apiKey|Bearer|@gmail\.com|@ufmt|geapacommand|firestore/i.test(rawText));
+  // Ensure pending staged notes exist, pass hygiene checks, and remain outside public/
+  const pendingDoc = JSON.parse(read('docs/editorial/pending-release-notes.json'));
+  const pendingCheck = validatePendingNotes(pendingDoc);
+  assert.equal(pendingCheck.ok, true, pendingCheck.errors.join('\n'));
+  assert(pendingDoc.pending.length >= 1);
+  assert.equal(fs.existsSync(path.join(ROOT, 'public/pending-release-notes.json')), false);
 });
 
-test('Build emits /changelog.json, editorialReleaseId metadata and keeps SW static cache HTML/changelog free', () => {
+test('editorial governance enforces PR compliance rules and pre-PROD promotion gate', () => {
+  assert.equal(evaluatePrEditorialCompliance({ changedFiles: ['README.md', 'tests/foo.test.cjs'], prBody: '' }).mode, 'NO_USER_FACING_CHANGES');
+  assert.equal(evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts', 'public/changelog.json'], prBody: '' }).mode, 'CHANGELOG_UPDATED');
+  assert.equal(evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts'], prBody: 'Editorial-Impact: none — Ajuste interno de tipagem sem mudança visual.' }).mode, 'NO_IMPACT_JUSTIFIED');
+  assert.equal(evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts'], prBody: 'Impacto-Editorial: nenhum — Refatoração interna de módulo auxiliar.' }).mode, 'NO_IMPACT_JUSTIFIED');
+  assert.equal(evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts'], prBody: 'Editorial-Pending: pending-board-procedures-reform', pendingIds: ['pending-board-procedures-reform'] }).mode, 'PENDING_NOTE_REFERENCED');
+  assert.equal(evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts', 'docs/editorial/pending-release-notes.json'], prBody: '' }).mode, 'PENDING_NOTES_UPDATED');
+
+  const rejected = evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts'], prBody: 'Pequena mudança', pendingIds: ['pending-a'] });
+  assert.equal(rejected.ok, false);
+  assert.equal(rejected.mode, 'MISSING_EDITORIAL_DECLARATION');
+
+  const shortReason = evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts'], prBody: 'Editorial-Impact: none — curto' });
+  assert.equal(shortReason.ok, false);
+
+  const unknownPending = evaluatePrEditorialCompliance({ changedFiles: ['src/components/foo.mts'], prBody: 'Editorial-Pending: nonexistent-id', pendingIds: ['pending-a'] });
+  assert.equal(unknownPending.ok, false);
+
+  const badPreProd = evaluatePreProdReadiness({
+    schemaVersion: 1,
+    pending: [
+      { id: 'pending-ready', status: 'READY_FOR_PROD_PROMOTION', originRepos: ['geapa-portal'], activationGate: 'Promover antes de publicar em PROD.', draft: { title: 'Nota pronta', summary: 'Descrição institucional pronta para publicação.', categories: { functional: { label: 'Melhorias funcionais', items: ['Nova funcionalidade pronta.'] } } } }
+    ]
+  });
+  assert.equal(badPreProd.ok, false);
+  assert.deepEqual(badPreProd.readyToPromote, ['pending-ready']);
+
+  const okPreProd = evaluatePreProdReadiness({
+    schemaVersion: 1,
+    pending: [
+      { id: 'pending-gated', status: 'GATED_BY_CONTROL', originRepos: ['geapa-core'], activationGate: 'Aguarda habilitação controlada em produção.', draft: { title: 'Nota pendente', summary: 'Descrição institucional aguardando habilitação.', categories: { functional: { label: 'Melhorias funcionais', items: ['Funcionalidade em piloto fechado.'] } } } }
+    ]
+  });
+  assert.equal(okPreProd.ok, true);
+  assert.deepEqual(okPreProd.gated, ['pending-gated']);
+});
+
+test('Build emits /changelog.json, matches currentEditorialId dynamically, excludes pending notes and keeps SW cache clean', () => {
+  const sourceChangelog = JSON.parse(read('public/changelog.json'));
+  const expectedEditorialId = sourceChangelog.currentEditorialId;
+  assert(expectedEditorialId, 'currentEditorialId must be set');
+
   for (const env of ['dev', 'prod']) {
     const versionMeta = JSON.parse(read(`dist/${env}/release-version.json`));
-    assert.equal(versionMeta.editorialReleaseId, '2026.12.25.1');
+    assert.equal(versionMeta.editorialReleaseId, expectedEditorialId);
 
     const builtChangelog = JSON.parse(read(`dist/${env}/changelog.json`));
-    assert.equal(builtChangelog.currentEditorialId, '2026.12.25.1');
+    assert.deepEqual(builtChangelog, sourceChangelog);
     assert(fs.existsSync(path.join(ROOT, 'dist', env, 'assets/act-ui/changelog-viewer.mjs')));
+    assert.equal(fs.existsSync(path.join(ROOT, 'dist', env, 'pending-release-notes.json')), false);
 
     for (const htmlRel of [`dist/${env}/index.html`, `dist/${env}/membros.html`]) {
       const html = read(htmlRel);
-      assert(html.includes('<meta name="geapa-editorial-release" content="2026.12.25.1">'), `${htmlRel} missing editorial meta`);
+      assert(html.includes(`<meta name="geapa-editorial-release" content="${expectedEditorialId}">`), `${htmlRel} missing editorial meta ${expectedEditorialId}`);
     }
 
     const sw = read(`dist/${env}/service-worker.js`);
@@ -168,6 +148,7 @@ test('Build emits /changelog.json, editorialReleaseId metadata and keeps SW stat
 
   const dsCss = read('src/styles/design-system.css');
   assert(dsCss.includes('.geapa-changelog-modal'));
+  assert(dsCss.includes('z-index: calc(var(--geapa-z-toast) + 10)'));
   assert(dsCss.includes('.geapa-update-whats-new'));
   assert(dsCss.includes('@media (max-width: 700px)'));
 });
@@ -438,6 +419,55 @@ test('PWA updater preserves idle auto-reload with editorial notes, shows "O que 
         const banner = dom.window.document.getElementById(updater.UPDATE_BANNER_ID);
         assert.equal(banner.hidden, false);
         assert.equal(banner.querySelector('[data-pwa-whats-new]'), null);
+      } finally {
+        ctrl.dispose();
+      }
+    });
+  }
+
+  // 4) Real transition 2026.12.25.1 -> current public/changelog.json shows "O que há de novo" and full history
+  {
+    const realChangelog = JSON.parse(read('public/changelog.json'));
+    const latestEntry = realChangelog.updates[0];
+    const dom = new JSDOM(`<!doctype html><html><head>
+      <meta name="geapa-release" content="rel20261225">
+      <meta name="geapa-editorial-release" content="2026.12.25.1">
+    </head><body data-boot="READY"><form><input id="draft" type="text" value=""></form></body></html>`, { url: 'https://portal-geapa.web.app/' });
+    dom.window.document.getElementById('draft').value = 'Edição protegida';
+
+    await withDomGlobals(dom, async () => {
+      const updater = await import(pathToFileURL(path.join(ROOT, 'dist/prod/assets/act-ui/pwa-updater.mjs')).href);
+      const viewer = await import(pathToFileURL(path.join(ROOT, 'dist/prod/assets/act-ui/changelog-viewer.mjs')).href);
+      const ctrl = updater.createPwaUpdateController({
+        windowRef: dom.window,
+        documentRef: dom.window.document,
+        navigatorRef: { onLine: true },
+        fetchImpl: async (url) => url.includes('release-version')
+          ? { ok: true, async json() { return { schemaVersion: 1, releaseId: 'rel20261229', editorialReleaseId: realChangelog.currentEditorialId }; } }
+          : { ok: true, async json() { return realChangelog; } },
+        localStorageRef: createMemStorage(),
+        sessionStorageRef: createMemStorage(),
+        periodicIntervalMs: 0,
+        onReload: () => {}
+      });
+      try {
+        await new Promise((r) => setTimeout(r, 40));
+        const banner = dom.window.document.getElementById(updater.UPDATE_BANNER_ID);
+        assert.equal(banner.hidden, false);
+        assert(banner.textContent.includes('O que há de novo'));
+        assert(banner.textContent.includes(latestEntry.title));
+
+        banner.querySelector('[data-pwa-open-changelog]').click();
+        await new Promise((r) => setTimeout(r, 30));
+        const dialog = dom.window.document.getElementById(viewer.CHANGELOG_DIALOG_ID);
+        assert(dialog && !dialog.hidden);
+        const entries = [...dialog.querySelectorAll('.geapa-changelog-entry')];
+        assert.equal(entries.length, realChangelog.updates.length);
+        assert.equal(entries[0].dataset.changelogId, latestEntry.id);
+        const installedCard = entries.find((e) => e.dataset.changelogId === '2026.12.25.1');
+        assert(installedCard && installedCard.textContent.includes('Versão instalada'));
+        dom.window.document.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await new Promise((r) => setTimeout(r, 15));
       } finally {
         ctrl.dispose();
       }

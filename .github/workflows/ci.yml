@@ -11,11 +11,22 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
           cache: npm
       - run: npm ci
+      - name: Validate editorial changelog and pending notes
+        run: node scripts/check-editorial-governance.cjs --validate-only
+      - name: Check PR editorial impact governance
+        if: github.event_name == 'pull_request'
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: node scripts/check-editorial-governance.cjs --pr-check
       - run: npm run verify
       - name: Repeat deterministic build
         run: node scripts/check-reproducible.cjs

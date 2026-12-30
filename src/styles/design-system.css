@@ -3328,6 +3328,21 @@ body:has([data-axis-public]) #session-retry,
 }
 
 /* Diálogo permanente de Histórico de atualizações */
+.modal-backdrop.geapa-changelog-modal {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--geapa-z-toast) + 10);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  background: var(--geapa-surface-overlay);
+}
+
+.modal-backdrop.geapa-changelog-modal[hidden] {
+  display: none;
+}
+
 .modal-backdrop.geapa-changelog-modal .modal-panel.geapa-changelog-panel {
   max-width: 780px;
   width: min(780px, 100%);

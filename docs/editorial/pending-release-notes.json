@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "pending": [
+    {
+      "id": "pending-board-procedures-reform",
+      "status": "READY_FOR_PROD_PROMOTION",
+      "originRepos": [
+        "geapa-core",
+        "geapa-portal"
+      ],
+      "activationGate": "Publicação em produção da reformulação unificada dos procedimentos da Diretoria e das Assessorias.",
+      "draft": {
+        "title": "Procedimentos unificados da Diretoria e das Assessorias",
+        "summary": "A gestão de vigências e assessorias passou a oferecer fluxos unificados para prorrogação de exercício e procedimentos disciplinares, substituições coordenadas de ocupantes e assessores, nomeação simplificada de assessores da própria área e criação de cargos temporários sem ocupante prévio.",
+        "categories": {
+          "design": {
+            "label": "Design e experiência",
+            "items": [
+              "Na tela Vigências e em Procedimentos, as prorrogações foram reunidas na ação única “Prorrogar exercício”, exibindo saldos disponíveis, datas máximas e consequências da data escolhida.",
+              "Os procedimentos disciplinares passaram a contar com entrada única “Instaurar procedimento disciplinar”, adaptando os campos dinamicamente conforme a medida selecionada.",
+              "Novos diálogos guiados para substituição coordenada de assessores e ocupantes de cargos diretivos, com revisão conjunta e suporte completo aos temas Claro e Escuro em computador e celular."
+            ]
+          },
+          "functional": {
+            "label": "Melhorias funcionais",
+            "items": [
+              "Determinação automática da modalidade de prorrogação (ordinária ou extraordinária) conforme limites regimentais, exibindo justificativa excepcional e prazo de votação somente quando necessários.",
+              "Nomeação de assessores simplificada para a própria diretoria, com sugestão automática de datas, seleção de atribuições da área e escolha opcional de permissões delegáveis na própria conferência.",
+              "Criação autônoma de cargos diretivos temporários vagos, com posterior preenchimento em procedimento próprio."
+            ]
+          },
+          "technical": {
+            "label": "Melhorias técnicas",
+            "items": [
+              "Consistência transacional, preservação de atos já efetivados e retomada segura de etapas pendentes em caso de falha intermediária, evitando registros duplicados.",
+              "Revogação ou ajuste automático exclusivamente das delegações dependentes ao reduzir vigência ou remover atribuições de assessoria, preservando atos históricos."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "pending-permissions-delegations",
+      "status": "GATED_BY_CONTROL",
+      "originRepos": [
+        "geapa-core",
+        "geapa-portal"
+      ],
+      "activationGate": "Habilitação da gestão de permissões, delegações por área e solicitações de acesso em produção.",
+      "draft": {
+        "title": "Gestão de permissões, delegações por área e solicitações de acesso",
+        "summary": "Quando habilitado, o módulo de permissões permitirá que diretores gerenciem delegações temporárias para assessores da própria área e acompanhem solicitações de acesso diretamente em Configurações.",
+        "categories": {
+          "design": {
+            "label": "Design e experiência",
+            "items": [
+              "Nova área em Configurações para consulta de permissões atuais, delegações por área, histórico paginado e fila de solicitações de acesso."
+            ]
+          },
+          "functional": {
+            "label": "Melhorias funcionais",
+            "items": [
+              "Concessão, suspensão, retomada e revogação de delegações temporárias vinculadas à área de responsabilidade e à vigência da assessoria.",
+              "Solicitação e acompanhamento de acessos operacionais pelos próprios assessores, com revisão pelo responsável da área."
+            ]
+          },
+          "technical": {
+            "label": "Melhorias técnicas",
+            "items": [
+              "Revalidação contínua de escopo e vigência em cada operação, com registro em histórico auditável."
+            ]
+          }
+        }
+      }
+    },
+    {
+      "id": "pending-rga-academic-consultation",
+      "status": "GATED_BY_CONTROL",
+      "originRepos": [
+        "geapa-core",
+        "geapa-portal"
+      ],
+      "activationGate": "Habilitação da consulta controlada do identificador acadêmico completo em produção.",
+      "draft": {
+        "title": "Consulta controlada de identificação acadêmica",
+        "summary": "Quando habilitada, a consulta individual do identificador acadêmico no Diretório de Pessoas ocorrerá sob demanda, com finalidade explícita e registro de auditoria.",
+        "categories": {
+          "design": {
+            "label": "Design e experiência",
+            "items": [
+              "Botão de consulta sob demanda com estados claros de indisponibilidade e controle de foco acessível."
+            ]
+          },
+          "functional": {
+            "label": "Melhorias funcionais",
+            "items": [
+              "Exibição temporária do identificador acadêmico exclusivamente para responsáveis autorizados e mediante finalidade administrativa."
+            ]
+          },
+          "technical": {
+            "label": "Melhorias técnicas",
+            "items": [
+              "Consulta isolada sem retenção em armazenamento local ou cache offline."
+            ]
+          }
+        }
+      }
+    }
+  ]
+}
