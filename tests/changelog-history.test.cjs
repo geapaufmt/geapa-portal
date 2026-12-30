@@ -34,6 +34,7 @@ const {
 } = require('../scripts/check-editorial-governance.cjs');
 
 const HISTORICAL_BASELINE = [
+  ['2026.12.30.1', '2026-12-30'],
   ['2026.12.29.1', '2026-12-29'],
   ['2026.12.25.2', '2026-12-25'],
   ['2026.12.25.1', '2026-12-25'],

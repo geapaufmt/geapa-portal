@@ -1,7 +1,40 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.29.1",
+  "currentEditorialId": "2026.12.30.1",
   "updates": [
+    {
+      "id": "2026.12.30.1",
+      "releaseRef": "2026.12.30.1",
+      "publishedDate": "2026-12-30",
+      "title": "Procedimentos unificados da Diretoria e das Assessorias",
+      "summary": "A gestão de vigências e assessorias passou a oferecer fluxos unificados para prorrogação de exercício e procedimentos disciplinares, substituições coordenadas com pré-validação e retomada persistente, nomeação simplificada de assessores da própria área e criação de cargos temporários sem ocupante prévio.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Na tela Vigências e em Procedimentos, as prorrogações foram reunidas na ação única “Prorrogar exercício”, exibindo saldos disponíveis, datas máximas e consequências da data escolhida.",
+            "Os procedimentos disciplinares passaram a contar com entrada única “Instaurar procedimento disciplinar”, adaptando os campos dinamicamente conforme a medida selecionada.",
+            "Novos diálogos guiados para substituição coordenada de assessores e ocupantes de cargos diretivos, com revisão conjunta, aviso de retomada em caso de interrupção e suporte completo aos temas Claro e Escuro em computador e celular."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Determinação automática da modalidade de prorrogação (ordinária ou extraordinária) conforme limites regimentais, exibindo justificativa excepcional e prazo de votação somente quando necessários.",
+            "Substituição coordenada de ocupantes diretivos com pré-validação completa do sucessor antes da saída, sugestão automática de início no dia seguinte ao encerramento para respeitar a exclusividade do cargo e preservação de renúncias independentes já formalizadas.",
+            "Nomeação de assessores simplificada para a própria diretoria, com sugestão automática de datas e seleção de atribuições da área; a escolha opcional de permissões delegáveis na própria conferência fica disponível quando o módulo de delegações estiver habilitado no Portal.",
+            "Criação autônoma de cargos diretivos temporários vagos, com posterior preenchimento em procedimento próprio, e manutenção da possibilidade de múltiplos assessores por área."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Pré-validação canônica antes da primeira efetivação em substituições coordenadas e retomada persistente baseada no estado institucional após falha intermediária, fechamento do formulário, recarregamento da página ou nova autenticação, evitando registros duplicados.",
+            "Revogação ou ajuste automático exclusivamente das delegações dependentes ao reduzir vigência ou remover atribuições de assessoria, preservando atos históricos."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.29.1",
       "releaseRef": "2026.12.29.1",
