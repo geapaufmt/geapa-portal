@@ -541,8 +541,9 @@ async function load(){const w=window as PortalWindow,el=document.getElementById(
    purgeCoordJournals();
    const boardIds=new Set<string>([...r.data.items.map(o=>o.boardId),...(r.data.advisors||[]).map(a=>a.boardId)].filter(Boolean));
    const hasLocalReminder=hasAnyCoordJournalKeyForBoards(boardIds);
+   const canDiscoverOrphans=Boolean(availableBoardAction(r.data,'CONSULT_PROCEDURES'));
    const govApi=(window as unknown as {PortalGeapaApi?:GovApi}).PortalGeapaApi;
-   if(hasLocalReminder&&govApi){
+   if((hasLocalReminder||canDiscoverOrphans)&&govApi){
     void(async()=>{
      try{
       const catalog=await fetchGovCatalog(govApi);
@@ -579,7 +580,12 @@ async function load(){const w=window as PortalWindow,el=document.getElementById(
       if(dismissBtn)dismissBtn.onclick=()=>{clearCoordJournal(matched.boardId,matched.callerPersonId);el.querySelector('[data-coord-recovery-banner]')?.remove();};
       if(resumeBtn)resumeBtn.onclick=()=>{
        closeDialog();
-       const needsInputs=(rec.stage==='STEP1_CREATE'&&(!rec.journal.outPersonId||(rec.journal.mode==='DIRECTOR_REPLACE'&&!rec.journal.outReason)))||(rec.stage==='STEP2_CREATE'&&(!rec.journal.inPersonId||!rec.journal.inLinkId));
+       const needsStep1Inputs=rec.stage==='STEP1_CREATE'&&(!rec.journal.outPersonId||(rec.journal.mode==='DIRECTOR_REPLACE'&&!rec.journal.outReason));
+       const needsStep2Inputs=rec.stage==='STEP2_CREATE'&&(!rec.journal.inPersonId||!rec.journal.inLinkId);
+       const partialMemoryNotice=rec.stage==='STEP1_ENACT'&&!rec.journal.step2RecordId&&(!rec.journal.inPersonId||!rec.journal.inLinkId)
+        ?'<p class="geapa-field-hint">Por privacidade, os dados do sucessor não ficam salvos no armazenamento local. Ao confirmar, apenas a efetivação da Etapa 1 será concluída; a nomeação do sucessor não será enviada automaticamente sem novo preenchimento.</p>'
+        :'';
+       const needsInputs=needsStep1Inputs||needsStep2Inputs;
        const modal=document.createElement('div');modal.className='modal-backdrop geapa-board-modal';modal.hidden=true;
        if(needsInputs){
         modal.innerHTML=`<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="coord-res-title"><header class="modal-topbar"><h2 id="coord-res-title">Retomar substituição coordenada</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><p>${esc(rec.statusMessage)}</p><p class="geapa-field-hint">Por privacidade, dados pessoais e justificativas em texto livre não são mantidos no armazenamento local após recarregar a página ou encerrar a sessão. Descarte este lembrete local após conferir em Governança ou preencha novamente a etapa pendente sem duplicar atos já efetivados.</p><div class="geapa-advisor-actions"><button type="button" class="primary-button" data-coord-open-gov>Conferir em Governança</button><button type="button" class="secondary-button" data-coord-dismiss-modal>Descartar lembrete local</button></div></section>`;
@@ -588,7 +594,7 @@ async function load(){const w=window as PortalWindow,el=document.getElementById(
         modal.querySelector<HTMLButtonElement>('[data-coord-dismiss-modal]')?.addEventListener('click',()=>{clearCoordJournal(matched.boardId,matched.callerPersonId);el.querySelector('[data-coord-recovery-banner]')?.remove();closeDialog();});
         return;
        }
-       modal.innerHTML=`<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="coord-res-title"><header class="modal-topbar"><h2 id="coord-res-title">Retomar substituição coordenada</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><p>${esc(rec.statusMessage)}</p><div role="status" aria-live="polite" data-coord-resume-feedback></div><button type="button" class="primary-button" data-coord-resume-confirm>${esc(rec.completedLabel||'Retomar substituição')}</button></section>`;
+       modal.innerHTML=`<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="coord-res-title"><header class="modal-topbar"><h2 id="coord-res-title">Retomar substituição coordenada</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><p>${esc(rec.statusMessage)}</p>${partialMemoryNotice}<div role="status" aria-live="polite" data-coord-resume-feedback></div><button type="button" class="primary-button" data-coord-resume-confirm>${esc(rec.completedLabel||'Retomar substituição')}</button></section>`;
        document.body.append(modal);dialog=modal;openDetailDialog(modal,()=>{modal.remove();if(dialog===modal)dialog=undefined;});
        const fb=modal.querySelector<HTMLElement>('[data-coord-resume-feedback]')!;
        const btn=modal.querySelector<HTMLButtonElement>('[data-coord-resume-confirm]')!;
@@ -741,6 +747,9 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
   const step1:StepProgress={createdId:journal.step1RecordId,revision:0,recordRevision:0,enacted:journal.step1Enacted,functionId:''};
   if(!step1.enacted){
    try{assertCoordExecutorIdentity(journal.callerPersonId,g.procedureOptions?.callerPersonId||'',startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
+   if(!step1.createdId&&(!journal.outPersonId||(isDir&&!journal.outReason))){
+    throw Error('Dados pessoais e justificativa da saída não são retidos localmente. Abra Governança ou refaça o preenchimento para iniciar a Etapa 1.');
+   }
    fb.textContent=step1.createdId?'Etapa 1/2: retomando efetivação do encerramento…':(isDir?'Etapa 1/2: dispensando ocupante atual…':'Etapa 1/2: encerrando assessoria anterior…');
    const outProposal=isDir
     ?{type:'ADMINISTRATIVE_DISMISSAL',boardId:journal.boardId,documents:[],target:{personId:journal.outPersonId,functionId:journal.outFunctionId,endDate:journal.outEndDate,reasonCode:journal.outReasonCode||'REPLACEMENT',reason:journal.outReason}}
@@ -755,6 +764,9 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
   const step2:StepProgress={createdId:journal.step2RecordId,revision:0,recordRevision:0,enacted:journal.step2Enacted,functionId:journal.step2FunctionId};
   if(!step2.enacted){
    try{assertCoordExecutorIdentity(journal.callerPersonId,g.procedureOptions?.callerPersonId||'',startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
+   if(!step2.createdId&&(!journal.inPersonId||!journal.inLinkId)){
+    throw Error('Etapa 1 concluída e preservada. Como os dados pessoais do sucessor não são retidos no armazenamento local, abra Governança ou preencha novamente a nomeação do sucessor sem duplicar a saída.');
+   }
    fb.textContent=step2.createdId?'Etapa 2/2: retomando efetivação da nomeação do sucessor…':'Etapa 2/2: nomeando sucessor…';
    const inProposal=isDir
     ?{type:'DIRECTOR_APPOINTMENT',boardId:journal.boardId,documents:[],target:{personId:journal.inPersonId,linkId:journal.inLinkId,roleId:journal.roleId||'',startDate:journal.inStartDate,endDate:journal.inEndDate}}
