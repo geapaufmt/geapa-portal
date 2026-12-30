@@ -306,7 +306,7 @@ test('coordinated substitution journal persists and reconciles against Core stat
   a.equal(r2.stage, 'STEP2_ENACT');
   a.equal(r2.journal.step2RecordId, 'GOV_IN');
 
-  // Scenario C: step 2 enacted, 1 of 2 grants already issued (different function grant ignored!) -> only 1 pending
+  // Scenario C: step 2 enacted, 1 of 2 grants already issued (different function, null function, RESOURCE scope, or wrong area ignored!) -> only 1 pending
   const r3 = m.reconcileCoordReplacement(r2.journal, {
     revision: 4, boards: [],
     records: [
@@ -314,8 +314,10 @@ test('coordinated substitution journal persists and reconciles against Core stat
       mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'ENACTED', functionId: 'VIG_ADV_NEW' })
     ]
   }, [
-    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_ADV_NEW' },
-    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_OTHER_FN' }
+    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_ADV_NEW', grantKind: 'ADVISOR_DELEGATION', grantScopeMode: 'AREA', scopeKeys: ['ADMINISTRACAO'] },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_OTHER_FN', grantKind: 'ADVISOR_DELEGATION', grantScopeMode: 'AREA', scopeKeys: ['ADMINISTRACAO'] },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, granteeFunctionId: null, grantKind: 'PERSONAL', grantScopeMode: 'RESOURCE', scopeKeys: ['ADMINISTRACAO'] },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, granteeFunctionId: 'VIG_ADV_NEW', grantKind: 'ADVISOR_DELEGATION', grantScopeMode: 'AREA', scopeKeys: ['COMUNICACAO'] }
   ]);
   a.equal(r3.stage, 'GRANTS');
   a.deepEqual(r3.journal.pendingCaps, ['MEMBERS_RH_PREREGISTRATION_PREP']);
@@ -328,8 +330,8 @@ test('coordinated substitution journal persists and reconciles against Core stat
       mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'ENACTED', functionId: 'VIG_ADV_NEW' })
     ]
   }, [
-    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 2000, granteeFunctionId: 'VIG_ADV_NEW' },
-    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: false, effectiveExpiresAt: 500, granteeFunctionId: 'VIG_ADV_NEW' }
+    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 2000, granteeFunctionId: 'VIG_ADV_NEW', grantKind: 'ADVISOR_DELEGATION', grantScopeMode: 'AREA', scopeKeys: ['ADMINISTRACAO'] },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: false, effectiveExpiresAt: 500, granteeFunctionId: 'VIG_ADV_NEW', grantKind: 'ADVISOR_DELEGATION', grantScopeMode: 'AREA', scopeKeys: ['ADMINISTRACAO'] }
   ], 1000);
   a.equal(rExpired.stage, 'GRANTS');
   a.deepEqual(rExpired.journal.pendingCaps, ['MEMBERS_RH_PREREGISTRATION_PREP']);
@@ -341,13 +343,13 @@ test('coordinated substitution journal persists and reconciles against Core stat
       mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'ENACTED', functionId: 'VIG_ADV_NEW' })
     ]
   }, [
-    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 2000, granteeFunctionId: 'VIG_ADV_NEW' },
-    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, effectiveExpiresAt: 900, granteeFunctionId: 'VIG_ADV_NEW' }
+    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 2000, granteeFunctionId: 'VIG_ADV_NEW', grantKind: 'ADVISOR_DELEGATION', grantScopeMode: 'AREA', scopeKeys: ['ADMINISTRACAO'] },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, effectiveExpiresAt: 900, granteeFunctionId: 'VIG_ADV_NEW', grantKind: 'ADVISOR_DELEGATION', grantScopeMode: 'AREA', scopeKeys: ['ADMINISTRACAO'] }
   ], 1000);
   a.equal(rTimeExpired.stage, 'GRANTS');
   a.deepEqual(rTimeExpired.journal.pendingCaps, ['MEMBERS_RH_PREREGISTRATION_PREP']);
 
-  // Scenario E: all grants effectively authorized & unexpired -> DONE
+  // Scenario E: all grants effectively authorized, unexpired & matching function/kind/AREA/scope -> DONE
   const r4 = m.reconcileCoordReplacement(r3.journal, {
     revision: 4, boards: [],
     records: [
@@ -355,8 +357,8 @@ test('coordinated substitution journal persists and reconciles against Core stat
       mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'ENACTED', functionId: 'VIG_ADV_NEW' })
     ]
   }, [
-    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 5000, granteeFunctionId: 'VIG_ADV_NEW' },
-    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 5000, granteeFunctionId: 'VIG_ADV_NEW' }
+    { capabilities: ['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 5000, granteeFunctionId: 'VIG_ADV_NEW', grantKind: 'ADVISOR_DELEGATION', grantScopeMode: 'AREA', scopeKeys: ['ADMINISTRACAO'] },
+    { capabilities: ['MEMBERS_RH_PREREGISTRATION_PREP'], active: true, suspended: false, revokedAt: null, effectiveAuthorized: true, effectiveExpiresAt: 5000, granteeFunctionId: 'VIG_ADV_NEW', grantKind: 'ADVISOR_DELEGATION', grantScopeMode: 'AREA', scopeKeys: ['ADMINISTRACAO'] }
   ], 1000);
   a.equal(r4.stage, 'DONE');
 

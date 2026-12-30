@@ -9,7 +9,7 @@ type Permission={label:string;module:string;action:string;status:'CONDITIONAL'|'
 type CalendarSpan={months:number;residualDays:number};
 type ProcedureSummary={balance:{state:string;unit?:'MONTHS'|'SEMESTERS';reason?:string;asOf?:string;remainingAccrued?:number;remainingAfterDocumentedTerms?:number;ordinaryRemaining?:CalendarSpan;extraordinaryRemaining?:CalendarSpan;notice?:string};pending:{id:string;title:string;state:string;effect:string;at:number}[];latest:{id:string;title:string;state:string;effect:string;at:number}|null};
 type AdvisorGrant={id:string;capabilities:string[];expiresAt:number;targets?:{allowedResources?:string[]} | null};
-export type CoordGrantSnapshot={id?:string;capabilities:string[];expiresAt?:number;effectiveAuthorized?:boolean;effectiveExpiresAt?:number|null;active?:boolean;suspended?:boolean;revokedAt?:number|null;granteeFunctionId?:string|null};
+export type CoordGrantSnapshot={id?:string;capabilities:string[];expiresAt?:number;effectiveAuthorized?:boolean;effectiveExpiresAt?:number|null;active?:boolean;suspended?:boolean;revokedAt?:number|null;granteeFunctionId?:string|null;grantKind?:string;grantScopeMode?:string;scopeKeys?:string[]};
 export type CoordReplacementJournal={
  schemaVersion:'geapa-coord-replace-v1';
  mode:'ADVISOR_REPLACE'|'DIRECTOR_REPLACE';
@@ -185,7 +185,10 @@ export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:
    if(typeof g.effectiveAuthorized==='boolean'&&g.effectiveAuthorized!==true)continue;
    const effExp=typeof g.effectiveExpiresAt==='number'?g.effectiveExpiresAt:(typeof g.expiresAt==='number'?g.expiresAt:null);
    if(effExp!==null&&effExp<=now)continue;
-   if(g.granteeFunctionId&&j.step2FunctionId&&g.granteeFunctionId!==j.step2FunctionId)continue;
+   if(j.step2FunctionId&&g.granteeFunctionId!==j.step2FunctionId)continue;
+   if(g.grantKind&&g.grantKind!=='ADVISOR_DELEGATION')continue;
+   if(g.grantScopeMode&&g.grantScopeMode!=='AREA')continue;
+   if(j.scopeKey&&Array.isArray(g.scopeKeys)&&!g.scopeKeys.includes(j.scopeKey))continue;
    for(const c of g.capabilities||[])already.add(c);
   }
   j.pendingCaps=(j.requestedCaps||j.pendingCaps).filter(c=>!already.has(c));
