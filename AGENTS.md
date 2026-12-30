@@ -38,13 +38,21 @@ Novas funcionalidades, rotas e ajustes de interface no Portal GEAPA **DEVEM** re
 
 ## Notas de atualização e histórico de versões
 
-Publicações que introduzam mudanças relevantes para os usuários do Portal GEAPA devem incluir ou atualizar o registro editorial correspondente em `public/changelog.json` (atualizando `currentEditorialId` apenas quando houver mudança editorial perceptível). Pequenos ajustes internos ou refatorações sem impacto ao usuário podem reutilizar a mesma entrada editorial vigente.
+Publicações que introduzam mudanças relevantes para os usuários do Portal GEAPA devem incluir ou atualizar o registro editorial correspondente em `public/changelog.json` (atualizando `currentEditorialId` para o identificador mais recente apenas quando houver mudança efetivamente publicada/pronta para o usuário).
+
+Para evitar omissões, todo PR que altere arquivos perceptíveis ao usuário (`src/`, `public/`, `config/variants/`) é validado automaticamente por `scripts/check-editorial-governance.cjs --pr-check` e deve atender **uma** das três condições:
+
+1. Atualizar `public/changelog.json` com a nota correspondente;
+2. Justificar explicitamente ausência de impacto editorial no corpo do PR (`Editorial-Impact: none — <motivo com >= 15 caracteres>` ou `Impacto-Editorial: nenhum — <motivo>`);
+3. Registrar ou referenciar uma nota consolidada pendente em `docs/editorial/pending-release-notes.json` (`Editorial-Pending: <id>` ou `Pendencia-Editorial: <id>`).
+
+Funcionalidades em homologação, pilotos fechados ou ainda não disponíveis em PROD **não** devem ser anunciadas em `public/changelog.json`: prepare o rascunho em `docs/editorial/pending-release-notes.json` com status `GATED_BY_CONTROL` ou `READY_FOR_PROD_PROMOTION`. Antes de qualquer promoção para PROD, executar `node scripts/check-editorial-governance.cjs --pre-prod-check` para garantir que nenhuma nota `READY_FOR_PROD_PROMOTION` ficou pendente de publicação.
 
 As notas registradas devem:
 
-- Utilizar linguagem clara e acessível, evitando jargões técnicos desnecessários.
+- Utilizar linguagem clara, institucional e acessível, explicando o que mudou, os benefícios e onde encontrar a funcionalidade, evitando jargões técnicos desnecessários.
 - Descrever exclusivamente mudanças efetivamente implementadas e publicadas.
-- Evitar dados privados, credenciais, identificadores internos sensíveis e detalhes de segurança/regras que não devam ser expostos publicamente.
+- Evitar commits, PRs, campanhas, identificadores internos, infraestrutura, vulnerabilidades, credenciais e dados pessoais.
 - Organizar as melhorias por categoria (`design` para Design e experiência, `functional` para Melhorias funcionais e `technical` para Melhorias técnicas).
 
 ## Governança de convergência

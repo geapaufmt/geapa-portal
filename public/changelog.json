@@ -1,7 +1,70 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.25.1",
+  "currentEditorialId": "2026.12.29.1",
   "updates": [
+    {
+      "id": "2026.12.29.1",
+      "releaseRef": "2026.12.29.1",
+      "publishedDate": "2026-12-29",
+      "title": "Identificação acadêmica, saldos da Diretoria e admissão contínua de membros",
+      "summary": "A identificação acadêmica e a situação semestral ficaram mais claras no perfil, no ingresso e nas correções cadastrais; a tela Vigências passou a exibir saldos de exercício em meses e dias; e a admissão de novos membros pelo RH agora oferece acompanhamento contínuo com aviso à Presidência.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "O rótulo do identificador acadêmico se adapta dinamicamente conforme a instituição e o curso do membro no perfil e no ingresso, evitando siglas fixas inadequadas.",
+            "Os cartões e detalhes da tela Vigências exibem os saldos ordinário e extraordinário em meses e dias, com data de referência, situação da matrícula regular e indicação de cargos de livre designação.",
+            "O fluxo de ingresso na gestão de pessoas apresenta encaminhamento direto do pré-cadastro para a confirmação da admissão pelo RH."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Acompanhamento claro do semestre acadêmico, protocolo verificável de solicitações e recurso de contestação documental em correções cadastrais, diferenciando comprovantes acadêmicos de justificativas médicas.",
+            "Confirmação contínua de pré-cadastro e admissão de membros pelo RH em etapas integradas, com entrega de aviso genérico no sininho da Presidência após a ativação do vínculo.",
+            "Na tela Vigências, separação clara dos períodos de exercício e das regras aplicáveis a cargos eletivos, de livre designação e de assessoria."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Estabilização da atualização da lista de Pessoas durante admissões em múltiplas etapas, evitando sobreposição de consultas concorrentes.",
+            "Reforço na validação de vigência de autorizações administrativas e na verificação de justificativas anteriores em registros de atividades."
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026.12.25.2",
+      "releaseRef": "2026.12.25.2",
+      "publishedDate": "2026-12-25",
+      "title": "Versões oficiais de documentos, vigências futuras e clareza nas atas",
+      "summary": "A área Documentos e normas passou a apresentar a numeração oficial das versões e PDFs oficiais públicos, distinguindo claramente deliberação, publicação e entrada em vigor, com mensagens mais objetivas no fluxo de atas e no painel de privacidade.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Exibição destacada do número oficial da versão nos documentos publicados e ocultação de blocos estruturados redundantes quando o documento é apenas PDF oficial.",
+            "Indicação clara em Configurações quando uma norma ou política possui vigência futura programada.",
+            "Mensagens mais objetivas em alterações de composição e no arquivamento de atas da Diretoria, sem sugerir ações de recuperação inadequadas."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Acesso público estruturado aos PDFs oficiais publicados na página Documentos e normas, com separação explícita entre data de deliberação, data de registro/publicação e início de vigência.",
+            "Melhor organização de documentos restritos à Diretoria e acesso às Atas conforme a função vigente.",
+            "Reforço na segregação de papéis e na exibição dos prazos de atendimento no painel administrativo de Privacidade."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Sincronização mais consistente na abertura de modais documentais e preservação estrita dos prazos e da integridade nas revisões de atas."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.25.1",
       "releaseRef": "2026.12.25.1",
@@ -28,6 +91,36 @@
           "label": "Melhorias técnicas",
           "items": [
             "Preservação das pendências de atas ao confirmar ciência normativa ou marcar notificações como lidas, e consistência da conclusão antecipada de prazo."
+          ]
+        }
+      }
+    },
+    {
+      "id": "2026.12.19.2",
+      "releaseRef": "2026.12.19.2",
+      "publishedDate": "2026-12-19",
+      "title": "Privacidade, Meus Dados, manifestações documentais e gestão de solicitações",
+      "summary": "O Portal reuniu privacidade, preferências de comunicação, dados pessoais e aparência na página Configurações, além de disponibilizar a ciência normativa, o gerenciamento de consentimentos opcionais e o painel administrativo de atendimento de privacidade.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Reorganização da página Configurações com abas acessíveis por teclado reunindo Aparência, Meus Dados, Privacidade e Comunicações.",
+            "Melhor ajuste de cartões de manifestações documentais, modais e formulários de privacidade em telas de celular e nos temas Claro e Escuro."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Registro de ciência de documentos institucionais e opção de conceder ou revogar consentimentos opcionais diretamente na área autenticada, com atualização imediata do acesso após a confirmação.",
+            "Canal de autogestão para solicitações de direitos de privacidade e fluxo de recuperação de acesso para egressos.",
+            "Painel administrativo de Privacidade e LGPD para acompanhamento e registro de atendimento das solicitações dentro dos prazos definidos."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Isolamento de sessões e limpeza imediata de informações privadas ao sair da conta ou alternar de usuário, além de maior estabilidade no fechamento de janelas de detalhe."
           ]
         }
       }
