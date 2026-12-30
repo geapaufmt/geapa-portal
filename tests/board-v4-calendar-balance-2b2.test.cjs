@@ -92,7 +92,7 @@ test('2B.2 Portal: TEMPORARY_OFFICE freeDismissalAllowed and regular enrollment 
   a.ok(tmpFields.includes('name="freeDismissalAllowed" type="checkbox"'));
   a.ok(!/name="freeDismissalAllowed"[^>]*checked/.test(tmpFields));
   a.ok(tmpFields.includes('Sem esta autorização expressa no ato de criação'));
-  a.ok(tmpFields.includes('data-enrollment-status'));
+  a.ok(!tmpFields.includes('name="personId"'));
   a.ok(!tmpFields.includes('enrollmentEvidenceRef'));
 
   const dirFields = procMod.procedureFields('DIRECTOR_APPOINTMENT', [], { roles: [{ id: 'CARGO_COM', label: 'Comunicação' }], responsibleFunctions: [] }, 'DIR_2027_2028');

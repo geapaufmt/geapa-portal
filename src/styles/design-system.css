@@ -1423,6 +1423,19 @@ body {
 .geapa-board-permission-group p { font-size: 12.5px; line-height: 1.55; color: var(--geapa-text-secondary); margin: 4px 0; }
 .geapa-board-permission-group .geapa-board-permission-action { color: var(--geapa-brand-earth-text); font-weight: 600; }
 .geapa-board-occupant + .geapa-board-occupant { border-top: 2px solid var(--geapa-border-earth); margin-top: 22px; }
+.geapa-procedure-buckets { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.geapa-procedure-buckets button { min-height: 44px; }
+.geapa-advisor-actions { display: flex; flex-wrap: wrap; gap: 8px; width: 100%; }
+.geapa-advisor-actions button { min-height: 44px; }
+.geapa-preview-box { border: 1px solid var(--geapa-border-subtle); background: var(--geapa-surface-card); border-radius: 8px; padding: 12px; display: grid; gap: 12px; }
+.geapa-subpanel { border: 1px solid var(--geapa-border-subtle); border-radius: 8px; padding: 8px 12px; }
+.geapa-subpanel > summary { cursor: pointer; font-weight: 600; min-height: 44px; display: flex; align-items: center; }
+.geapa-field-hint { color: var(--geapa-text-secondary); font-size: 13px; margin: 4px 0; }
+@media (max-width: 640px) {
+  .geapa-procedure-buckets { display: grid; grid-template-columns: 1fr 1fr; }
+  .geapa-advisor-actions { display: grid; grid-template-columns: 1fr; }
+  .geapa-advisor-actions button, .geapa-board-panel button { width: 100%; min-height: 44px; }
+}
 
 @media(max-width:700px) {
   .geapa-board-card .geapa-record-head { flex-wrap: wrap; }
@@ -4686,5 +4699,86 @@ body:has([data-axis-public]) #session-retry,
     list-style: none;
     width: fit-content;
     margin-bottom: var(--geapa-space-3);
+  }
+
+  .geapa-readonly-context {
+    display: grid;
+    gap: var(--geapa-space-1);
+    padding: var(--geapa-space-3);
+    border: 1px solid var(--geapa-border-subtle);
+    border-radius: var(--geapa-radius-md);
+    background: var(--geapa-surface-subtle);
+    color: var(--geapa-text-primary);
+  }
+
+  .geapa-readonly-context span {
+    font-size: var(--geapa-text-sm);
+    color: var(--geapa-text-secondary);
+  }
+
+  .geapa-extension-summary,
+  .geapa-inline-permissions,
+  .geapa-coord-step {
+    display: grid;
+    gap: var(--geapa-space-2);
+    padding: var(--geapa-space-3);
+    border: 1px solid var(--geapa-border-subtle);
+    border-radius: var(--geapa-radius-md);
+    background: var(--geapa-surface-subtle);
+  }
+
+  .geapa-coord-steps {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
+    gap: var(--geapa-space-3);
+  }
+
+  .geapa-check-row {
+    display: flex;
+    align-items: center;
+    gap: var(--geapa-space-2);
+    min-height: 2.75rem;
+    cursor: pointer;
+  }
+
+  .geapa-check-row input[type="checkbox"] {
+    width: 1.125rem;
+    height: 1.125rem;
+    flex: 0 0 auto;
+    margin: 0;
+  }
+
+  .geapa-inline-perm-row {
+    display: grid;
+    gap: var(--geapa-space-1);
+    padding: var(--geapa-space-2) 0;
+    border-bottom: 1px solid var(--geapa-border-subtle);
+  }
+
+  .geapa-inline-perm-row:last-child {
+    border-bottom: none;
+  }
+
+  .geapa-field-error {
+    margin: var(--geapa-space-1) 0 var(--geapa-space-2);
+    font-size: var(--geapa-text-sm);
+    color: var(--geapa-status-error-fg);
+  }
+
+  [aria-invalid="true"] {
+    border-color: var(--geapa-status-error-border);
+  }
+
+  .geapa-preview-perms {
+    padding: var(--geapa-space-2) var(--geapa-space-3);
+    border-radius: var(--geapa-radius-sm);
+    background: var(--geapa-surface-card);
+    border: 1px solid var(--geapa-border-subtle);
+  }
+
+  @media (max-width: 640px) {
+    .geapa-coord-steps {
+      grid-template-columns: 1fr;
+    }
   }
 }
