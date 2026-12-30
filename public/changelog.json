@@ -1,7 +1,39 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.30.1",
+  "currentEditorialId": "2026.12.30.2",
   "updates": [
+    {
+      "id": "2026.12.30.2",
+      "releaseRef": "2026.12.30.2",
+      "publishedDate": "2026-12-30",
+      "title": "Gestão de permissões, delegações de atas e consulta controlada de identificação acadêmica",
+      "summary": "A gestão permanente de permissões e delegações passou a ficar disponível em Configurações, incluindo o apoio às minutas de atas institucionais pelos assessores autorizados, e os diretores em exercício passaram a contar com consulta controlada e auditada do identificador acadêmico completo no Diretório de Pessoas.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Nova área de permissões em Configurações para consultar autorizações vigentes, delegações por área, histórico paginado e fila de solicitações de acesso.",
+            "No Diretório de Pessoas, ação de consulta sob demanda do identificador acadêmico completo com indicação clara de disponibilidade, finalidade institucional e foco acessível."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Concessão, suspensão, retomada e revogação de delegações temporárias vinculadas à área de responsabilidade e à vigência da assessoria, sem concessão automática de acessos pessoais.",
+            "Habilitação das delegações institucionais para elaboração de minutas de atas atribuídas, preservando os poderes de decisão, assinatura, votação e publicação.",
+            "Solicitação e acompanhamento de acessos operacionais pelos próprios assessores, com revisão pelo diretor responsável.",
+            "Consulta individual e temporária do identificador acadêmico completo exclusivamente pelos diretores autorizados, mediante finalidade institucional e sem exposição automática de dados cadastrais restritos."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Minimização dos lembretes locais de retomada de substituições coordenadas, sem retenção de justificativas em texto livre nem identificadores pessoais no armazenamento do navegador, com expiração automática, isolamento por usuário e reconciliação direta com o estado institucional.",
+            "Revalidação contínua de escopo, vínculo e vigência em cada operação, registro em histórico auditável e ausência de retenção do identificador acadêmico em cache offline."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.30.1",
       "releaseRef": "2026.12.30.1",
