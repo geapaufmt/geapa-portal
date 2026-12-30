@@ -144,7 +144,7 @@ export function assertCoordExecutorIdentity(expectedCaller:string,liveCaller:str
   throw Object.assign(Error('A conta autenticada mudou. Entre novamente com o executor original para retomar ou reconciliar esta substituição.'),{code:'IDENTITY_CHANGED'});
  }
 }
-export type CoordStage='STEP1_CREATE'|'STEP1_ENACT'|'STEP2_CREATE'|'STEP2_ENACT'|'GRANTS'|'DONE';
+export type CoordStage='STEP1_CREATE'|'STEP1_ENACT'|'STEP2_CREATE'|'STEP2_ENACT'|'GRANTS'|'AMBIGUOUS'|'DONE';
 export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:ProcedureCatalog,activeGrantsForInPerson?:CoordGrantSnapshot[],now=Date.now()):{journal:CoordReplacementJournal;stage:CoordStage;statusMessage:string;completedLabel:string}{
  const j:CoordReplacementJournal={
   ...saved,
@@ -162,12 +162,14 @@ export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:
  const step1Matches=activeRecs.filter(r=>{
   const p=r.procedure!;
   if(p.boardId!==j.boardId||p.target.personId!==j.outPersonId||p.target.functionId!==j.outFunctionId)return false;
-  if(isDir)return p.type==='VOLUNTARY_EXIT'||(p.type==='ADMINISTRATIVE_DISMISSAL'&&(!j.outEndDate||p.target.endDate===j.outEndDate));
+  if(isDir)return (p.type==='VOLUNTARY_EXIT'||p.type==='ADMINISTRATIVE_DISMISSAL')&&(!j.outEndDate||p.target.endDate===j.outEndDate);
   return p.type==='ADVISOR_END'&&(!j.outEndDate||p.target.endDate===j.outEndDate);
  });
- const step1Rec=(j.step1RecordId?activeRecs.find(r=>r.id===j.step1RecordId):undefined)
-  ||(j.existingExitId?activeRecs.find(r=>r.id===j.existingExitId&&r.procedure?.type==='VOLUNTARY_EXIT'):undefined)
-  ||(step1Matches.length===1?step1Matches[0]:undefined);
+ const step1Explicit=j.step1RecordId?activeRecs.find(r=>r.id===j.step1RecordId):(j.existingExitId?activeRecs.find(r=>r.id===j.existingExitId&&r.procedure?.type==='VOLUNTARY_EXIT'):undefined);
+ if(!step1Explicit&&step1Matches.length>1){
+  return {journal:j,stage:'AMBIGUOUS',statusMessage:'Foram encontrados múltiplos procedimentos de saída compatíveis. Nenhum novo envio foi feito; confira os registros em Governança antes de prosseguir.',completedLabel:''};
+ }
+ const step1Rec=step1Explicit||(step1Matches.length===1?step1Matches[0]:undefined);
  if(step1Rec){
   j.step1RecordId=step1Rec.id;
   j.step1Enacted=step1Rec.procedure?.enactment?.state==='ENACTED';
@@ -180,8 +182,11 @@ export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:
   if(isDir)return p.type==='DIRECTOR_APPOINTMENT'&&(!j.roleId||p.target.roleId===j.roleId);
   return p.type==='ADVISOR_APPOINTMENT'&&(!j.respFunctionId||p.target.responsibleFunctionId===j.respFunctionId)&&sameSorted(p.target.attributions,j.inAttributions);
  });
- const step2Rec=(j.step2RecordId?activeRecs.find(r=>r.id===j.step2RecordId):undefined)
-  ||(step2Matches.length===1?step2Matches[0]:undefined);
+ const step2Explicit=j.step2RecordId?activeRecs.find(r=>r.id===j.step2RecordId):undefined;
+ if(!step2Explicit&&step2Matches.length>1){
+  return {journal:j,stage:'AMBIGUOUS',statusMessage:'Foram encontradas múltiplas nomeações compatíveis para o sucessor. Nenhum novo envio foi feito; confira os registros em Governança antes de prosseguir.',completedLabel:''};
+ }
+ const step2Rec=step2Explicit||(step2Matches.length===1?step2Matches[0]:undefined);
  if(step2Rec){
   j.step2RecordId=step2Rec.id;
   j.step2Enacted=step2Rec.procedure?.enactment?.state==='ENACTED';
@@ -503,6 +508,10 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
   const initialRec=reconcileCoordReplacement(journal,g,grants);
   journal=initialRec.journal;
   persist();
+  if(initialRec.stage==='AMBIGUOUS'){
+   fb.innerHTML=`<p role="alert">${esc(initialRec.statusMessage)}</p>`;
+   return;
+  }
   if(initialRec.stage==='DONE'){
    clearCoordJournal(journal.boardId,journal.callerPersonId,storage);
    await onDone();
@@ -593,7 +602,7 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
   const statusText=!reconciled&&attemptedCreate
    ?'Não foi possível reconciliar com o Core após a falha; o lembrete local foi preservado para evitar duplicidades.'
    :rec.statusMessage;
-  const retryLabel=(reconciled&&rec.stage==='DONE')
+  const retryLabel=(reconciled&&(rec.stage==='DONE'||rec.stage==='AMBIGUOUS'))
    ?''
    :(!reconciled&&attemptedCreate?'Reconciliar e retomar':rec.completedLabel);
   fb.innerHTML=`<p role="alert">${esc(msg)}</p><p>${esc(statusText)}</p>${retryLabel?`<button type="button" class="primary-button" data-coord-retry>${esc(retryLabel)}</button>`:''}`;

@@ -307,6 +307,30 @@ test('coordinated substitution journal persists and reconciles against Core stat
   a.equal(rMismatch.stage, 'STEP2_CREATE');
   a.equal(rMismatch.journal.step2RecordId, '');
 
+  // Scenario A3: multiple exact matches -> AMBIGUOUS (never fall through to BP_CREATE!)
+  const rAmbig = m.reconcileCoordReplacement(r1.journal, {
+    revision: 2, boards: [],
+    records: [
+      mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT', endDate: '2026-12-30' }, { state: 'ENACTED' }),
+      mkProc('GOV_DUP_1', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', linkId: 'L_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30', endDate: '2027-05-31', attributions: ['ADM_MINUTES_DRAFT'] }, { state: 'NOT_ENACTED' }),
+      mkProc('GOV_DUP_2', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', linkId: 'L_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30', endDate: '2027-05-31', attributions: ['ADM_MINUTES_DRAFT'] }, { state: 'NOT_ENACTED' })
+    ]
+  });
+  a.equal(rAmbig.stage, 'AMBIGUOUS');
+  a.equal(rAmbig.completedLabel, '');
+
+  // Scenario A4: director VOLUNTARY_EXIT discovered without existingExitId must match outEndDate
+  const dirJournal = {
+    ...baseJournal, mode: 'DIRECTOR_REPLACE', outEndDate: '2026-12-30', roleId: 'CARGO_COM',
+    inStartDate: '2026-12-31', inEndDate: '2027-05-31', requestedCaps: [], pendingCaps: []
+  };
+  const rDirExitMismatch = m.reconcileCoordReplacement(dirJournal, {
+    revision: 2, boards: [],
+    records: [mkProc('GOV_EXIT_LATER', 'VOLUNTARY_EXIT', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT', endDate: '2027-01-31' }, { state: 'NOT_ENACTED' })]
+  });
+  a.equal(rDirExitMismatch.stage, 'STEP1_CREATE');
+  a.equal(rDirExitMismatch.journal.step1RecordId, '');
+
   // Scenario B: exact matching step 2 created, awaiting enactment
   const r2 = m.reconcileCoordReplacement(r1.journal, {
     revision: 3, boards: [],
