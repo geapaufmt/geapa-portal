@@ -273,7 +273,7 @@ test('CA-12: board-history.mjs preserves clean UTF-8 encoding and Design System 
   assert.match(cardsHtml, /Situação/);
   assert.match(cardsHtml, /Em exercício/);
   assert.match(detailHtml, /Histórico de Diretorias/);
-  assert.match(detailHtml, /Sem associação canônica disponível\./);
+  assert.match(detailHtml, /Composição da Diretoria ainda não vinculada\./);
   assert.match(detailHtml, /aria-label="Fechar">×<\/button>/);
   assert.doesNotMatch(combined, /Ã[\x80-\xBF]|Â[\x80-\xBF]|â€|ï¿½|\uFFFD/);
 });
