@@ -289,18 +289,30 @@ test('coordinated substitution journal persists and reconciles against Core stat
   // Scenario A: step 1 created & enacted in Core (even before local step1RecordId was saved -> no duplicate!)
   const r1 = m.reconcileCoordReplacement(reloaded, {
     revision: 2, boards: [],
-    records: [mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT' }, { state: 'ENACTED' })]
+    records: [mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT', endDate: '2026-12-30' }, { state: 'ENACTED' })]
   });
   a.equal(r1.stage, 'STEP2_CREATE');
   a.equal(r1.journal.step1RecordId, 'GOV_OUT');
   a.equal(r1.journal.step1Enacted, true);
 
-  // Scenario B: step 2 created, awaiting enactment
+  // Scenario A2: unrelated prior appointment with different endDate/linkId/attributions is NOT reused (Codex P2)
+  const rMismatch = m.reconcileCoordReplacement(r1.journal, {
+    revision: 2, boards: [],
+    records: [
+      mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT', endDate: '2026-12-30' }, { state: 'ENACTED' }),
+      mkProc('GOV_WRONG_END', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', linkId: 'L_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30', endDate: '2027-01-31', attributions: ['ADM_MINUTES_DRAFT'] }, { state: 'ENACTED', functionId: 'VIG_OLD' }),
+      mkProc('GOV_WRONG_ATTR', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', linkId: 'L_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30', endDate: '2027-05-31', attributions: ['ADM_DOCUMENTS'] }, { state: 'ENACTED', functionId: 'VIG_OLD2' })
+    ]
+  });
+  a.equal(rMismatch.stage, 'STEP2_CREATE');
+  a.equal(rMismatch.journal.step2RecordId, '');
+
+  // Scenario B: exact matching step 2 created, awaiting enactment
   const r2 = m.reconcileCoordReplacement(r1.journal, {
     revision: 3, boards: [],
     records: [
-      mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT' }, { state: 'ENACTED' }),
-      mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30' }, { state: 'NOT_ENACTED' })
+      mkProc('GOV_OUT', 'ADVISOR_END', { personId: 'PES_OUT', functionId: 'VIG_ADV_OUT', endDate: '2026-12-30' }, { state: 'ENACTED' }),
+      mkProc('GOV_IN', 'ADVISOR_APPOINTMENT', { personId: 'PES_IN', linkId: 'L_IN', responsibleFunctionId: 'FN_ADM', startDate: '2026-12-30', endDate: '2027-05-31', attributions: ['ADM_MINUTES_DRAFT'] }, { state: 'NOT_ENACTED' })
     ]
   });
   a.equal(r2.stage, 'STEP2_ENACT');

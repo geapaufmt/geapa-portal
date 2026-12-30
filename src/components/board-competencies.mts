@@ -154,25 +154,34 @@ export function reconcileCoordReplacement(saved:CoordReplacementJournal,catalog:
  };
  const isDir=j.mode==='DIRECTOR_REPLACE';
  const activeRecs=(catalog.records||[]).filter(r=>r.kind==='BOARD_PROCEDURE'&&r.procedure&&r.procedure.state!=='CANCELLED');
+ const sameSorted=(a:unknown,b:string[]|undefined)=>{
+  const xs=(Array.isArray(a)?a.filter((x):x is string=>typeof x==='string'):[]).slice().sort();
+  const ys=(b||[]).slice().sort();
+  return xs.length===ys.length&&xs.every((v,i)=>v===ys[i]);
+ };
+ const step1Matches=activeRecs.filter(r=>{
+  const p=r.procedure!;
+  if(p.boardId!==j.boardId||p.target.personId!==j.outPersonId||p.target.functionId!==j.outFunctionId)return false;
+  if(isDir)return p.type==='VOLUNTARY_EXIT'||(p.type==='ADMINISTRATIVE_DISMISSAL'&&(!j.outEndDate||p.target.endDate===j.outEndDate));
+  return p.type==='ADVISOR_END'&&(!j.outEndDate||p.target.endDate===j.outEndDate);
+ });
  const step1Rec=(j.step1RecordId?activeRecs.find(r=>r.id===j.step1RecordId):undefined)
   ||(j.existingExitId?activeRecs.find(r=>r.id===j.existingExitId&&r.procedure?.type==='VOLUNTARY_EXIT'):undefined)
-  ||activeRecs.find(r=>{
-   const p=r.procedure!;
-   if(p.boardId!==j.boardId||p.target.personId!==j.outPersonId||p.target.functionId!==j.outFunctionId)return false;
-   return isDir?(p.type==='VOLUNTARY_EXIT'||p.type==='ADMINISTRATIVE_DISMISSAL'):p.type==='ADVISOR_END';
-  });
+  ||(step1Matches.length===1?step1Matches[0]:undefined);
  if(step1Rec){
   j.step1RecordId=step1Rec.id;
   j.step1Enacted=step1Rec.procedure?.enactment?.state==='ENACTED';
  }
+ const step2Matches=activeRecs.filter(r=>{
+  const p=r.procedure!;
+  if(p.boardId!==j.boardId||p.target.personId!==j.inPersonId||p.target.startDate!==j.inStartDate)return false;
+  if(j.inLinkId&&p.target.linkId!==j.inLinkId)return false;
+  if(j.inEndDate&&p.target.endDate!==j.inEndDate)return false;
+  if(isDir)return p.type==='DIRECTOR_APPOINTMENT'&&(!j.roleId||p.target.roleId===j.roleId);
+  return p.type==='ADVISOR_APPOINTMENT'&&(!j.respFunctionId||p.target.responsibleFunctionId===j.respFunctionId)&&sameSorted(p.target.attributions,j.inAttributions);
+ });
  const step2Rec=(j.step2RecordId?activeRecs.find(r=>r.id===j.step2RecordId):undefined)
-  ||activeRecs.find(r=>{
-   const p=r.procedure!;
-   if(p.boardId!==j.boardId||p.target.personId!==j.inPersonId||p.target.startDate!==j.inStartDate)return false;
-   return isDir
-    ?(p.type==='DIRECTOR_APPOINTMENT'&&(!j.roleId||p.target.roleId===j.roleId))
-    :(p.type==='ADVISOR_APPOINTMENT'&&(!j.respFunctionId||p.target.responsibleFunctionId===j.respFunctionId));
-  });
+  ||(step2Matches.length===1?step2Matches[0]:undefined);
  if(step2Rec){
   j.step2RecordId=step2Rec.id;
   j.step2Enacted=step2Rec.procedure?.enactment?.state==='ENACTED';
