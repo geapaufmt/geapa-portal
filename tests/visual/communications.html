@@ -1,0 +1,204 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#F5F7F6">
+  <link rel="icon" href="data:,">
+  <title>GEAPA · Central de Comunicações V2 (Demo sintética local)</title>
+  <script src="/assets/act-ui/theme-init.js"></script>
+  <link rel="stylesheet" href="/assets/act-ui/tokens.css">
+  <link rel="stylesheet" href="/assets/act-ui/design-system.css">
+  <link rel="stylesheet" href="/assets/act-ui/portal-design.css">
+  <link rel="stylesheet" href="/assets/act-ui/communications.css">
+  <style>
+    body {
+      margin: 0;
+      background: var(--geapa-surface-canvas);
+      color: var(--geapa-text-primary);
+      font-family: var(--geapa-font-sans);
+    }
+    .demo-toolbar {
+      position: static;
+      background: var(--geapa-surface-card);
+      border-bottom: 1px solid var(--geapa-border-default);
+      padding: 10px 16px;
+    }
+    .demo-toolbar__inner {
+      max-width: var(--geapa-container-max, 1200px);
+      margin: 0 auto;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .demo-toolbar__brand {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .demo-toolbar__brand strong {
+      font-size: 0.875rem;
+      color: var(--geapa-text-primary);
+    }
+    .demo-toolbar__brand span {
+      font-size: 0.75rem;
+      color: var(--geapa-text-secondary);
+    }
+    .demo-toolbar__controls {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+    }
+    .demo-toolbar label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 0.8125rem;
+      color: var(--geapa-text-secondary);
+    }
+    .demo-toolbar select,
+    .demo-toolbar button {
+      min-height: 40px;
+      padding: 0 12px;
+      border-radius: 8px;
+      border: 1px solid var(--geapa-border-strong);
+      background: var(--geapa-surface-card);
+      color: var(--geapa-text-primary);
+      font: inherit;
+      font-size: 0.8125rem;
+      cursor: pointer;
+    }
+    .demo-toolbar button:hover {
+      background: var(--geapa-surface-muted);
+    }
+    .demo-status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      border: 1px solid var(--geapa-border-default);
+      background: var(--geapa-surface-muted);
+      color: var(--geapa-text-primary);
+    }
+    .demo-main {
+      padding: 20px var(--geapa-page-gutter, 32px) 48px;
+    }
+    .demo-shell {
+      max-width: var(--geapa-container-max, 1200px);
+      margin: 0 auto;
+    }
+    .demo-member-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+      gap: 16px;
+    }
+    .demo-card {
+      background: var(--geapa-surface-card);
+      border: 1px solid var(--geapa-border-default);
+      border-radius: 12px;
+      padding: 20px;
+    }
+    .demo-card h2 {
+      margin: 0 0 8px;
+      font-size: 1.125rem;
+      color: var(--geapa-text-primary);
+    }
+    .demo-card p {
+      margin: 0 0 12px;
+      color: var(--geapa-text-secondary);
+      font-size: 0.875rem;
+    }
+    .demo-bell-list {
+      list-style: none;
+      margin: 12px 0 0;
+      padding: 0;
+      display: grid;
+      gap: 10px;
+    }
+    .demo-bell-item {
+      border: 1px solid var(--geapa-border-default);
+      border-radius: 10px;
+      padding: 12px;
+      background: var(--geapa-surface-muted);
+    }
+    .demo-bell-item[data-read="false"] {
+      border-color: var(--geapa-border-strong);
+      background: var(--geapa-surface-card);
+    }
+    .demo-bell-item__head {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 8px;
+      margin-bottom: 4px;
+    }
+    .demo-pref-row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-height: 44px;
+      font-size: 0.9rem;
+    }
+    .demo-note {
+      margin-top: 10px;
+      font-size: 0.8125rem;
+      color: var(--geapa-text-secondary);
+    }
+    .demo-feedback {
+      margin: 0 0 14px;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid var(--geapa-border-default);
+      background: var(--geapa-surface-card);
+      color: var(--geapa-text-primary);
+      font-size: 0.875rem;
+    }
+    @media (max-width: 767px) {
+      .demo-main {
+        padding: 14px 16px 36px;
+      }
+      .demo-toolbar__controls {
+        width: 100%;
+      }
+      .demo-toolbar select,
+      .demo-toolbar button {
+        min-height: 44px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <header class="demo-toolbar" role="region" aria-label="Controles da demonstração sintética local">
+    <div class="demo-toolbar__inner">
+      <div class="demo-toolbar__brand">
+        <strong>GEAPA · Demonstração sintética local (fora do componente)</strong>
+        <span>Core compilado real · DRY_RUN · nenhum dado institucional ou envio externo</span>
+      </div>
+      <div class="demo-toolbar__controls">
+        <label for="demo-profile">Perfil
+          <select id="demo-profile" aria-label="Selecionar perfil sintético"></select>
+        </label>
+        <button id="demo-theme" type="button">Tema: Claro</button>
+        <button id="demo-run-due" type="button">Executar runDue</button>
+        <button id="demo-toggle-control" type="button">Desligar controle</button>
+        <span id="demo-status-pill" class="demo-status-pill">Controle: ON · Pendentes: —</span>
+      </div>
+    </div>
+  </header>
+
+  <main class="demo-main">
+    <div class="demo-shell">
+      <div id="demo-feedback" class="demo-feedback" hidden role="status" aria-live="polite"></div>
+      <div id="communications-mount"></div>
+    </div>
+  </main>
+
+  <script type="module" src="/communications-demo.mjs"></script>
+</body>
+</html>
