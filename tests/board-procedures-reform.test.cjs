@@ -191,7 +191,10 @@ test('coordinated substitution modals and advisor checkbox update modal render c
     duties: { source: 'Regimento', summary: 'Com', verified: true }, permissions: []
   };
   const exitBase = { type: 'VOLUNTARY_EXIT', boardId: 'DIR-1', state: 'RECORDED', target: { personId: 'PES_OUT', functionId: 'VIG_COM_1' }, reason: '', object: '', basis: '', contentHash: '', contentVersion: 1, proposer: 'PES_OUT', createdAt: 1, openedAt: null, deadline: null, closedAt: null, rule: 'NOTICE', electorate: null, votes: [], enactment: { state: 'ENACTED' } };
-  const dirHtml = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_EXIT', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: exitBase }] });
+  const dirAction = { type: 'DIRECTOR_REPLACE', label: 'Substituir ocupante', boardId: 'DIR-1', roleId: 'CARGO_COM', functionId: 'VIG_COM_1' };
+  const dirNoAction = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [] });
+  a.ok(dirNoAction.includes('Não foi possível confirmar a função vigente'));
+  const dirHtml = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_EXIT', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: exitBase }] }, dirAction);
   a.ok(dirHtml.includes('data-exit-id="GOV_EXIT"'));
   a.ok(dirHtml.includes('Renúncia voluntária já registrada'));
   a.ok(dirHtml.includes('integralmente preservada'));
@@ -202,7 +205,7 @@ test('coordinated substitution modals and advisor checkbox update modal render c
     { ...exitBase, boardId: 'DIR-OTHER' },
     { ...exitBase, target: { personId: 'PES_OUT', functionId: 'VIG_OTHER' } }
   ]) {
-    const htmlNoMatch = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_BAD', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: invalidProc }] });
+    const htmlNoMatch = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_BAD', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: invalidProc }] }, dirAction);
     a.ok(htmlNoMatch.includes('data-exit-id=""'), 'must ignore non-effective or mismatched resignation');
   }
 });
@@ -241,12 +244,13 @@ test('director substitution enforces next-day continuity while advisor allows sa
     duties: { source: 'Regimento', summary: 'Com', verified: true }, permissions: []
   };
   const enactedExit = { type: 'VOLUNTARY_EXIT', boardId: 'DIR-1', state: 'RECORDED', target: { personId: 'PES_OUT', functionId: 'VIG_COM_1', endDate: '2027-01-10' }, reason: '', object: '', basis: '', contentHash: '', contentVersion: 1, proposer: 'PES_OUT', createdAt: 1, openedAt: null, deadline: null, closedAt: null, rule: 'NOTICE', electorate: null, votes: [], enactment: { state: 'ENACTED' } };
-  const dirWithExit = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_EXIT', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: enactedExit }] });
+  const dirAction = { type: 'DIRECTOR_REPLACE', label: 'Substituir ocupante', boardId: 'DIR-1', roleId: 'CARGO_COM', functionId: 'VIG_COM_1' };
+  const dirWithExit = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_EXIT', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: enactedExit }] }, dirAction);
   a.ok(dirWithExit.includes('name="inStartDate" required min="2027-01-11" value="2027-01-11" data-auto-suggested="true"'));
   a.ok(dirWithExit.includes('data-out-end-date="2027-01-10"'));
 
   const lastDayExit = { ...enactedExit, target: { personId: 'PES_OUT', functionId: 'VIG_COM_1', endDate: '2027-05-31' } };
-  const dirExhausted = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_EXIT_END', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: lastDayExit }] });
+  const dirExhausted = m.renderCoordinatedDirectorReplaceModal(dirOffice, { ...cat, records: [{ id: 'GOV_EXIT_END', revision: 1, kind: 'BOARD_PROCEDURE', title: 'Renúncia', procedure: lastDayExit }] }, dirAction);
   a.ok(dirExhausted.includes('não deixa dia restante nesta gestão'));
   a.ok(dirExhausted.includes('name="inStartDate" required min="2027-06-01" value=""'));
 

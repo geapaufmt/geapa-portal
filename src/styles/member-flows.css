@@ -968,4 +968,85 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.geapa-balance-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+  gap: 0.75rem;
+  margin: 0.5rem 0 0.75rem;
+}
+
+.geapa-balance-item {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.75rem 0.85rem;
+  border: 1px solid var(--geapa-border-subtle);
+  border-radius: var(--geapa-radius-md);
+  background: var(--geapa-surface-subtle);
+}
+
+.geapa-balance-item span {
+  font-size: var(--geapa-text-xs);
+  color: var(--geapa-text-secondary);
+}
+
+.geapa-balance-item strong {
+  font-size: var(--geapa-text-sm);
+  color: var(--geapa-text-primary);
+}
+
+.geapa-transition-note {
+  padding: 0.65rem 0.85rem;
+  border-left: 3px solid var(--geapa-status-info-border);
+  background: var(--geapa-status-info-bg);
+  color: var(--geapa-status-info-fg);
+  border-radius: var(--geapa-radius-sm);
+}
+
+.geapa-history-area-group {
+  display: grid;
+  gap: 0.6rem;
+  margin-bottom: 1rem;
+}
+
+.geapa-history-area-group h4 {
+  margin: 0;
+  color: var(--geapa-text-primary);
+}
+
+.geapa-history-exercise-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 0.75rem;
+}
+
+.geapa-history-exercise-card {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.85rem;
+}
+
+.geapa-history-changes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.5rem;
+}
+
+.geapa-history-changes-list li {
+  padding: 0.6rem 0.75rem;
+  border: 1px solid var(--geapa-border-subtle);
+  border-radius: var(--geapa-radius-sm);
+  background: var(--geapa-surface-subtle);
+  color: var(--geapa-text-primary);
+}
+
+.geapa-history-change-date {
+  display: inline-block;
+  min-width: 5.5rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--geapa-text-secondary);
+  margin-right: 0.5rem;
+}
 }

@@ -165,7 +165,7 @@ export function peopleDetail(p:DirectoryPerson):string {
  const current=view?view.tenures.filter(t=>t.status==='CURRENT'):[];
  const previous=view?view.tenures.filter(t=>t.status==='ENDED'):[];
  const other=view?view.tenures.filter(t=>!['CURRENT','ENDED'].includes(t.status)):[];
- const section=(title:string,rows:typeof current)=>rows.length?detailSection(title,rows.map(t=>tenureCard(t,personLabel,{hideTechnicalIds:true})).join('')):'';
+ const section=(title:string,rows:typeof current)=>rows.length?detailSection(title,rows.map(t=>tenureCard(t,personLabel,{hideTechnicalIds:true,asOf:view?.asOf})).join('')):'';
 
  const linkIds=[...new Set([...(view?.links||[]).map(l=>l.id),...(p.history?.links||[]).map(l=>l.id)].filter(Boolean))];
  const fnIds=[...new Set([

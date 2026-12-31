@@ -1,7 +1,40 @@
 {
   "schemaVersion": 1,
-  "currentEditorialId": "2026.12.30.2",
+  "currentEditorialId": "2026.12.30.3",
   "updates": [
+    {
+      "id": "2026.12.30.3",
+      "releaseRef": "2026.12.30.3",
+      "publishedDate": "2026-12-30",
+      "title": "Exercícios contínuos no Histórico de Diretorias, Vigências e Perfil",
+      "summary": "O Histórico de Diretorias, Vigências, Meu Perfil e o Diretório de Pessoas passaram a apresentar cada exercício contínuo em um único cartão, com estados temporais precisos, cronologia clara das alterações de composição, saldos regimentais distintos e datas institucionais e individuais separadas.",
+      "categories": {
+        "design": {
+          "label": "Design e experiência",
+          "items": [
+            "Histórico de Diretorias reorganizado em cinco seções: Informações gerais, Diretoria, Assessorias por área, Alterações da composição e Documentos da gestão.",
+            "Apresentação mais limpa em todas as telas de trajetória institucional, retirando segmentos técnicos e códigos internos da visualização comum.",
+            "Detalhamento visual separado dos cinco indicadores de permanência (tempo computado até a data, saldo ordinário na data, tempo comprometido, saldo ordinário após vigências e saldo extraordinário sujeito a deliberação), com flexão adequada em português e sem mensagens vazias redundantes."
+          ]
+        },
+        "functional": {
+          "label": "Melhorias funcionais",
+          "items": [
+            "Consolidação de exercícios contínuos da mesma investidura (Diretoria e Assessorias) sem alterar registros históricos nem contagens de pessoas ou tempo.",
+            "Distinção entre exercício previsto, vigente, vigente com término já definido e efetivamente encerrado, respeitando as datas civis inclusivas de Cuiabá.",
+            "Referência regimental da 3ª Diretoria em 31/05/2027 apresentada separadamente do término documental registrado em 18/05/2027 (data de verificação da continuidade) e de términos individuais anteriores.",
+            "Resumo factual das alterações de composição não sigilosas diferenciando a data de efetivação do ato da vigência resultante."
+          ]
+        },
+        "technical": {
+          "label": "Melhorias técnicas",
+          "items": [
+            "Seleção estrita da função vigente autorizada na substituição coordenada de ocupantes de cargos diretivos, evitando uso de segmentos já encerrados.",
+            "Consolidação somente leitura compartilhada no servidor, com revalidação de vínculos em cache e eliminação de leituras desnecessárias de termos nulos."
+          ]
+        }
+      }
+    },
     {
       "id": "2026.12.30.2",
       "releaseRef": "2026.12.30.2",

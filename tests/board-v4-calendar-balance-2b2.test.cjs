@@ -34,8 +34,8 @@ test('2B.2 Portal: safe-member-function-v14 (idTermo: null), mixed tenureSegment
   a.equal(decoded2.schemaVersion, 'safe-member-function-v14');
   a.throws(() => sessionDtos.decode('memberFunction', { ...v14, schemaVersion: 'safe-member-function-v13' }));
 
-  // Mixed occupation (historical TERM-001 + transitional/v4 idTermo: null) must not leak literal "null"
-  const html = tenureMod.tenureSegments({
+  // Mixed occupation (historical TERM-001 + transitional/v4 idTermo: null) stays clean in common view and safe in audit view
+  const mixedTenure = {
     id: 'VIG_MIX_0',
     sourceKind: 'CANONICAL_OCCUPATION',
     roleKey: 'DIRETOR_ADMINISTRATIVO',
@@ -51,7 +51,9 @@ test('2B.2 Portal: safe-member-function-v14 (idTermo: null), mixed tenureSegment
       { idVigencia: 'VIG_MIX_0', idTermo: 'TERM-001', startDate: '2026-11-19', endDate: '2027-05-18', status: 'ENDED' },
       { idVigencia: 'VIG_MIX_1', idTermo: null, startDate: '2027-05-19', endDate: '2027-05-31', status: 'CURRENT' }
     ]
-  });
+  };
+  a.equal(tenureMod.tenureSegments(mixedTenure), '');
+  const html = tenureMod.tenureSegments(mixedTenure, { showTechnicalAudit: true });
   a.ok(html.includes('Os segmentos abaixo organizam o mesmo exercício.'));
   a.ok(html.includes('Não vinculado a termo semestral'));
   a.ok(!/>null</.test(html));
@@ -69,11 +71,12 @@ test('2B.2 Portal: safe-member-function-v14 (idTermo: null), mixed tenureSegment
     pending: [],
     latest: null
   }, true);
-  a.ok(calDetail.includes('12 mês(es)'));
-  a.ok(calDetail.includes('6 mês(es)'));
+  a.ok(calDetail.includes('12 meses'));
+  a.ok(calDetail.includes('6 meses'));
   a.ok(calDetail.includes('01/06/2027'));
   a.ok(calDetail.includes('Não constitui autorização automática.'));
   a.ok(!calDetail.includes('semestre(s)'));
+  a.ok(!calDetail.includes('mês(es)'));
 
   // Pending evidence state must never fabricate numeric balance
   const pendingHtml = boardMod.boardProcedureSummary({
@@ -82,7 +85,8 @@ test('2B.2 Portal: safe-member-function-v14 (idTermo: null), mixed tenureSegment
     latest: null
   }, true);
   a.ok(pendingHtml.includes('Conferir os intervalos das prorrogações anteriores.'));
-  a.ok(!pendingHtml.includes('0 mês(es)'));
+  a.ok(!pendingHtml.includes('0 meses'));
+  a.ok(!pendingHtml.includes('0 mês'));
 });
 
 test('2B.2 Portal: TEMPORARY_OFFICE freeDismissalAllowed and regular enrollment status rendering without internal ID inputs', async () => {
