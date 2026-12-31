@@ -147,6 +147,44 @@
           }
         }
       }
+    },
+    {
+      "id": "pending-assessorias-delegacoes-portal",
+      "status": "READY_FOR_PROD_PROMOTION",
+      "originRepos": [
+        "geapa-core",
+        "geapa-portal"
+      ],
+      "activationGate": "Publicação coordenada das correções de assessorias e delegações (independente da Central de Comunicações).",
+      "draft": {
+        "title": "Melhorias na gestão de assessorias e no encaminhamento de permissões",
+        "summary": "A gestão de assessorias em Vigências e em Procedimentos passou a exibir rótulos em português claro, conferência detalhada antes da confirmação, orientação para registros históricos sem vínculo de responsável e direcionamento direto à área de Perfis e permissões.",
+        "categories": {
+          "design": {
+            "label": "Design e experiência",
+            "items": [
+              "Exibição de nomes legíveis como Assessor Administrativo e descrições completas das atribuições em cartões, edição, prévia, substituição e histórico, com indicação clara quando atribuições ainda não foram especificadas.",
+              "Prévia de conferência mais completa com pessoa, função, período, atribuições, acessos selecionados e explicação de confirmação única pelo responsável.",
+              "Contagem transparente de delegações diferenciando autorizadas, suspensas, expiradas e revogadas, exibindo Restrito ou Indisponível quando a consulta não puder ser concluída."
+            ]
+          },
+          "functional": {
+            "label": "Melhorias funcionais",
+            "items": [
+              "O botão Gerenciar permissões agora direciona diretamente para Perfis e permissões com a assessoria, gestão e área selecionadas.",
+              "Registros históricos sem responsável ativo ou com divergência exibem orientação clara para regularização ou intervenção excepcional da Presidência, sem transferir poderes automaticamente.",
+              "Concessões ligadas a documentos ou eventos passam a exigir escolha explícita do recurso, mantendo opcional a nomeação sem acessos adicionais."
+            ]
+          },
+          "technical": {
+            "label": "Melhorias técnicas",
+            "items": [
+              "Inicialização integrada do cliente de permissões na sessão autenticada, com limpeza completa ao encerrar a sessão ou trocar de conta.",
+              "Verificação consistente da responsabilidade na consulta, atualização e encerramento de assessorias, evitando registros pendentes sem efetivação."
+            ]
+          }
+        }
+      }
     }
   ]
 }

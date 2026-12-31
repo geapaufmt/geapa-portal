@@ -69,6 +69,18 @@ export type AccessCatalog = {
 
 export type AccessCatalogTabId = 'perfis' | 'individuais' | 'assessorias' | 'historico';
 
+export type AccessCatalogFocus = {
+  tab?: AccessCatalogTabId;
+  personId?: string;
+  functionId?: string;
+  boardId?: string;
+  areaScopeKey?: string;
+};
+let pendingAccessFocus: AccessCatalogFocus | undefined;
+export function queueAccessCatalogFocus(focus: AccessCatalogFocus): void {
+  pendingAccessFocus = { ...focus };
+}
+
 const TABS: readonly { id: AccessCatalogTabId; label: string; iconName: 'shield' | 'key' | 'users' | 'history' }[] = [
   { id: 'perfis', label: 'Perfis institucionais', iconName: 'shield' },
   { id: 'individuais', label: 'Permissões individuais', iconName: 'key' },
@@ -1274,6 +1286,17 @@ async function loadTabData(tab: AccessCatalogTabId) {
 
 async function load() {
   clear();
+  if (pendingAccessFocus) {
+    const f = pendingAccessFocus;
+    pendingAccessFocus = undefined;
+    if (f.tab && TABS.some((t) => t.id === f.tab)) activeTab = f.tab;
+    else if (f.personId) activeTab = 'individuais';
+    if (f.personId) lookupPersonId = f.personId;
+    if (f.areaScopeKey) selectedArea = f.areaScopeKey;
+    if (f.personId && f.functionId) {
+      selectedRecipientKey = `${f.personId}|${f.functionId}|${f.boardId || ''}`;
+    }
+  }
   const epoch = generation;
   const el = document.getElementById('placeholder-content');
   if (!active() || !el) return;
@@ -1305,6 +1328,7 @@ if (typeof document !== 'undefined') {
     if (active()) void load();
   });
   document.addEventListener('portal:act-session-cleared', () => {
+    pendingAccessFocus = undefined;
     clear();
     if (active()) document.getElementById('placeholder-content')?.replaceChildren();
   });

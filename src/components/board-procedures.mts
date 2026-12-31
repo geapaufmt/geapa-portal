@@ -59,6 +59,20 @@ const DEFAULT_ATTRIBUTIONS:Record<string,AttributionOption[]>={
  ]
 };
 const AREA_LABELS:Record<string,string>={ADMINISTRACAO:'Administrativa',COMUNICACAO:'de Comunicação',RECURSOS_HUMANOS:'de Recursos Humanos',FINANCAS:'Financeira',EXTENSAO:'de Extensão',PRESIDENCIA:'da Presidência'};
+const ADVISOR_ROLE_LABELS:Record<string,string>={ADMINISTRACAO:'Assessor Administrativo',COMUNICACAO:'Assessor de Comunicação',RECURSOS_HUMANOS:'Assessor de Recursos Humanos',FINANCAS:'Assessor Financeiro',EXTENSAO:'Assessor de Extensão',PRESIDENCIA:'Assessor da Presidência'};
+const EXPLICIT_RESOURCE_CAPS=new Set(['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED','PUBLIC_CONTENT_DRAFT_EDIT','ACTIVITY_EXTENSAO_LOGISTICS','ACTIVITY_ATTENDANCE_ORDINARY_CALL','COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED']);
+function formatAttributionList(ids:string[],catalog?:Record<string,AttributionOption[]>):string{
+ if(!ids.length)return 'Atribuições ainda não especificadas';
+ const all=[...Object.values(DEFAULT_ATTRIBUTIONS).flat(),...Object.values(catalog||{}).flat()];
+ return ids.map(id=>all.find(x=>x.id===id)?.label||id.replaceAll('_',' ').toLowerCase()).join(', ');
+}
+function scopeModeForCapability(cap:string,resource:string):string{
+ if(resource){
+  if(cap==='ACTIVITY_EXTENSAO_LOGISTICS'||cap==='ACTIVITY_ATTENDANCE_ORDINARY_CALL')return 'EVENT';
+  return 'DOCUMENT';
+ }
+ return 'FUNCTION';
+}
 const linkTypeLabels:Record<string,string>={MEMBRO_EFETIVO:'Membro efetivo',MEMBRO_INGRESSANTE:'Membro ingressante'};
 const todayCuiaba=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'America/Cuiaba',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
 
@@ -133,11 +147,19 @@ export function computeAdvisorSuggestedEndDate(limits:{responsibleEnd?:string|nu
 }
 function formatIsoDateBr(iso:string):string{const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso);return m?`${m[3]}/${m[2]}/${m[1]}`:iso;}
 
-const stateLabels:Record<string,string>={AUTOMATIC_VALIDATION_PENDING:'Aguardando decisão definitiva e validação automática do Core',DRAFT:'Proposta em preparação',DEFENSE_PENDING:'Aguardando manifestação do interessado',CONSENT_PENDING:'Aguardando aceite',OPEN:'Em deliberação',APPROVED:'Aprovada',REJECTED:'Rejeitada',INSUFFICIENT_MANIFESTATIONS:'Manifestações insuficientes',SUSPENDED_COMPOSITION:'Suspensa: composição alterada',CANCELLED:'Cancelada',RECORDED:'Registrada',READY_FOR_ENACTMENT:'Pronta para conferência e efetivação',ENACTED:'Efetivada no cadastro canônico',NOT_ENACTED:'Não efetivada'};
+const stateLabels:Record<string,string>={AUTOMATIC_VALIDATION_PENDING:'Aguardando decisão definitiva e validação automática do Core',DRAFT:'Proposta em preparação',DEFENSE_PENDING:'Aguardando manifestação do interessado',CONSENT_PENDING:'Aguardando aceite',OPEN:'Em deliberação',APPROVED:'Aprovada',REJECTED:'Rejeitada',INSUFFICIENT_MANIFESTATIONS:'Manifestações insuficientes',SUSPENDED_COMPOSITION:'Suspensa: composição alterada',CANCELLED:'Cancelada',RECORDED:'Pronto para efetivação',READY_FOR_ENACTMENT:'Pronta para conferência e efetivação',ENACTED:'Efetivada no cadastro canônico',NOT_ENACTED:'Não efetivada'};
 const actionLabels:Record<string,string>={BP_ACCESS:'Registrar acesso ao conteúdo',BP_ACK:'Confirmar ciência, sem concordância',BP_NOTICE:'Registrar comunicação institucional',BP_ENACT:'Conferir e efetivar no cadastro',BP_OPEN:'Abrir deliberação',BP_VOTE:'Registrar voto',BP_CLOSE:'Concluir apuração',BP_CONSENT:'Responder à prorrogação',BP_DEFEND:'Registrar manifestação',BP_CLEARANCE:'Registrar quitação ou pendências',BP_CANCEL:'Cancelar procedimento'};
 const blockLabels:Record<string,string>={EXTRAORDINARY_EXTENSION_REQUIRED:'A data ultrapassa o limite ordinário de 18 meses; utilize prorrogação extraordinária (art. 25).',ORDINARY_EXTENSION_SUFFICIENT:'A data cabe no limite ordinário de 18 meses; utilize prorrogação ordinária (arts. 23 e 24).',ACCUMULATION_POLICY_VIOLATION:'Acúmulo de funções não permitido pela política vigente ou pendente de autorização colegiada.',ADVISORY_CONFIRMATION_EXPIRED:'Prazo de 15 dias para confirmação de assessoria encerrado; permissões delegadas permanecem revogadas.',ADVISORY_PRESIDENTIAL_POWER_FORBIDDEN:'Assessoria compartilhada da Presidência não transfere poderes presidenciais.',ACADEMIC_SEMESTER_REVIEW_REQUIRED:'Semestre acadêmico pendente de conferência humana ou comprovação confiável.',VACANCY_DATE_REQUIRED:'Data comprovada da vacância é obrigatória para fixar o prazo de 30 dias da convocação.',TRANSITION_NORM_NOT_VERIFIED:'Norma de transição ainda não verificada com prova documental vigente.',INTERESTED_DIRECTOR_CANNOT_VOTE:'O diretor interessado permanece no quórum, mas não pode votar na própria deliberação.',ADMINISTRATIVE_DISMISSAL_NOT_ALLOWED:'A dispensa administrativa se aplica apenas a cargos de livre designação.',AGRONOMY_COURSE_REQUIRED:'A função diretiva exige matrícula regular no curso de Agronomia.',BOARD_NOT_ELIGIBLE_FOR_TRANSITION:'A gestão informada não atende aos requisitos da transição regimental.',DISCIPLINARY_MEASURE_INVALID:'Os parâmetros da medida disciplinar são inválidos ou excedem o mandato da gestão.',PRESIDENTIAL_SUBSTITUTION_SELF_GRANT_DENIED:'A substituição da Presidência não pode ser concedida pelo próprio substituto.',DECISION_AFTER_FUNCTION_END:'O prazo da deliberação termina após a vigência atual. A votação e a função não serão prorrogadas automaticamente.',TARGET_FUNCTION_EXPIRED:'A função já terminou; o procedimento não pode reabrir o exercício.',M1_OCCUPATION_INVALID:'Os segmentos da ocupação apresentam uma inconsistência; nenhuma vigência foi alterada.',M1_GOVERNANCE_AMBIGUOUS:'Os semestres cadastrados não cobrem o período de forma única e contínua.',M1_GOVERNANCE_INTERVAL:'A associação dos semestres precisa ser conferida.',TERM_OUTSIDE_BOARD:'O período deve permanecer dentro do mandato da gestão.',EXTENSION_INVALID:'A nova data deve estender a ocupação vigente, sem reabrir um exercício encerrado.',CANONICAL_OCCUPATION_PROCEDURE_REQUIRED:'Use o procedimento de Diretoria para alterar a ocupação inteira.',COMPOSITION_CHANGED:'A composição ou revisão das funções mudou; a deliberação precisa ser conferida.',DEFENSE_PROCESS_BASIS_REQUIRED:'Falta fundamento válido para prosseguir sem manifestação do interessado.',NOTICE_EVIDENCE_UNVERIFIED:'A comunicação externa ainda não possui comprovação institucional validada.',ELECTRONIC_FORMALIZATION_REQUIRED:'Falta formalização institucional suficiente do procedimento eletrônico, que pode estar registrada em ata convencional.',MEETING_REQUIRED:'Este procedimento exige reunião específica; a votação assíncrona não a substitui.',M13_ACT_INVALID:'Base documental da efetivação ausente, vencida ou divergente.',TENURE_EVIDENCE_REQUIRED:'O histórico de períodos de exercício precisa de comprovação.',TENURE_LIMIT_EXCEEDED:'A duração proposta excede o limite de permanência aplicável.',FUNCTION_EXCLUSIVITY_CONFLICT:'Há outra função ou ocupante incompatível nesse intervalo.',REVISION_CONFLICT:'O cadastro mudou após a proposta; é necessária nova conferência documental.',PROCEDURE_NOT_APPROVED:'Procedimento ainda não aprovado ou registrado.',ELECTRONIC_PROCEDURE_NORMATIVE_ENABLEMENT_REQUIRED:'Falta fundamento institucional comprovado para a equivalência documental do rito eletrônico; não se exige automaticamente uma Norma Complementar.',ART33_SPECIFIC_EXCEPTION_REQUIRED:'É necessária exceção expressa e válida ao limite de permanência (Regimento de 26/11/2026, art. 25 / equivalência histórica).',COMMUNICATION_TO_EFFECTIVE_MEMBERS_REQUIRED:'A comunicação aos membros efetivos precisa ser comprovada.',CANONICAL_TENURE_REVALIDATION_REQUIRED:'Vigência e saldo de permanência precisam ser revalidados na efetivação.',CANONICAL_EFFECT_PREVIEW_REQUIRED:'A efetivação exige conferência atual das evidências, permissões, revisões e vigências.'};
 const stamp=(n:number|null)=>n===null?'Não registrado':new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Cuiaba',dateStyle:'short',timeStyle:'short'}).format(new Date(n))+' (Cuiabá)';
 const targetLabels:Record<string,string>={personId:'Pessoa',linkId:'Vínculo institucional',functionId:'Vigência da função',roleId:'Cargo canônico',roleName:'Denominação do cargo',purpose:'Finalidade',duties:'Atribuições',startDate:'Início',endDate:'Término proposto',advisoryAllowed:'Permite assessoria',freeDismissalAllowed:'Permite dispensa administrativa',responsibleFunctionId:'Diretor responsável',grounds:'Fundamentos e fatos',defenseDeadline:'Prazo de manifestação',suspensionStartDate:'Início da suspensão',suspensionEndDate:'Término da suspensão',reason:'Motivo',reasonCode:'Motivo institucional',reasonNote:'Especificação',pendingDuties:'Pendências informadas',attributions:'Atribuições selecionadas'};
+const formatTargetValue=(k:string,v:string|number|boolean|string[],catalog?:ProcedureCatalog):string=>{
+ if(k==='defenseDeadline')return stamp(Number(v));
+ if(k==='attributions'&&Array.isArray(v))return formatAttributionList(v,catalog?.procedureOptions?.attributionCatalogByArea);
+ if(k==='responsibleFunctionId'){const rf=catalog?.procedureOptions?.responsibleFunctions?.find(r=>r.id===String(v));return rf?rf.label:String(v);}
+ if(Array.isArray(v))return v.length?v.join(', '):'Nenhum item informado';
+ if(typeof v==='boolean')return v?'Sim':'Não';
+ return String(v);
+};
 
 export function renderRegularEnrollmentStatus(info?:RegularEnrollmentStatus|null):string{
  if(!info||!info.required||info.status==='NOT_REQUIRED')return '';
@@ -147,7 +169,7 @@ export function renderRegularEnrollmentStatus(info?:RegularEnrollmentStatus|null
  return `<div class="geapa-enrollment-status" data-enrollment-badge="${esc(info.status)}">${statusBadge(meta.label,meta.tone)}${validity}${guidance}</div>`;
 }
 export function procedureRecoveryFeedback(message:string,pendingEnactId?:string,hasPendingGrants=false):string{
- return `<p>${esc(message)} Seu formulário permanece nesta aba. Consulte o resultado original antes de repetir.</p><button type="button" class="secondary-button" data-procedure-recover>Consultar resultado do envio</button>${pendingEnactId?`<button type="button" class="primary-button" data-procedure-retry-enact="${esc(pendingEnactId)}">Retomar efetivação</button>`:''}${hasPendingGrants?`<button type="button" class="primary-button" data-procedure-retry-grants>Retomar concessão de permissões</button>`:''}`;
+ return `<p>${esc(message)} Seu formulário permanece nesta aba. Consulte o resultado original antes de repetir.</p><button type="button" class="secondary-button" data-procedure-recover>Consultar resultado do envio</button>${pendingEnactId?`<button type="button" class="primary-button" data-procedure-retry-enact="${esc(pendingEnactId)}">Retomar efetivação</button>`:''}${hasPendingGrants?`<button type="button" class="primary-button" data-procedure-retry-grants>Retomar somente delegações pendentes</button>`:''}`;
 }
 export function groupedProcedureOptions(types:{id:string;label:string}[],selected=''):string{
  const byId=new Map(types.map(t=>[t.id,t]));
@@ -211,7 +233,7 @@ export function procedureDetail(r:ProcedureRecord,catalog?:ProcedureCatalog):str
  const legacyNotice=r.presentation?.legacyRegimeNotice?`<p class="geapa-board-notice" role="note">${esc(r.presentation.legacyRegimeNotice)}</p>`:'';
  const advisoryNote=p.advisoryMetadata?.sharedPresidencyAdvisory?detailSection('Assessoria compartilhada da Presidência','<p>Apoia a Presidência e a Vice-Presidência, com designação presidencial. Esta estrutura não transfere poderes presidenciais.</p>'):'';
  const interventionNote=p.presidentialIntervention?detailSection('Intervenção presidencial registrada',detailFacts([['Autor',names.get(p.presidentialIntervention.actorPersonId)||p.presidentialIntervention.actorPersonId],['Data',stamp(p.presidentialIntervention.at)],['Justificativa',p.presidentialIntervention.reason]])):'';
- return legacyNotice+detailFacts([['Situação',stateLabels[p.state]||p.state],['Efetivação',stateLabels[p.enactment.state]||p.enactment.state],['Gestão',p.boardId],['Proponente',names.get(p.proposer)||p.proposer],['Abertura',stamp(p.openedAt)],['Prazo',isVotingProcedureType(p.type)?stamp(p.deadline):'Sem votação'],['Regra',p.rule==='UNANIMITY'?'Unanimidade de toda a composição':p.rule==='ABSOLUTE_MAJORITY'?'Maioria absoluta de toda a composição':p.rule],...quorumFacts,['Versão',String(p.contentVersion)]])+advisoryNote+interventionNote+(r.presentation?.regularEnrollment?.required?detailSection('Comprovação de matrícula regular (Agronomia)',renderRegularEnrollmentStatus(r.presentation.regularEnrollment)):'')+detailSection('Histórico do procedimento',history)+detailSection('Objeto e fundamento',`<p>${esc(p.object)}</p><p>${esc(p.basis)}</p>${p.reason?`<p>${esc(p.reason)}</p>`:''}`)+(p.exception?detailSection('Exceção individual',`<p>${Array.isArray(p.exception.articles)&&p.exception.articles.length===1&&p.exception.articles[0]==='ART_25'?'Regimento de 26/11/2026, art. 25.':'Regimento de 26/11/2026 (exceção individual de permanência; art. 25 / equivalência histórica).'}</p><p>${esc(p.exception.individualGrounds)}</p>`):'')+detailSection('Operação proposta',detailFacts(Object.entries(p.target).map(([k,v])=>[targetLabels[k]||k,k==='defenseDeadline'?stamp(Number(v)):Array.isArray(v)?v.join(', '):typeof v==='boolean'?(v?'Sim':'Não'):String(v)])))+(isVotingProcedureType(p.type)?detailSection('Manifestações nominais',p.electorate?.people.map(person=>{const isExcluded=excludedIds.includes(person.personId),v=p.votes.find(v=>v.personId===person.personId);return detailFacts([['Diretor',person.name],['Vínculos',person.functions.map(f=>f.linkId).join(', ')],['Manifestação',isExcluded?'Impedido de votar (interessado); permanece no quórum':v?({YES:'Favorável',NO:'Contrário',ABSTAIN:'Abstenção'}[v.choice]||v.choice)+(v.justification?' · '+v.justification:''):'Sem manifestação'],['Data',isExcluded?'—':v?stamp(v.at):'—']]);}).join('')||'<p>Composição ainda não fixada para votação.</p>'):'')+(p.defense?detailSection('Manifestação do interessado',`<p class="geapa-preserve-lines">${esc(p.defense.statement)}</p>`):'')+(p.consent?detailSection('Aceite individual',`<p>${p.consent.accepted?'Aceitou':'Não aceitou'} · ${esc(stamp(p.consent.at))}${p.consent.justification?' · '+esc(p.consent.justification):''}</p>`):'')+(p.clearance?detailSection('Quitação e pendências',`<p>${esc(p.clearance.pendingDuties||'Sem pendências declaradas.')}</p><p>Nos termos do art. 27, §1º do Regimento (26/11/2026), a renúncia não exige aviso prévio e o registro de pendências não constitui veto ao desligamento voluntário.</p>`):'')+(p.notice?detailSection('Ciência e oportunidade de manifestação',detailFacts([['Disponibilização',stamp(p.notice.availableAt)],['Acesso autenticado',stamp(p.notice.access?.at??null)],['Ciência expressa',stamp(p.notice.acknowledgment?.at??null)],['Comunicação externa registrada',stamp(p.notice.externalEvidence?.recordedAt??null)],['Prazo de manifestação',stamp(p.notice.defenseUntil)]])+'<p>Acesso não é ciência; ciência não é concordância. Ausência de manifestação não constitui confissão, renúncia ou voto favorável.</p>'):'')+procedureDocumentsDetail(p.documents||[],catalog)+detailSection('Condições para efetivação',(p.enactment.blocks||[]).map(b=>`<p>${esc(blockLabels[b]||b)}</p>`).join('')||(p.enactment.state==='ENACTED'?'<p>Efeito confirmado no cadastro canônico; registro e recibo preservados.</p>':'<p>Não efetivada.</p>'))+(r.documentAvailable===true?'<button type="button" data-procedure-pdf>Baixar registro documental</button>':'')+`<div>${(r.actions||[]).map(a=>`<button type="button" data-procedure-action="${esc(a)}">${esc(actionLabels[a]||a)}</button>`).join('')}</div>`;
+ return legacyNotice+detailFacts([['Situação',stateLabels[p.state]||p.state],['Efetivação',stateLabels[p.enactment.state]||p.enactment.state],['Gestão',p.boardId],['Proponente',names.get(p.proposer)||p.proposer],['Abertura',stamp(p.openedAt)],['Prazo',isVotingProcedureType(p.type)?stamp(p.deadline):'Sem votação'],['Regra',p.rule==='UNANIMITY'?'Unanimidade de toda a composição':p.rule==='ABSOLUTE_MAJORITY'?'Maioria absoluta de toda a composição':p.rule],...quorumFacts,['Versão',String(p.contentVersion)]])+advisoryNote+interventionNote+(r.presentation?.regularEnrollment?.required?detailSection('Comprovação de matrícula regular (Agronomia)',renderRegularEnrollmentStatus(r.presentation.regularEnrollment)):'')+detailSection('Histórico do procedimento',history)+detailSection('Objeto e fundamento',`<p>${esc(p.object)}</p><p>${esc(p.basis)}</p>${p.reason?`<p>${esc(p.reason)}</p>`:''}`)+(p.exception?detailSection('Exceção individual',`<p>${Array.isArray(p.exception.articles)&&p.exception.articles.length===1&&p.exception.articles[0]==='ART_25'?'Regimento de 26/11/2026, art. 25.':'Regimento de 26/11/2026 (exceção individual de permanência; art. 25 / equivalência histórica).'}</p><p>${esc(p.exception.individualGrounds)}</p>`):'')+detailSection('Operação proposta',detailFacts(Object.entries(p.target).map(([k,v])=>[targetLabels[k]||k,formatTargetValue(k,v,catalog)])))+(isVotingProcedureType(p.type)?detailSection('Manifestações nominais',p.electorate?.people.map(person=>{const isExcluded=excludedIds.includes(person.personId),v=p.votes.find(v=>v.personId===person.personId);return detailFacts([['Diretor',person.name],['Vínculos',person.functions.map(f=>f.linkId).join(', ')],['Manifestação',isExcluded?'Impedido de votar (interessado); permanece no quórum':v?({YES:'Favorável',NO:'Contrário',ABSTAIN:'Abstenção'}[v.choice]||v.choice)+(v.justification?' · '+v.justification:''):'Sem manifestação'],['Data',isExcluded?'—':v?stamp(v.at):'—']]);}).join('')||'<p>Composição ainda não fixada para votação.</p>'):'')+(p.defense?detailSection('Manifestação do interessado',`<p class="geapa-preserve-lines">${esc(p.defense.statement)}</p>`):'')+(p.consent?detailSection('Aceite individual',`<p>${p.consent.accepted?'Aceitou':'Não aceitou'} · ${esc(stamp(p.consent.at))}${p.consent.justification?' · '+esc(p.consent.justification):''}</p>`):'')+(p.clearance?detailSection('Quitação e pendências',`<p>${esc(p.clearance.pendingDuties||'Sem pendências declaradas.')}</p><p>Nos termos do art. 27, §1º do Regimento (26/11/2026), a renúncia não exige aviso prévio e o registro de pendências não constitui veto ao desligamento voluntário.</p>`):'')+(p.notice?detailSection('Ciência e oportunidade de manifestação',detailFacts([['Disponibilização',stamp(p.notice.availableAt)],['Acesso autenticado',stamp(p.notice.access?.at??null)],['Ciência expressa',stamp(p.notice.acknowledgment?.at??null)],['Comunicação externa registrada',stamp(p.notice.externalEvidence?.recordedAt??null)],['Prazo de manifestação',stamp(p.notice.defenseUntil)]])+'<p>Acesso não é ciência; ciência não é concordância. Ausência de manifestação não constitui confissão, renúncia ou voto favorável.</p>'):'')+procedureDocumentsDetail(p.documents||[],catalog)+detailSection('Condições para efetivação',(p.enactment.blocks||[]).map(b=>`<p>${esc(blockLabels[b]||b)}</p>`).join('')||(p.enactment.state==='ENACTED'?'<p>Efeito confirmado no cadastro canônico; registro e recibo preservados.</p>':'<p>Não efetivada.</p>'))+(r.documentAvailable===true?'<button type="button" data-procedure-pdf>Baixar registro documental</button>':'')+`<div>${(r.actions||[]).map(a=>`<button type="button" data-procedure-action="${esc(a)}">${esc(actionLabels[a]||a)}</button>`).join('')}</div>`;
 }
 
 function documentChoices(v:ProcedureCatalog){return v.records.flatMap(r=>(r.attachments||[]).map(file=>({record:r,file,ref:{recordId:r.id,revision:r.revision,sha256:file.sha256}})));}
@@ -294,7 +316,8 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
   if(!client||!pendingGrants.length){pendingGrants=[];close();await reload();return;}
   while(pendingGrants.length){
    const g=pendingGrants[0]!;
-   const prev=await client.preview({action:'GRANT_ISSUE',grantKind:'ADVISOR_DELEGATION',boardId:g.boardId,targetAreaScopeKey:g.areaScopeKey,scopeKeys:[g.areaScopeKey],granteePersonId:g.granteePersonId,granteeFunctionId:g.granteeFunctionId,capabilities:[g.capability],grantScopeMode:g.resource?'EXPLICIT_RESOURCE':'AREA',...(g.resource?{targets:{allowedResources:[g.resource],allowedPersons:[],allowedBoards:[g.boardId],targetScopeKeys:[g.areaScopeKey]}}:{}),expiresAt:g.expiresAt,singleUse:false,justification:'Delegação explícita selecionada durante a nomeação de assessoria.'});
+   const grantId='GR_'+crypto.randomUUID().replaceAll('-','').slice(0,24).toUpperCase();
+   const prev=await client.preview({action:'GRANT_ISSUE',grantId,grantKind:'ADVISOR_DELEGATION',approvalRef:'APV_INLINE_APPOINTMENT',boardId:g.boardId,targetAreaScopeKey:g.areaScopeKey,scopeKeys:[g.areaScopeKey],granteePersonId:g.granteePersonId,granteeFunctionId:g.granteeFunctionId,capabilities:[g.capability],subdelegable:false,grantScopeMode:scopeModeForCapability(g.capability,g.resource),...(g.resource?{targets:{allowedResources:[g.resource],allowedPersons:[],allowedBoards:[g.boardId],targetScopeKeys:[g.areaScopeKey]}}:{}),expiresAt:g.expiresAt,singleUse:false,reason:'Delegação explícita selecionada durante a nomeação de assessoria.'});
    const res=await client.execute(prev.request);
    if(res.state!=='COMPLETED')throw Error('Concessão pendente: '+g.capability);
    pendingGrants.shift();
@@ -324,7 +347,7 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
   const scope=activeScopeForAdvisor(form).scopeKey;
   if(!resolvePermissionsClientFromHost()){
    list.replaceChildren();
-   status.textContent='Módulo de delegações indisponível nesta sessão. Você pode concluir a nomeação sem permissões adicionais.';
+   status.textContent='Serviço de permissões não inicializado nesta sessão. Atualize a página ou conclua a nomeação sem permissões adicionais.';
    return;
   }
   if(!permOptions){
@@ -342,9 +365,11 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
   list.innerHTML=caps.map((cap,i)=>{
    const resList=(permOptions!.resources||[]).filter(r=>r.capability===cap.code&&(!scope||r.areaScopeKey===scope));
    const label=CAPABILITY_LABELS[cap.code]||cap.label;
-   const disabled=!cap.operationalTargetAvailable;
-   const resSel=resList.length?`<label class="geapa-inline-res">Recurso específico<select data-inline-perm-resource="${i}" ${disabled?'disabled':''}><option value="">Toda a área autorizada</option>${resList.map(r=>`<option value="${esc(r.resource)}">${esc(r.title)}</option>`).join('')}</select></label>`:'';
-   return `<div class="geapa-inline-perm-row"><label class="geapa-check-row"><input type="checkbox" data-inline-perm-check="${i}" data-cap="${esc(cap.code)}" data-scope="${esc(cap.areaScopeKey)}" ${disabled?'disabled':''}> <span>${esc(label)}${disabled?` <small>(${esc(cap.unavailableReason||'indisponível')})</small>`:''}</span></label>${resSel}</div>`;
+   const needsExplicit=EXPLICIT_RESOURCE_CAPS.has(cap.code);
+   const disabled=!cap.operationalTargetAvailable||(needsExplicit&&!resList.length);
+   const disabledMsg=!cap.operationalTargetAvailable?(cap.unavailableReason||'controle fechado ou indisponível neste ambiente'):'nenhum recurso elegível disponível para seleção';
+   const resSel=resList.length?`<label class="geapa-inline-res">Recurso específico${needsExplicit?' (obrigatório)':''}<select data-inline-perm-resource="${i}" ${disabled?'disabled':''}>${needsExplicit?'<option value="">Selecione o recurso</option>':'<option value="">Escopo vinculado à função</option>'}${resList.map(r=>`<option value="${esc(r.resource)}">${esc(r.title)}</option>`).join('')}</select></label>`:'';
+   return `<div class="geapa-inline-perm-row"><label class="geapa-check-row"><input type="checkbox" data-inline-perm-check="${i}" data-cap="${esc(cap.code)}" data-scope="${esc(cap.areaScopeKey)}" ${disabled?'disabled':''}> <span>${esc(label)}${disabled?` <small>(${esc(disabledMsg)})</small>`:''}</span></label>${resSel}</div>`;
   }).join('');
  };
  const loadInlinePermissions=async(form:HTMLFormElement,boardId:string)=>{
@@ -354,10 +379,16 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
   try{
    permOptions=await client.read({view:'OPTIONS',boardId});
    permOptionsBoard=boardId;
-  }catch{
+  }catch(err){
    permOptions=null;
+   const code=(err as {code?:string})?.code||'';
    const status=form.querySelector<HTMLElement>('[data-inline-permissions-status]');
-   if(status)status.textContent='Módulo de delegações indisponível ou fechado neste ambiente. A nomeação pode ser concluída normalmente sem permissões adicionais.';
+   const msg=code==='AUTHORIZATION_DENIED'||code==='M13_AUTHZ_DENIED'
+    ?'Sessão sem autorização para delegar permissões nesta área. A nomeação pode ser concluída sem permissões adicionais.'
+    :code==='PILOT_DISABLED'
+    ?'Controle de delegações fechado neste ambiente. A nomeação pode ser concluída normalmente sem permissões adicionais.'
+    :'Não foi possível consultar delegações disponíveis neste ambiente. A nomeação pode ser concluída normalmente sem permissões adicionais.';
+   if(status)status.textContent=msg;
    return;
   }
   if(active&&dialog&&form.isConnected)renderInlinePermissions(form);
@@ -393,9 +424,25 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
     const isRetryEnact=Boolean(pendingEnactTarget&&!form);
     const confirmLabel=isRetryEnact?'Confirmar efetivação':(typeVal?(CONFIRM_LABELS[typeVal]||'Confirmar registro'):'Confirmar registro');
     const permSummary=selectedInlineGrants.length
-     ?`<div class="geapa-preview-perms"><strong>Permissões delegáveis selecionadas (${selectedInlineGrants.length}):</strong><ul>${selectedInlineGrants.map(g=>`<li>${esc(CAPABILITY_LABELS[g.capability]||g.capability)}${g.resource?' · '+esc(g.resource):' · área'}</li>`).join('')}</ul></div>`
+     ?`<div class="geapa-preview-perms"><strong>Permissões delegáveis selecionadas (${selectedInlineGrants.length}):</strong><ul>${selectedInlineGrants.map(g=>`<li>${esc(CAPABILITY_LABELS[g.capability]||g.capability)}${g.resource?' · '+esc(g.resource):' · vínculo da função'}</li>`).join('')}</ul></div>`
      :(form&&(form.elements.namedItem('type') as HTMLSelectElement|null)?.value==='ADVISOR_APPOINTMENT'?'<p class="geapa-field-hint">Nenhuma permissão técnica adicional selecionada para esta nomeação.</p>':'');
-    if(feedback)feedback.innerHTML=`<div class="geapa-preview-box"><p class="geapa-preserve-lines">${esc(r.data.preview?.value||'Confira a operação.')}</p>${permSummary}<button type="button" class="primary-button" data-procedure-confirm ${chainEnact?'data-chain-enact="true"':''}>${esc(confirmLabel)}</button></div>`;
+    let advFactsHtml='';
+    if(form&&typeVal==='ADVISOR_APPOINTMENT'){
+     const fd=new FormData(form);
+     const pid=String(fd.get('personId')||'');
+     const pObj=v.procedurePeople?.find(x=>x.personId===pid);
+     const activeResp=activeScopeForAdvisor(form);
+     const attrsChosen=fd.getAll('attributions').map(String).filter(Boolean);
+     const sDate=String(fd.get('startDate')||'');
+     const eDate=String(fd.get('endDate')||'');
+     advFactsHtml=detailFacts([
+      ['Pessoa',pObj?.name||pid||'—'],
+      ['Função',ADVISOR_ROLE_LABELS[activeResp.scopeKey]||'Assessor'],
+      ['Período',(sDate?formatIsoDateBr(sDate):'—')+' até '+(eDate?formatIsoDateBr(eDate):'—')],
+      ['Atribuições',formatAttributionList(attrsChosen,v.procedureOptions?.attributionCatalogByArea)]
+     ])+'<p class="geapa-field-hint">Confirmação única pelo responsável: não exige votação, aceite do assessor nem aprovação da Presidência.</p>';
+    }
+    if(feedback)feedback.innerHTML=`<div class="geapa-preview-box">${advFactsHtml}<p class="geapa-preserve-lines">${esc(r.data.preview?.value||'Confira a operação.')}</p>${permSummary}<button type="button" class="primary-button" data-procedure-confirm ${chainEnact?'data-chain-enact="true"':''}>${esc(confirmLabel)}</button></div>`;
    }else if(r.data.state==='COMPLETED'){
     if(chainEnact&&r.data.recordId&&Number.isInteger(r.data.revision)&&Number.isInteger(r.data.recordRevision)){
      const ep=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'preview',payload:{action:'BP_ENACT',id:r.data.recordId,expectedRevision:r.data.revision,expectedRecordRevision:r.data.recordRevision,reason:''}})});
@@ -403,14 +450,17 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
       const ex=await api.apiPost('/admin/gestao-institucional/governanca/editar',{payload:JSON.stringify({phase:'execute',payload:ep.data.request})});
       if(ex.ok&&ex.data?.state==='COMPLETED'){
        pendingEnactTarget=null;
-       const enactedFn=ex.data.enactment?.functionId||'';
-       if(selectedInlineGrants.length&&enactedFn){
-        pendingGrants=selectedInlineGrants.map(g=>({...g,granteeFunctionId:enactedFn}));
-        selectedInlineGrants=[];
-        try{await executePendingGrants(feedback);return;}
-        catch(err){if(feedback)feedback.innerHTML=procedureRecoveryFeedback('A nomeação foi efetivada, mas uma ou mais delegações falharam: '+(err instanceof Error?err.message:'erro na concessão'),undefined,true);return;}
-       }
-       close();await reload();return;
+      const enactedFn=ex.data.enactment?.functionId||'';
+      const formStart=(d?.querySelector<HTMLInputElement>('[name="startDate"]')?.value||'');
+      const isFuture=Boolean(formStart&&formStart>todayCuiaba());
+      if(selectedInlineGrants.length&&enactedFn){
+       pendingGrants=selectedInlineGrants.map(g=>({...g,granteeFunctionId:enactedFn}));
+       selectedInlineGrants=[];
+       try{await executePendingGrants(feedback);return;}
+       catch(err){if(feedback)feedback.innerHTML=procedureRecoveryFeedback('A nomeação foi efetivada'+(isFuture?' com início futuro':' com início imediato')+', mas uma ou mais delegações falharam: '+(err instanceof Error?err.message:'erro na concessão'),undefined,true);return;}
+      }
+      if(isFuture&&feedback){feedback.innerHTML=`<div class="geapa-preview-box"><p>Nomeação efetivada com início futuro (${esc(formatIsoDateBr(formStart))}).</p><button type="button" class="primary-button" data-admin-modal-close>Concluir</button></div>`;await reload();return;}
+      close();await reload();return;
       }
       pendingEnactTarget={id:r.data.recordId,revision:r.data.revision!,recordRevision:r.data.recordRevision!};
       if(feedback)feedback.innerHTML=procedureRecoveryFeedback('O ato foi registrado, mas a efetivação automática não foi concluída: '+(ex.message||'falha ao efetivar'),r.data.recordId);
@@ -633,11 +683,20 @@ export function mountProcedures(el:HTMLElement,v:ProcedureCatalog,reload:()=>Pro
     if(!target.purpose)delete target.purpose;if(!target.duties)delete target.duties;
     const endDateIso=String(target.endDate||'');
     const expMs=endDateIso?Date.parse(endDateIso+'T23:59:59-04:00'):Date.now()+30*86400000;
+    let inlineMissingRes=false;
     form.querySelectorAll<HTMLInputElement>('[data-inline-perm-check]:checked').forEach(cb=>{
      const idx=cb.dataset.inlinePermCheck||'';
+     const cap=cb.dataset.cap||'';
      const resSel=form.querySelector<HTMLSelectElement>(`[data-inline-perm-resource="${idx}"]`);
-     selectedInlineGrants.push({capability:cb.dataset.cap||'',areaScopeKey:cb.dataset.scope||activeResp.scopeKey,boardId:boardVal,granteePersonId:String(target.personId||''),resource:resSel?.value||'',expiresAt:expMs});
+     const resVal=resSel?.value||'';
+     if(EXPLICIT_RESOURCE_CAPS.has(cap)&&!resVal){
+      markFieldError(resSel||cb,'Selecione um recurso específico para esta permissão antes de conferir.');
+      inlineMissingRes=true;
+      return;
+     }
+     selectedInlineGrants.push({capability:cap,areaScopeKey:cb.dataset.scope||activeResp.scopeKey,boardId:boardVal,granteePersonId:String(target.personId||''),resource:resVal,expiresAt:expMs});
     });
+    if(inlineMissingRes){selectedInlineGrants=[];return;}
    }
    if(typeVal==='ADVISOR_END'&&target.reason!=='OTHER')delete target.reasonNote;
    const voting=isVotingProcedureType(typeVal);

@@ -85,7 +85,7 @@ test('procedureRecoveryFeedback offers Retomar efetivação when create succeede
   a.ok(html.includes('Retomar efetivação'));
   a.ok(html.includes('data-procedure-retry-enact="GOV_'));
   const gHtml = m.procedureRecoveryFeedback('Falha nas delegações', undefined, true);
-  a.ok(gHtml.includes('Retomar concessão de permissões'));
+  a.ok(gHtml.includes('Retomar somente delegações pendentes'));
   a.ok(gHtml.includes('data-procedure-retry-grants'));
 });
 
