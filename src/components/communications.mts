@@ -695,9 +695,9 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
           template: (form.elements.namedItem('template') as HTMLSelectElement).value
         };
         const isDirty =
-          input.title !== active.input.content.title ||
-          input.body !== active.input.content.body ||
-          input.template !== active.input.content.template;
+          input.title !== (active.input?.content.title ?? '') ||
+          input.body !== (active.input?.content.body ?? '') ||
+          input.template !== (active.input?.content.template ?? '');
         let expectedRevision = active.revision;
         if (isDirty) {
           const saveQ = { action: 'EDIT_ASSIGNED_DRAFT', id: active.id, expectedRevision, input };
