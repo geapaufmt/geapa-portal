@@ -732,7 +732,7 @@ const defaultAreaAttrs:Record<string,AttributionOption[]>={
  COMUNICACAO:[
   {id:'COM_PUBLIC_DRAFT',label:'Elaboração de rascunhos da área pública',capability:'PUBLIC_CONTENT_DRAFT_EDIT'},
   {id:'COM_SOCIAL_MEDIA',label:'Apoio à divulgação e identidade visual',capability:null},
-  {id:'COM_NEWS_PREP',label:'Preparação de comunicados e notícias',capability:null}
+  {id:'COM_NEWS_PREP',label:'Preparação de comunicados e notícias',capability:'COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED'}
  ]
 };
 export function renderAdvisorUpdateModal(adv:Advisor,catalog?:ProcedureCatalog):string{

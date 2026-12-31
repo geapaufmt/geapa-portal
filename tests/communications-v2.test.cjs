@@ -51,9 +51,12 @@ test('CAMP-10 Portal cross-repo: Diretor de Comunicação end-to-end composer ->
   process.env.FUNCTIONS_EMULATOR ||= 'true';
   process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8187';
   process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9197';
-  const coreFixturePath = path.resolve(root, '../geapa-core-camp10-comunicacoes/backend/functions-node/test/fixtures/communications-camp10.cjs');
+  const coreFixturePath = process.env.GEAPA_CORE_DIR
+    ? path.join(path.resolve(process.env.GEAPA_CORE_DIR), 'test/fixtures/communications-camp10.cjs')
+    : path.resolve(root, '../geapa-core-camp10-integrado/backend/functions-node/test/fixtures/communications-camp10.cjs');
   const { createCamp10Fixture } = require(coreFixturePath);
   const f = createCamp10Fixture();
+  const capturedWelcomePayloads = [];
 
   const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://127.0.0.1:4288/' });
   global.window = dom.window;
@@ -76,10 +79,12 @@ test('CAMP-10 Portal cross-repo: Diretor de Comunicação end-to-end composer ->
     PortalGeapaApi: {
       apiGet: async (route, req) => {
         if (route !== '/admin/comunicacoes') throw Error('BAD_ROUTE');
+        if (req.action === 'RULE_PREVIEW' && req.id === 'ENROLLMENT_COMPLETED') capturedWelcomePayloads.push(req.input);
         return { ok: true, data: await f.queryAs('UID_DIR_COM', req) };
       },
       apiPost: async (route, req) => {
         if (route !== '/admin/comunicacoes/executar') throw Error('BAD_ROUTE');
+        if (req.action === 'SAVE_RULE' && req.id === 'ENROLLMENT_COMPLETED') capturedWelcomePayloads.push(req.input);
         return { ok: true, data: await f.cmdAs('UID_DIR_COM', req) };
       }
     }
@@ -101,11 +106,17 @@ test('CAMP-10 Portal cross-repo: Diretor de Comunicação end-to-end composer ->
   assert.ok(panel.textContent.includes('Prévia dupla'));
   assert.ok(panel.querySelector('iframe[sandbox=""]'));
 
-  // Switch to automatic tab and verify truthful 36-key catalog
+  // Switch to automatic tab and verify truthful 36-key catalog + locked ENROLLMENT_COMPLETED template
   panel.querySelector('button[data-tab="RULES"]').click();
   await new Promise((r) => setTimeout(r, 50));
   assert.ok(panel.textContent.includes('Catálogo real das 36 chaves de notificação'));
   assert.ok(panel.textContent.includes('ENROLLMENT_COMPLETED'));
+  assert.equal(panel.querySelector('[data-welcome-form] select[name="template"]'), null, 'ENROLLMENT_COMPLETED template must be locked read-only');
+  assert.ok(panel.querySelector('[data-welcome-form] input[readonly]'), 'ENROLLMENT_COMPLETED template must render read-only');
+  panel.querySelector('button[data-action="previewWelcome"]').click();
+  await new Promise((r) => setTimeout(r, 120));
+  assert.equal(capturedWelcomePayloads.length, 1);
+  assert.deepEqual(Object.keys(capturedWelcomePayloads[0]).sort(), ['complementaryGuidance', 'greeting'], 'Welcome payload must omit template');
 
   // Switch back, preview & test accessible Escape dismissal on confirmation dialog
   panel.querySelector('button[data-tab="ANNOUNCE"]').click();
@@ -123,4 +134,13 @@ test('CAMP-10 Portal cross-repo: Diretor de Comunicação end-to-end composer ->
   // Dispose wipes sensitive DOM
   dispose();
   assert.equal(panel.innerHTML, '');
+});
+
+test('CAMP-10 Portal: COM_NEWS_PREP maps to COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED keeping COM_PUBLIC_DRAFT separate', () => {
+  for (const rel of ['src/components/board-procedures.mts', 'src/components/board-competencies.mts']) {
+    const src = fs.readFileSync(path.join(root, rel), 'utf8');
+    assert.match(src, /id:'COM_NEWS_PREP'[^}]*capability:'COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED'/);
+    assert.match(src, /id:'COM_PUBLIC_DRAFT'[^}]*capability:'PUBLIC_CONTENT_DRAFT_EDIT'/);
+    assert.match(src, /EXPLICIT_RESOURCE_CAPS=new Set\(\[[^\]]*'COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED'/);
+  }
 });

@@ -5,7 +5,7 @@ type ChannelCatalogItem = { ref: string; label: string; visibility: string; stat
 type ResolvedChannel = { ref: string; label: string; visibility: string; status: string; value: string | null };
 type CategoryOption = { key: string; label: string };
 type AudienceOption = { key: string; label: string };
-type WelcomeRuleContent = { greeting: string; complementaryGuidance: string; template: string };
+type WelcomeRuleContent = { greeting: string; complementaryGuidance: string; template?: string };
 type RuleItem = {
   id: string;
   revision: number;
@@ -459,10 +459,10 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
       ${editableWelcome ? `<div class="geapa-comm-layout">
         <form class="geapa-comm-card geapa-comm-form" data-welcome-form>
           <h3>${icon('award')} Boas-vindas ao ingresso confirmado (ENROLLMENT_COMPLETED)</h3>
-          <p class="geapa-comm-help">Apenas a saudação, a orientação complementar e o modelo visual podem ser editados. Ato de ingresso, destinatário, prazo (imediato), canais mínimos (Portal + E-mail simulado) e links oficiais permanecem protegidos e ativos.</p>
+          <p class="geapa-comm-help">Apenas a saudação e a orientação complementar podem ser editadas. O modelo visual (Comemorativo), ato de ingresso, destinatário, prazo (imediato), canais mínimos (Portal + E-mail simulado) e links oficiais permanecem protegidos e ativos.</p>
           <label class="geapa-comm-field"><span>Saudação</span><input type="text" name="greeting" maxlength="240" required value="${esc(wc.greeting)}"></label>
           <label class="geapa-comm-field"><span>Orientação complementar</span><textarea name="complementaryGuidance" maxlength="800" required>${esc(wc.complementaryGuidance)}</textarea></label>
-          <label class="geapa-comm-field"><span>Modelo visual</span><select name="template">${c.templates.map((t) => `<option value="${esc(t)}"${t === wc.template ? ' selected' : ''}>${esc(TEMPLATE_LABELS[t] || t)}</option>`).join('')}</select></label>
+          <label class="geapa-comm-field"><span>Modelo visual (protegido)</span><input type="text" readonly value="${esc(TEMPLATE_LABELS[wc.template || 'GEAPA_COMEMORATIVO'] || 'Comemorativo')}"></label>
           <div class="geapa-comm-actions">
             <button type="button" class="geapa-comm-btn geapa-comm-btn-secondary" data-action="previewWelcome">${icon('search')} Prévia das boas-vindas</button>
             <button type="button" class="geapa-comm-btn geapa-comm-btn-primary" data-action="saveWelcome">${icon('check')} Salvar boas-vindas (rev. ${welcome!.revision})</button>
@@ -702,8 +702,7 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
       if (!form || !rule) return;
       const input = {
         greeting: (form.elements.namedItem('greeting') as HTMLInputElement).value,
-        complementaryGuidance: (form.elements.namedItem('complementaryGuidance') as HTMLTextAreaElement).value,
-        template: (form.elements.namedItem('template') as HTMLSelectElement).value
+        complementaryGuidance: (form.elements.namedItem('complementaryGuidance') as HTMLTextAreaElement).value
       };
       if (action === 'previewWelcome') {
         welcomeDraft = input;
@@ -774,8 +773,7 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
       if (form) {
         welcomeDraft = {
           greeting: (form.elements.namedItem('greeting') as HTMLInputElement | null)?.value || '',
-          complementaryGuidance: (form.elements.namedItem('complementaryGuidance') as HTMLTextAreaElement | null)?.value || '',
-          template: (form.elements.namedItem('template') as HTMLSelectElement | null)?.value || 'GEAPA_COMEMORATIVO'
+          complementaryGuidance: (form.elements.namedItem('complementaryGuidance') as HTMLTextAreaElement | null)?.value || ''
         };
       }
     }
