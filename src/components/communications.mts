@@ -673,7 +673,8 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
       return;
     }
     if (action === 'saveAdvisorDraft' || action === 'returnAdvisorDraft') {
-      if (!selected) return;
+      const active = selected || assignedList[0];
+      if (!active) return;
       const form = root.querySelector<HTMLFormElement>('[data-advisor-form]');
       if (!form) return;
       if (action === 'saveAdvisorDraft') {
@@ -682,13 +683,13 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
           body: (form.elements.namedItem('body') as HTMLTextAreaElement).value,
           template: (form.elements.namedItem('template') as HTMLSelectElement).value
         };
-        const q = { action: 'EDIT_ASSIGNED_DRAFT', id: selected.id, expectedRevision: selected.revision, input };
+        const q = { action: 'EDIT_ASSIGNED_DRAFT', id: active.id, expectedRevision: active.revision, input };
         await api(true, { ...q, operationId: nextOpId(q) });
         if (!isLive(stamp)) return;
         await refreshAll(stamp);
         setStatus('Revisão do rascunho atribuído salva.', 'success');
       } else {
-        const q = { action: 'RETURN_ASSIGNED_DRAFT', id: selected.id, expectedRevision: selected.revision };
+        const q = { action: 'RETURN_ASSIGNED_DRAFT', id: active.id, expectedRevision: active.revision };
         await api(true, { ...q, operationId: nextOpId(q) });
         if (!isLive(stamp)) return;
         await refreshAll(stamp);

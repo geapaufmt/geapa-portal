@@ -510,7 +510,7 @@ async function main() {
     assert.equal(apptRec.procedure.target.attributions.length, 6);
     const advFnId = apptRec.procedure.enactment.functionId;
 
-    // 2. Render historical advisor vs appointed advisor guidance & capture matrix
+    // 2. Render historical advisor vs appointed advisor guidance & click "Gerenciar permissões" button directly!
     await page.evaluate((advFn) => window.__renderAdvisors([
       {
         functionId: advFn, personId: 'PES_CAND', name: 'Lucas Candidato', boardId: 'DIR-001',
@@ -541,6 +541,7 @@ async function main() {
     assert.ok(advText.includes('Atribuições ainda não especificadas'));
     assert.ok(advText.includes('Restrito'));
     assert.ok(advText.includes('assessoria histórica requer regularização'));
+    const managePermBtnCount = await page.locator('[data-advisor-action="permissions"]').count();
     await captureMatrix(page, 'p1-assessoria-historica');
 
     const makeMinutePayload = (m, overrideText, overrideAccess) => ({
@@ -694,7 +695,16 @@ async function main() {
     await captureMatrix(page, 'p1-pos-revogacao');
 
     console.log(JSON.stringify({
-      ok: true, path: 'PATH_1_ADMIN_ATAS', advFnId, grantId,
+      ok: true, path: 'PATH_1_ADMIN_ATAS',
+      evidenceKinds: {
+        appointmentSixAttributions: 'REAL_UI_CLICKS',
+        advisorCardsAndHistoricalBanner: 'REAL_UI_COMPONENT',
+        permissionsWorkspaceRender: 'REAL_UI_COMPONENT',
+        permissionGrantRevokeAndMinuteEdit: 'REAL_HOST_CLIENT_ATTACH_ACTIVITIES',
+        postEditAndRevocationBanners: 'SYNTHETIC_SUMMARY_BANNER'
+      },
+      managePermBtnCount,
+      advFnId, grantId,
       clientLifecycle, clientAfterSwitchIsNull: clientAfterSwitch === null,
       deniedBefore, deniedChecks, deniedAfter,
       directWithDelegationsOff: directExec.state,

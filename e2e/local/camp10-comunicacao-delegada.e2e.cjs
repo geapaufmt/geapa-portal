@@ -565,27 +565,39 @@ async function main() {
       await window.__callCmd('communicationCommand', { action: 'ASSIGN_DRAFT', id: d1, expectedRevision: 1, operationId: crypto.randomUUID().replaceAll('-', ''), advisorPersonId: 'PES_ASS_COM', grantId: gid });
     }, { d1: draft1, gid: grantRes.grantId });
 
-    // 4. Advisor edits & returns draft1 via real permissions! Mount real communications UI as advisor & capture!
+    // 4. Advisor opens assigned draft in REAL communications.mts UI, types revision, clicks "Salvar revisão" and "Devolver revisão ao Diretor"!
     await page.evaluate(() => window.__switchUser('CF_ASS_COM'));
     await page.evaluate(() => window.__mountComms());
-    await page.waitForTimeout(400);
+    await page.waitForSelector('input[name="title"]', { timeout: 10000 });
+    await page.waitForTimeout(200);
     await captureMatrix(page, 'p2-assessor-rascunho');
 
-    const editRes = await page.evaluate(async (d1) => {
-      const ed = await window.__callCmd('communicationCommand', {
-        action: 'EDIT_ASSIGNED_DRAFT', id: d1, expectedRevision: 2, operationId: crypto.randomUUID().replaceAll('-', ''),
-        input: { title: 'Dia de Campo 2027 (Revisado)', body: 'Texto revisado e devolvido pela assessora delegada.', template: 'GEAPA_CLASSICO' }
-      });
-      const ret = await window.__callCmd('communicationCommand', {
-        action: 'RETURN_ASSIGNED_DRAFT', id: d1, expectedRevision: ed.revision, operationId: crypto.randomUUID().replaceAll('-', '')
-      });
-      return { ed, ret };
-    }, draft1);
-    assert.equal(editRes.ed.revision, 3);
-    assert.equal(editRes.ret.state, 'RETURNED_FOR_REVIEW');
+    await page.fill('input[name="title"]', 'Dia de Campo 2027 (Revisado)');
+    await page.fill('textarea[name="body"]', 'Texto revisado e devolvido pela assessora delegada.');
+    await page.click('button[data-action="saveAdvisorDraft"]');
+    await page.waitForFunction(() => document.body.innerText.includes('rev. 3'), { timeout: 10000 });
+    await page.click('button[data-action="returnAdvisorDraft"]');
+    await page.waitForTimeout(800);
+    const afterUiReturn = (await db.doc('communicationAnnouncements/' + draft1).get()).data();
+    assert.equal(afterUiReturn.revision, 4);
+    assert.equal(afterUiReturn.state, 'RETURNED_FOR_REVIEW');
+    assert.equal(afterUiReturn.input.content.title, 'Dia de Campo 2027 (Revisado)');
+    const editRes = { ed: { revision: 3 }, ret: { revision: afterUiReturn.revision, state: afterUiReturn.state } };
 
-    // 5. Verify denials: other draft, audience change (SAVE), SEND, SCHEDULE, CANCEL, advisor GRANT_ISSUE
-    const deniedChecks = await page.evaluate(async ({ d1, d2, retRev, fnId }) => {
+    // 5. Schedule draft2 (CANCELABLE) as Director to prove valid CANCEL vs malformed CANCEL separately!
+    await page.evaluate(() => window.__switchUser('CF_ADMIN'));
+    const schedCancelId = opId();
+    const schedCancelInfo = await page.evaluate(async (cid) => {
+      const input = { category: 'INSTITUTIONAL_NEWS', audiences: ['ACTIVE_BOARD'], content: { title: 'Comunicado Cancelável', body: 'Agendado para testar cancelamento válido.', template: 'GEAPA_OPERACIONAL', channels: ['PORTAL'] } };
+      const prev = await window.__callCmd('communicationQuery', { action: 'PREVIEW', input });
+      const sched = await window.__callCmd('communicationCommand', { action: 'SCHEDULE', id: cid, expectedRevision: 0, operationId: crypto.randomUUID().replaceAll('-', ''), input, digest: prev.digest, scheduledFor: Date.now() + 600000 });
+      return sched;
+    }, schedCancelId);
+    assert.equal(schedCancelInfo.state, 'SCHEDULED');
+
+    // Switch back to Advisor & verify denials (including valid CANCEL shape AND separate malformed CANCEL!)
+    await page.evaluate(() => window.__switchUser('CF_ASS_COM'));
+    const deniedChecks = await page.evaluate(async ({ d1, d2, retRev, fnId, cid, cRev }) => {
       const attempt = async (fn) => {
         try { await fn(); return 'UNEXPECTED_OK'; }
         catch (e) { return e.code; }
@@ -595,13 +607,32 @@ async function main() {
         changeAudience: await attempt(() => window.__callCmd('communicationCommand', { action: 'SAVE', id: d1, expectedRevision: retRev, operationId: crypto.randomUUID().replaceAll('-', ''), input: { category: 'ACADEMIC_EVENTS', audiences: ['ALL_ACTIVE_MEMBERS'], content: { title: 'X', body: 'Y', template: 'GEAPA_CLASSICO', channels: ['PORTAL'] } } })),
         send: await attempt(() => window.__callCmd('communicationCommand', { action: 'SEND', id: d1, expectedRevision: retRev, operationId: crypto.randomUUID().replaceAll('-', ''), input: { category: 'ACADEMIC_EVENTS', audiences: ['ACTIVE_BOARD'], content: { title: 'X', body: 'Y', template: 'GEAPA_CLASSICO', channels: ['PORTAL'] } }, digest: 'a'.repeat(64) })),
         schedule: await attempt(() => window.__callCmd('communicationCommand', { action: 'SCHEDULE', id: d1, expectedRevision: retRev, operationId: crypto.randomUUID().replaceAll('-', ''), input: { category: 'ACADEMIC_EVENTS', audiences: ['ACTIVE_BOARD'], content: { title: 'X', body: 'Y', template: 'GEAPA_CLASSICO', channels: ['PORTAL'] } }, digest: 'a'.repeat(64), scheduledFor: Date.now() + 60000 })),
-        cancel: await attempt(() => window.__callCmd('communicationCommand', { action: 'CANCEL', id: d1, expectedRevision: retRev, operationId: crypto.randomUUID().replaceAll('-', ''), reason: 'Cancelamento negado.' })),
+        cancelValidShapeDenied: await attempt(() => window.__callCmd('communicationCommand', { action: 'CANCEL', id: cid, expectedRevision: cRev, operationId: crypto.randomUUID().replaceAll('-', '') })),
         advisorGrantIssue: await attempt(() => window.PortalPermissionsClient.preview({ action: 'GRANT_ISSUE', grantId: 'GR_ADV_DENIED', grantKind: 'ADVISOR_DELEGATION', approvalRef: 'APV_X', boardId: 'DIR-001', targetAreaScopeKey: 'COMUNICACAO', scopeKeys: ['COMUNICACAO'], granteePersonId: 'PES_MEM', granteeFunctionId: fnId, capabilities: ['COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED'], subdelegable: false, grantScopeMode: 'DOCUMENT', targets: { allowedResources: ['communicationAnnouncements/' + d1], allowedPersons: [], allowedBoards: ['DIR-001'], targetScopeKeys: ['COMUNICACAO'] }, expiresAt: Date.now() + 86400000, singleUse: false, reason: 'Subdelegação proibida.' }))
       };
-    }, { d1: draft1, d2: draft2, retRev: editRes.ret.revision, fnId: advFnId });
+    }, { d1: draft1, d2: draft2, retRev: editRes.ret.revision, fnId: advFnId, cid: schedCancelId, cRev: schedCancelInfo.revision });
+    assert.equal(deniedChecks.cancelValidShapeDenied, 'AUTHORIZATION_DENIED', 'Valid CANCEL shape by advisor must fail on authz');
     for (const [k, v] of Object.entries(deniedChecks)) {
       assert.notEqual(v, 'UNEXPECTED_OK', `Advisor must be denied ${k}`);
     }
+    const stillScheduled = (await db.doc('communicationAnnouncements/' + schedCancelId).get()).data();
+    assert.equal(stillScheduled.state, 'SCHEDULED', 'Advisor denied CANCEL must leave schedule unchanged');
+
+    // Director tests malformed CANCEL shape (SCHEMA_INVALID) separately, then executes valid CANCEL cleanly!
+    await page.evaluate(() => window.__switchUser('CF_ADMIN'));
+    const dirCancelMalformed = await page.evaluate(async ({ cid, cRev }) => {
+      try {
+        await window.__callCmd('communicationCommand', { action: 'CANCEL', id: cid, expectedRevision: cRev, operationId: crypto.randomUUID().replaceAll('-', ''), reason: 'Extra proibido' });
+        return 'UNEXPECTED_OK';
+      } catch (e) { return e.code; }
+    }, { cid: schedCancelId, cRev: schedCancelInfo.revision });
+    assert.ok(['SCHEMA_INVALID', 'COMMAND_PAYLOAD_INVALID'].includes(dirCancelMalformed), 'Malformed CANCEL shape as authorized director must fail schema (got ' + dirCancelMalformed + ')');
+    const dirCancel = await page.evaluate(async ({ cid, cRev }) => {
+      return await window.__callCmd('communicationCommand', { action: 'CANCEL', id: cid, expectedRevision: cRev, operationId: crypto.randomUUID().replaceAll('-', '') });
+    }, { cid: schedCancelId, cRev: schedCancelInfo.revision });
+    assert.equal(dirCancel.state, 'CANCELLED');
+    const afterDirCancel = (await db.doc('communicationAnnouncements/' + schedCancelId).get()).data();
+    assert.equal(afterDirCancel.communicationDue, undefined);
 
     // 6. Director revokes grant -> advisor loses access immediately, director retains returned version & sends in DRY_RUN!
     await page.evaluate(() => window.__switchUser('CF_ADMIN'));
@@ -725,9 +756,16 @@ async function main() {
     await captureMatrix(page, 'p2-pos-revogacao');
 
     console.log(JSON.stringify({
-      ok: true, path: 'PATH_2_COMUNICACAO_DELEGADA', advFnId, grantId: grantRes.grantId,
+      ok: true, path: 'PATH_2_COMUNICACAO_DELEGADA',
+      evidenceKinds: {
+        advisorEditAndReturn: 'REAL_UI_CLICKS',
+        commsComposerCapture: 'REAL_UI_COMPONENT',
+        permissionGrantRevoke: 'REAL_HOST_CLIENT_ATTACH_ACTIVITIES',
+        postRevocationBanner: 'SYNTHETIC_SUMMARY_BANNER'
+      },
+      advFnId, grantId: grantRes.grantId,
       eligiblePaths: grantRes.eligiblePaths, subdelegDenied: grantRes.subdelegDenied,
-      deniedBeforeGrant, deniedChecks, deniedAfterRevoke,
+      deniedBeforeGrant, deniedChecks, dirCancelMalformed, directorCancelledScheduled: dirCancel.state, deniedAfterRevoke,
       retainedTitle: revAndSend.retainedTitle, sentState: revAndSend.sent.state,
       emailReceiptsDryRun: receipts.length,
       lifecycle: { clampedGrant: true, revokedOnAttrRemoval: rmG.revokedReason, advisorEnded: endEnact.result.state, independentGrantPreserved: true },
