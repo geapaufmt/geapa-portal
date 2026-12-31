@@ -637,7 +637,7 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
         }
       }
       const t = freshPreview.totals!;
-      const confirmed = await confirmAdministrative({
+      const confirmed = await confirmWithDialog({
         parent: root,
         title: action === 'schedule' ? 'Confirmar agendamento' : 'Confirmar envio agora',
         message: `${action === 'schedule' ? 'Agendar' : 'Enviar'} "${vals.content.title}"${action === 'schedule' ? ` para ${fmtDate(scheduledFor)} (Cuiabá)` : ''} para ${t.eligibleAnyChannel} destinatário(s) (${t.portalEligible} no Portal, ${t.emailEligible} por e-mail simulado DRY_RUN / sent: false)?`,
@@ -657,7 +657,7 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
       return;
     }
     if (action === 'cancel' && selected) {
-      const ok = await confirmAdministrative({
+      const ok = await confirmWithDialog({
         parent: root,
         title: 'Cancelar comunicado',
         message: 'Confirmar o cancelamento deste comunicado? Entregas já concluídas em lotes anteriores serão preservadas.',
@@ -689,11 +689,27 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
         await refreshAll(stamp);
         setStatus('Revisão do rascunho atribuído salva.', 'success');
       } else {
-        const q = { action: 'RETURN_ASSIGNED_DRAFT', id: active.id, expectedRevision: active.revision };
+        const input = {
+          title: (form.elements.namedItem('title') as HTMLInputElement).value,
+          body: (form.elements.namedItem('body') as HTMLTextAreaElement).value,
+          template: (form.elements.namedItem('template') as HTMLSelectElement).value
+        };
+        const isDirty =
+          input.title !== active.input.content.title ||
+          input.body !== active.input.content.body ||
+          input.template !== active.input.content.template;
+        let expectedRevision = active.revision;
+        if (isDirty) {
+          const saveQ = { action: 'EDIT_ASSIGNED_DRAFT', id: active.id, expectedRevision, input };
+          const saved = await api<{ revision: number }>(true, { ...saveQ, operationId: nextOpId(saveQ) });
+          if (!isLive(stamp)) return;
+          expectedRevision = saved.revision;
+        }
+        const q = { action: 'RETURN_ASSIGNED_DRAFT', id: active.id, expectedRevision };
         await api(true, { ...q, operationId: nextOpId(q) });
         if (!isLive(stamp)) return;
         await refreshAll(stamp);
-        setStatus('Texto devolvido para revisão do diretor.', 'success');
+        setStatus(isDirty ? 'Alterações salvas e texto devolvido para revisão do diretor.' : 'Texto devolvido para revisão do diretor.', 'success');
       }
       return;
     }
@@ -719,6 +735,17 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
         await refreshAll(stamp);
         setStatus('Texto complementar de boas-vindas salvo.', 'success');
       }
+    }
+  }
+
+  async function confirmWithDialog(opts: Parameters<typeof confirmAdministrative>[0]): Promise<boolean> {
+    // ds-dialogs rejects confirmation clicks while parent has aria-busy="true".
+    // Keep the local `busy` boolean true to prevent duplicate action clicks.
+    root.removeAttribute('aria-busy');
+    try {
+      return await confirmAdministrative(opts);
+    } finally {
+      if (busy) root.setAttribute('aria-busy', 'true');
     }
   }
 

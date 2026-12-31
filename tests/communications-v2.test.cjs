@@ -144,3 +144,71 @@ test('CAMP-10 Portal: COM_NEWS_PREP maps to COMMUNICATIONS_ANNOUNCEMENT_DRAFT_AS
     assert.match(src, /EXPLICIT_RESOURCE_CAPS=new Set\(\[[^\]]*'COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED'/);
   }
 });
+
+test('CAMP-10 Portal Codex fixes: confirmAdministrative fires inside onClick without aria-busy block, and dirty advisor edits save before return', () => {
+  const src = fs.readFileSync(path.join(root, 'src/components/communications.mts'), 'utf8');
+  assert.match(src, /async function confirmWithDialog\([\s\S]*root\.removeAttribute\('aria-busy'\);[\s\S]*await confirmAdministrative\(opts\);[\s\S]*if \(busy\) root\.setAttribute\('aria-busy', 'true'\);/, 'confirmWithDialog must clear aria-busy before opening alertdialog');
+  assert.equal((src.match(/await confirmWithDialog\(/g) || []).length, 2, 'sendNow/schedule and cancel must use confirmWithDialog');
+  assert.equal(src.includes('await confirmAdministrative('), true);
+  assert.equal((src.match(/await confirmAdministrative\(/g) || []).length, 1, 'Only confirmWithDialog should call confirmAdministrative directly');
+  assert.match(src, /const isDirty =[\s\S]*action: 'EDIT_ASSIGNED_DRAFT'[\s\S]*expectedRevision = saved\.revision;[\s\S]*action: 'RETURN_ASSIGNED_DRAFT', id: active\.id, expectedRevision/, 'returnAdvisorDraft must save dirty form edits and pass resulting revision to RETURN_ASSIGNED_DRAFT');
+});
+
+test('CAMP-10 Portal cross-repo Codex fix: clicking Confirmar envio inside real ds-dialogs alertdialog completes SEND', { skip: process.env.GEAPA_COMMUNICATIONS_CROSS_TEST !== '1' }, async () => {
+  process.env.GEAPA_RUNTIME ||= 'EMULATOR';
+  process.env.GEAPA_PILOT_MODE ||= 'SHARED_DEV';
+  process.env.GCLOUD_PROJECT ||= 'demo-geapa-functions-local';
+  process.env.FUNCTIONS_EMULATOR ||= 'true';
+  process.env.FIRESTORE_EMULATOR_HOST ||= '127.0.0.1:8187';
+  process.env.FIREBASE_AUTH_EMULATOR_HOST ||= '127.0.0.1:9197';
+  const coreFixturePath = process.env.GEAPA_CORE_DIR
+    ? path.join(path.resolve(process.env.GEAPA_CORE_DIR), 'test/fixtures/communications-camp10.cjs')
+    : path.resolve(root, '../geapa-core-camp10-integrado/backend/functions-node/test/fixtures/communications-camp10.cjs');
+  const { createCamp10Fixture } = require(coreFixturePath);
+  const f = createCamp10Fixture();
+  const sentActions = [];
+
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>', { url: 'http://127.0.0.1:4289/' });
+  global.window = dom.window;
+  global.document = dom.window.document;
+  global.HTMLElement = dom.window.HTMLElement;
+  global.Element = dom.window.Element;
+  global.HTMLButtonElement = dom.window.HTMLButtonElement;
+  global.HTMLInputElement = dom.window.HTMLInputElement;
+  global.HTMLSelectElement = dom.window.HTMLSelectElement;
+  global.HTMLTextAreaElement = dom.window.HTMLTextAreaElement;
+  global.HTMLFormElement = dom.window.HTMLFormElement;
+  global.Event = dom.window.Event;
+  global.CustomEvent = dom.window.CustomEvent;
+
+  const { installDialogRuntime } = await import('file://' + path.join(root, 'build/typescript/ds-dialogs.mjs').replace(/\\/g, '/'));
+  installDialogRuntime();
+  const mod = await import('file://' + path.join(root, 'build/typescript/communications.mjs').replace(/\\/g, '/'));
+  const host = Object.assign(dom.window, {
+    PortalGeapaApi: {
+      apiGet: async (_route, req) => ({ ok: true, data: await f.queryAs('UID_DIR_COM', req) }),
+      apiPost: async (_route, req) => {
+        sentActions.push(req.action);
+        return { ok: true, data: await f.cmdAs('UID_DIR_COM', req) };
+      }
+    }
+  });
+  const panel = dom.window.document.getElementById('root');
+  const dispose = mod.mountCommunications(panel, host);
+  await new Promise((r) => setTimeout(r, 120));
+  panel.querySelector('input[name="title"]').value = 'Envio Real Confirmado';
+  panel.querySelector('textarea[name="body"]').value = 'Confirmacao atraves do dialogo DS V2 sem bloqueio de aria-busy.';
+  panel.querySelector('button[data-action="preview"]').click();
+  await new Promise((r) => setTimeout(r, 150));
+  panel.querySelector('button[data-action="sendNow"]').click();
+  await new Promise((r) => setTimeout(r, 120));
+  const dlg = dom.window.document.querySelector('[role="alertdialog"]');
+  assert.ok(dlg, 'Confirmation dialog must open');
+  assert.notEqual(panel.getAttribute('aria-busy'), 'true', 'Parent aria-busy must be cleared while dialog awaits confirmation');
+  const confirmBtn = [...dlg.querySelectorAll('button')].find((b) => b.textContent.includes('Confirmar envio'));
+  assert.ok(confirmBtn, 'Confirm button must exist');
+  confirmBtn.click();
+  await new Promise((r) => setTimeout(r, 250));
+  assert.deepEqual(sentActions, ['SEND'], 'Clicking Confirmar envio must actually execute SEND');
+  dispose();
+});
