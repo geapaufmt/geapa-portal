@@ -473,6 +473,7 @@ export interface PermissionsClientPort {
 export const CAPABILITY_LABELS: Record<string, string> = {
   INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED: 'Redigir minuta de ata comum atribuída',
   PUBLIC_CONTENT_DRAFT_EDIT: 'Editar rascunho de conteúdo público atribuído',
+  COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED: 'Redigir e devolver rascunho de comunicado atribuído',
   ACTIVITY_EXTENSAO_LOGISTICS: 'Apoiar logística e pauta de atividade de Extensão',
   ACTIVITY_ATTENDANCE_ORDINARY_CALL: 'Registrar chamada ordinária em atividade atribuída',
   MEMBERS_RH_PREREGISTRATION_PREP: 'Apoiar pré-cadastro e integração de ingressantes',
