@@ -1062,6 +1062,7 @@ let selectedArea = '';
 let selectedCapability = '';
 let selectedMode = 'DATE';
 let selectedRecipientKey = '';
+let focusedBoardId = '';
 let selectedGrantKind: 'ADVISOR_DELEGATION' | 'ADDITIONAL_GRANT' = 'ADVISOR_DELEGATION';
 let optionsRecipientSearch = '';
 let optionsActivitySearch = '';
@@ -1107,6 +1108,7 @@ function clear() {
   feedbackHtml = '';
   panelError = '';
   selectedRecipientKey = '';
+  focusedBoardId = '';
   selectedGrantKind = 'ADVISOR_DELEGATION';
   clearTimeout(timer);
 }
@@ -1242,13 +1244,15 @@ async function loadTabData(tab: AccessCatalogTabId) {
         catalogError = humanErrorMessage((err as { code?: string })?.code);
       }
     } else if (tab === 'individuais') {
+      const reqBoardId = loadedOptions?.selectedBoardId || focusedBoardId;
       loadedOptions = await client.read({
         view: 'OPTIONS',
-        ...(loadedOptions?.selectedBoardId ? { boardId: loadedOptions.selectedBoardId } : {}),
+        ...(reqBoardId ? { boardId: reqBoardId } : {}),
         ...(optionsRecipientSearch ? { recipientSearch: optionsRecipientSearch } : {}),
         ...(optionsActivitySearch ? { activitySearch: optionsActivitySearch } : {})
       });
       if (epoch !== generation || !active()) return;
+      focusedBoardId = '';
       if (lookupPersonId) {
         const res = await client.read({ view: 'PERSON', personId: lookupPersonId });
         if (epoch !== generation || !active()) return;
@@ -1296,6 +1300,7 @@ async function load() {
     if (f.personId && f.functionId) {
       selectedRecipientKey = `${f.personId}|${f.functionId}|${f.boardId || ''}`;
     }
+    if (f.boardId) focusedBoardId = f.boardId;
   }
   const epoch = generation;
   const el = document.getElementById('placeholder-content');

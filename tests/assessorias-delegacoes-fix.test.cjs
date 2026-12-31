@@ -50,3 +50,18 @@ test('UI fixes remove raw RECORDED/AREA defaults and show human labels, grantSum
   assert.match(boardComp, /s\?\.status==='RESTRICTED'\)return 'Restrito'/);
   assert.match(boardComp, /s\?\.status==='UNAVAILABLE'\)return 'Indisponível'/);
 });
+
+test('advisor replacement blocks explicit-resource capabilities before enacting step 1 and hides them from selectable checkboxes', () => {
+  const boardComp = fs.readFileSync(path.join(ROOT, 'src/components/board-competencies.mts'), 'utf8');
+  assert.match(boardComp, /!isDir&&!journal\.step1Enacted&&journal\.pendingCaps\.some\(c=>EXPLICIT_RESOURCE_CAPS\.has\(c\)\)/, 'executeCoordSequence must reject explicit-resource caps before step 1');
+  assert.match(boardComp, /c\.areaScopeKey===adv\.scopeKey&&c\.operationalTargetAvailable&&!EXPLICIT_RESOURCE_CAPS\.has\(c\.code\)/, 'replacement form must exclude explicit-resource caps from selectable checkboxes');
+  assert.match(boardComp, /const unsupportedPerm=inPerms\.find\(c=>EXPLICIT_RESOURCE_CAPS\.has\(c\)\);/, 'replacement form submit must reject explicit-resource caps before precheck');
+});
+
+test('access catalog preserves focused boardId from pendingAccessFocus for initial OPTIONS load', () => {
+  const accessCat = fs.readFileSync(path.join(ROOT, 'src/components/access-catalog.mts'), 'utf8');
+  assert.match(accessCat, /let focusedBoardId = '';/);
+  assert.match(accessCat, /if \(f\.boardId\) focusedBoardId = f\.boardId;/);
+  assert.match(accessCat, /const reqBoardId = loadedOptions\?\.selectedBoardId \|\| focusedBoardId;/);
+  assert.match(accessCat, /\.\.\.\(reqBoardId \? \{ boardId: reqBoardId \} : \{\}\)/);
+});

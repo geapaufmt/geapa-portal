@@ -860,6 +860,11 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
    return;
   }
   const isDir=journal.mode==='DIRECTOR_REPLACE';
+  if(!isDir&&!journal.step1Enacted&&journal.pendingCaps.some(c=>EXPLICIT_RESOURCE_CAPS.has(c))){
+   const bad=journal.pendingCaps.find(c=>EXPLICIT_RESOURCE_CAPS.has(c))!;
+   blockedByExisting=true;
+   throw Error('Esta permissão ('+(CAPABILITY_LABELS[bad]||bad)+') exige recurso específico e deve ser concedida em Perfis e permissões após a substituição.');
+  }
   const step1:StepProgress={createdId:journal.step1RecordId,revision:0,recordRevision:0,enacted:journal.step1Enacted,functionId:''};
   if(!step1.enacted){
    try{assertCoordExecutorIdentity(journal.callerPersonId,g.procedureOptions?.callerPersonId||'',startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
@@ -1091,9 +1096,12 @@ if(typeof document!=='undefined'){
        if(pClient&&permSlot){
         try{
          const opts=await pClient.read({view:'OPTIONS',boardId:adv.boardId});
-         const caps=(opts.capabilities||[]).filter(c=>c.areaScopeKey===adv.scopeKey&&c.operationalTargetAvailable);
-         if(caps.length){
-          permSlot.innerHTML=`<fieldset><legend>Permissões delegáveis para o sucessor (opcional)</legend>${caps.map(c=>`<label class="geapa-check-row"><input type="checkbox" name="inPerms" value="${esc(c.code)}" data-scope="${esc(c.areaScopeKey)}"> <span>${esc(CAPABILITY_LABELS[c.code]||c.label)}</span></label>`).join('')}</fieldset>`;
+         const caps=(opts.capabilities||[]).filter(c=>c.areaScopeKey===adv.scopeKey&&c.operationalTargetAvailable&&!EXPLICIT_RESOURCE_CAPS.has(c.code));
+         const gatedCaps=(opts.capabilities||[]).filter(c=>c.areaScopeKey===adv.scopeKey&&c.operationalTargetAvailable&&EXPLICIT_RESOURCE_CAPS.has(c.code));
+         if(caps.length||gatedCaps.length){
+          const rows=caps.map(c=>`<label class="geapa-check-row"><input type="checkbox" name="inPerms" value="${esc(c.code)}" data-scope="${esc(c.areaScopeKey)}"> <span>${esc(CAPABILITY_LABELS[c.code]||c.label)}</span></label>`).join('');
+          const hint=gatedCaps.length?`<p class="geapa-field-hint">Permissões que exigem escolha de recurso específico (${esc(gatedCaps.map(c=>CAPABILITY_LABELS[c.code]||c.label).join(', '))}) devem ser concedidas em Perfis e permissões após a substituição.</p>`:'';
+          permSlot.innerHTML=`<fieldset><legend>Permissões delegáveis para o sucessor (opcional)</legend>${rows}${hint}</fieldset>`;
          }
         }catch{permSlot.innerHTML='<p class="geapa-field-hint">Módulo de delegações indisponível neste ambiente.</p>';}
        }
@@ -1160,6 +1168,11 @@ if(typeof document!=='undefined'){
    const inPerson=val('inPersonId'),inLink=val('inLinkId'),inStart=val('inStartDate'),inEnd=val('inEndDate'),outEnd=val('outEndDate'),outReason=val('outReason'),outNote=val('outReasonNote'),intReason=val('interventionReason');
    const inAttrs=f.getAll('inAttributions').map(String).filter(Boolean);
    const inPerms=f.getAll('inPerms').map(String).filter(Boolean);
+   const unsupportedPerm=inPerms.find(c=>EXPLICIT_RESOURCE_CAPS.has(c));
+   if(unsupportedPerm){
+    fb.innerHTML=`<p role="alert">${esc('Esta permissão ('+(CAPABILITY_LABELS[unsupportedPerm]||unsupportedPerm)+') exige recurso específico e deve ser concedida em Perfis e permissões após a substituição.')}</p>`;
+    return;
+   }
    const caller=activeCoordCatalog?.procedureOptions?.callerPersonId||'';
    const existingPending=caller?readCoordJournal(board,caller):null;
    if(existingPending){
