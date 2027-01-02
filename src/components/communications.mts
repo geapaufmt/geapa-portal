@@ -268,14 +268,20 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
   let techDiag: TechDiagnostics | null = null;
   let auditList: AuditItem[] = [];
   let expiryTimer: ReturnType<typeof setTimeout> | undefined;
+  let renewTimer: ReturnType<typeof setTimeout> | undefined;
+  let renewing: Promise<void> | undefined;
 
   const isLive = (stamp: number) => active && stamp === epoch;
+  const REVOKED_CODES = new Set([
+    'AUTHORIZATION_DENIED', 'M13_AUTHZ_DENIED', 'ACCESS_REVOKED', 'PILOT_DISABLED',
+    'GRANT_REVOKED', 'GRANT_SUSPENDED', 'GRANT_EXPIRED', 'STALE_AUTHORIZATION', 'AUTH_REFRESH_REQUIRED'
+  ]);
 
   async function api<T>(write: boolean, request: Record<string, unknown>): Promise<T> {
     const method = write ? 'apiPost' : 'apiGet';
     const route = write ? '/admin/comunicacoes/executar' : '/admin/comunicacoes';
     const res = await host.PortalGeapaApi?.[method](route, request);
-    if (!res?.ok) throw new Error(res?.message || res?.errorCode || 'Operação indisponível.');
+    if (!res?.ok) throw Object.assign(new Error(res?.message || res?.errorCode || 'Operação indisponível.'), { code: res?.errorCode || '' });
     return res.data as T;
   }
 
@@ -558,15 +564,63 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
     hydratePreviewIframe();
   }
 
+  function scheduleSessionRenewal(open: OpenContext, stamp: number): void {
+    clearTimeout(expiryTimer);
+    clearTimeout(renewTimer);
+    const rawRemaining = Number.isFinite(open.validUntil) ? open.validUntil - Date.now() : 60000;
+    // Server grants up to 60s per OPEN; guard small positive clock skew on client PCs
+    // while keeping strict bounded re-check (<= 60s) and immediate fail-closed on revocation.
+    const effectiveRemaining = rawRemaining > 5000 ? Math.min(60000, rawRemaining) : 45000;
+    const renewDelay = Math.max(5000, effectiveRemaining - Math.min(30000, Math.floor(effectiveRemaining / 2)));
+    renewTimer = setTimeout(() => {
+      if (isLive(stamp)) void renewSession(stamp);
+    }, renewDelay);
+    expiryTimer = setTimeout(() => {
+      if (!isLive(stamp)) return;
+      dispose();
+      root.textContent = 'A sessão da Central de Comunicações expirou. Reabra a área.';
+    }, effectiveRemaining);
+  }
+
+  function renewSession(stamp: number): void {
+    if (renewing || !isLive(stamp)) return;
+    let task: Promise<void> | undefined;
+    task = (async () => {
+      try {
+        const fresh = await api<OpenContext>(false, { action: 'OPEN' });
+        if (!isLive(stamp)) return;
+        const capsChanged = !ctx ||
+          JSON.stringify(ctx.capabilities) !== JSON.stringify(fresh.capabilities) ||
+          ctx.delegatedGrantsEnabled !== fresh.delegatedGrantsEnabled ||
+          ctx.mode !== fresh.mode;
+        ctx = fresh;
+        scheduleSessionRenewal(fresh, stamp);
+        // Preserve active composer/form state during silent renewal unless capabilities changed.
+        if (capsChanged) render();
+      } catch (err) {
+        if (!isLive(stamp)) return;
+        const code = String((err as { code?: string })?.code || '');
+        if (REVOKED_CODES.has(code)) {
+          dispose();
+          root.textContent = 'O acesso à Central de Comunicações foi encerrado ou revogado.';
+        } else {
+          clearTimeout(renewTimer);
+          renewTimer = setTimeout(() => {
+            if (isLive(stamp)) void renewSession(stamp);
+          }, 10000);
+        }
+      } finally {
+        if (renewing === task) renewing = undefined;
+      }
+    })();
+    renewing = task;
+  }
+
   async function refreshAll(stamp: number): Promise<void> {
     const open = await api<OpenContext>(false, { action: 'OPEN' });
     if (!isLive(stamp)) return;
     ctx = open;
-    clearTimeout(expiryTimer);
-    expiryTimer = setTimeout(() => {
-      dispose();
-      root.textContent = 'A sessão da Central de Comunicações expirou. Reabra a área.';
-    }, Math.max(1000, open.validUntil - Date.now()));
+    scheduleSessionRenewal(open, stamp);
 
     if (open.capabilities.canManage) {
       const list = await api<{ items: AnnouncementRecord[]; next: string | null }>(false, { action: 'LIST', cursor: null });
@@ -950,6 +1004,8 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
     active = false;
     epoch++;
     clearTimeout(expiryTimer);
+    clearTimeout(renewTimer);
+    renewing = undefined;
     ctx = null;
     selected = null;
     myList = [];

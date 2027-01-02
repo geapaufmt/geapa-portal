@@ -227,3 +227,101 @@ test('CAMP-10 Portal: director delegation panel supports ASSIGN_DRAFT, UNASSIGN_
   assert.match(accessSrc, /data-access-return=/);
   assert.match(accessSrc, /opts\.selectedResourcePath && r\.resource === opts\.selectedResourcePath/);
 });
+
+test('CAMP-10 Portal: proactive OPEN session renewal guards clock skew, preserves composer draft, and fails closed on revocation', async () => {
+  const dom = new JSDOM('<!doctype html><html><body><div id="root"></div></body></html>');
+  global.window = dom.window;
+  global.document = dom.window.document;
+  global.HTMLElement = dom.window.HTMLElement;
+  global.Element = dom.window.Element;
+  global.HTMLButtonElement = dom.window.HTMLButtonElement;
+  global.HTMLInputElement = dom.window.HTMLInputElement;
+  global.HTMLSelectElement = dom.window.HTMLSelectElement;
+  global.HTMLTextAreaElement = dom.window.HTMLTextAreaElement;
+  global.HTMLFormElement = dom.window.HTMLFormElement;
+  global.Event = dom.window.Event;
+  global.CustomEvent = dom.window.CustomEvent;
+
+  const origSetTimeout = globalThis.setTimeout;
+  const origClearTimeout = globalThis.clearTimeout;
+  const scheduled = [];
+  let nextId = 1;
+  globalThis.setTimeout = (fn, ms) => {
+    const id = nextId++;
+    scheduled.push({ id, fn, ms, cleared: false });
+    return id;
+  };
+  globalThis.clearTimeout = (id) => {
+    const hit = scheduled.find((t) => t.id === id);
+    if (hit) hit.cleared = true;
+  };
+
+  try {
+    const mod = await import('file://' + path.join(root, 'build/typescript/communications.mjs').replace(/\\/g, '/'));
+    let openCalls = 0;
+    let revokeNext = false;
+    const makeOpen = (validUntil) => ({
+      roles: ['COMUNICACAO_DIRETOR'],
+      capabilities: { canManage: true, canTechRead: false, canInstRead: false, canDelegatedDraft: false },
+      categories: [{ key: 'ACADEMIC_EVENTS', label: 'Eventos acadêmicos' }],
+      audiences: [{ key: 'ALL_ACTIVE_MEMBERS', label: 'Todos os membros ativos' }],
+      templates: ['GEAPA_CLASSICO'],
+      channelCatalog: [],
+      semanticTokens: [],
+      identityProvider: { source: 'institutionalIdentity/current', revision: 1, contract: 'institutional-identity-v1' },
+      rulesCatalog: [],
+      mode: 'DRY_RUN',
+      delegatedGrantsEnabled: false,
+      controlRevision: 1,
+      validUntil
+    });
+    const host = Object.assign(dom.window, {
+      PortalGeapaApi: {
+        apiGet: async (_route, req) => {
+          if (req.action === 'OPEN') {
+            openCalls++;
+            if (revokeNext) return { ok: false, errorCode: 'ACCESS_REVOKED', message: 'Revogado.' };
+            // Simulate slight client clock skew on first OPEN (only 2s ahead) and normal 60s thereafter.
+            return { ok: true, data: makeOpen(openCalls === 1 ? Date.now() + 2000 : Date.now() + 60000) };
+          }
+          return { ok: true, data: { items: [], next: null } };
+        },
+        apiPost: async () => ({ ok: true, data: {} })
+      }
+    });
+    const panel = dom.window.document.getElementById('root');
+    const dispose = mod.mountCommunications(panel, host);
+    // Flush microtasks for initial refreshAll
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(openCalls, 1);
+
+    const activeTimers = () => scheduled.filter((t) => !t.cleared);
+    const firstRenew = activeTimers().find((t) => t.ms >= 5000 && t.ms <= 30000);
+    const firstExpiry = activeTimers().find((t) => t.ms >= 40000 && t.ms <= 60000);
+    assert.ok(firstRenew, 'Clock-skewed OPEN must schedule bounded proactive renewal');
+    assert.ok(firstExpiry, 'Clock-skewed OPEN must guard against immediate teardown with bounded expiry');
+
+    // Type draft into composer and trigger proactive renewal
+    const titleInput = panel.querySelector('input[name="title"]');
+    assert.ok(titleInput, 'Composer must stay mounted');
+    titleInput.value = 'Rascunho preservado';
+    firstRenew.fn();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(openCalls, 2);
+    assert.equal(panel.querySelector('input[name="title"]').value, 'Rascunho preservado', 'Silent renewal must preserve composer draft');
+
+    // Trigger revocation on next renewal -> must fail closed immediately
+    revokeNext = true;
+    const secondRenew = activeTimers().find((t) => t.id !== firstRenew.id && t.ms >= 5000 && t.ms <= 30000);
+    assert.ok(secondRenew, 'Renewed OPEN must reschedule next renewal');
+    secondRenew.fn();
+    for (let i = 0; i < 10; i++) await Promise.resolve();
+    assert.equal(openCalls, 3);
+    assert.ok(panel.textContent.includes('encerrado ou revogado'), 'Revoked renewal must dispose UI immediately');
+    assert.equal(panel.querySelector('input[name="title"]'), null, 'Sensitive composer DOM must be cleared on revocation');
+    dispose();
+  } finally {
+    globalThis.setTimeout = origSetTimeout;
+    globalThis.clearTimeout = origClearTimeout;
+  }
+});
