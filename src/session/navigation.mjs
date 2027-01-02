@@ -141,7 +141,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
     rota('consulta-providencia', 'Consultar providência individual', 'frequencia/providencia', 'gestao-geapa', 51, 'tela-placeholder', 'view-placeholder', true, [], [], 'Consulta autorizada por pessoa e ciclo.', 'implementado', false),
     rota('admin-justificativas', 'Justificativas', 'admin/justificativas', 'gestao-geapa', 50, 'tela-placeholder', 'view-placeholder', false, [PERFIS.SECRETARIA, PERFIS.DIRETORIA, PERFIS.ADMIN], ['justificativas:analisar'], 'Análise operacional e decisão de justificativas conforme permissão.', 'implementado', false),
     rota('admin-apresentacoes', 'Apresentações', 'admin/apresentacoes', 'gestao-geapa', 60, 'tela-placeholder', 'view-placeholder', true, [PERFIS.SECRETARIA, PERFIS.DIRETORIA, PERFIS.ADMIN], ['apresentacoes:gerir'], 'Gestão operacional de apresentações e materiais.', 'implementado'),
-    rota('admin-comunicacao', 'Comunicação', 'admin/comunicacao', 'gestao-geapa', 70, 'tela-placeholder', 'view-placeholder', true, [PERFIS.COMUNICACAO, PERFIS.DIRETORIA, PERFIS.ADMIN], ['comunicacoes:gerir', 'mensageria:ler'], 'Conteúdo público, divulgação e materiais de comunicação.', 'placeholder'),
+    rota('admin-comunicacoes', 'Comunicações', 'admin/comunicacoes', 'gestao-geapa', 70, 'tela-placeholder', 'view-placeholder', true, [PERFIS.COMUNICACAO, PERFIS.DIRETORIA, PERFIS.ADMIN], ['comunicacoes:gerir', 'mensageria:ler'], 'Comunicados institucionais e comunicações automáticas.', 'implementado'),
     rota('admin-processo-seletivo', 'Processo seletivo', 'admin/processo-seletivo', 'gestao-geapa', 80, 'tela-placeholder', 'view-placeholder', true, [PERFIS.DIRETORIA, PERFIS.SECRETARIA, PERFIS.ADMIN], ['processo_seletivo:gerir'], 'Gestão de processo seletivo e classificações autorizadas.', 'placeholder'),
     rota('painel-diretoria-v2', 'Painel da Diretoria', 'admin/painel-diretoria-v2', 'gestao-geapa', 85, 'tela-placeholder', 'view-placeholder', true, [PERFIS.DIRETORIA, PERFIS.SECRETARIA, PERFIS.ADMIN, PERFIS.ADMIN_TECNICO], ['diretoria:painel_v2', 'diretoria:pendencias', 'sistema:status_v2', 'sistema:admin', 'atividades:gerir', 'membros:ler', 'justificativas:analisar'], 'Painel agregado de pendências, inconsistências e status das rotinas V2.', 'implementado'),
     rota('pendencias-diretoria', 'Pendências da Diretoria', 'admin/pendencias-diretoria', 'gestao-geapa', 90, 'tela-placeholder', 'view-placeholder', true, [PERFIS.DIRETORIA, PERFIS.SECRETARIA, PERFIS.ADMIN], ['diretoria:pendencias', 'membros:ler', 'atividades:gerir', 'justificativas:analisar'], 'Pendências consolidadas em views V2, conforme permissão do backend.', 'implementado'),
@@ -150,6 +150,8 @@ import {accessIsPending} from './bootstrap-state.mjs';
     rota('admin-configuracoes', 'Configurações', 'admin/configuracoes', 'gestao-geapa', 120, 'tela-placeholder', 'view-placeholder', true, [PERFIS.ADMIN], ['sistema:admin'], 'Configurações técnicas, integrações, usuários, segurança e logs.', 'placeholder')
   ];
   var ALIASES_ROTAS = {
+    'admin/comunicacao': 'admin-comunicacoes',
+    'admin-comunicacao': 'admin-comunicacoes',
     situacao: 'minha-situacao',
     'minha_situacao': 'minha-situacao',
     app: 'minha-situacao',
@@ -477,6 +479,7 @@ import {accessIsPending} from './bootstrap-state.mjs';
  if(global.PortalDevContext?.enrollment&&!['ingresso','login'].includes(rota?.id))return {ok:false,reason:'FEATURE_DISABLED'};
   if(['ingresso','sobre','historia','normas','contato','eixos-tematicos','equipe','diretoria-publica','membros-publicos','orientadores'].includes(rota?.id))return {ok:true,reason:''};
  if(rota?.id==='admin-conteudo-publico'){if(!global.PortalDevContext?.authenticated)return {ok:false,reason:MOTIVOS_ACESSO.NOT_AUTHENTICATED};return {ok:!!global.PortalDevContext?.act?.available&&hints?.routes?.['admin-conteudo-publico']===true&&hints.validUntil>Date.now(),reason:'PERMISSAO_INSUFICIENTE'};}
+ if(rota?.id==='admin-comunicacoes'){if(!global.PortalDevContext?.authenticated)return {ok:false,reason:MOTIVOS_ACESSO.NOT_AUTHENTICATED};return {ok:hints?.schemaVersion==='admin-navigation-hints-v1'&&hints.routes?.['admin-comunicacoes']===true&&hints.validUntil>Date.now(),reason:'PERMISSAO_INSUFICIENTE'};}
  if(global.PortalDevContext?.members?.restrictedTracking&&!['inicio','login','minha-situacao'].includes(rota?.id)&&!(rota?.id==='minhas-apresentacoes'&&global.PortalDevContext?.act?.materialOnly))return {ok:false,reason:'FEATURE_DISABLED'};
 
  if(rota?.id==='admin-correcoes-cadastrais')return {ok:!!global.PortalDevContext?.members?.available&&!!global.PortalDevContext.members.canReviewCorrections,reason:'FEATURE_DISABLED'};

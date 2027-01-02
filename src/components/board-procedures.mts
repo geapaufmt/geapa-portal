@@ -55,7 +55,7 @@ const DEFAULT_ATTRIBUTIONS:Record<string,AttributionOption[]>={
  COMUNICACAO:[
   {id:'COM_PUBLIC_DRAFT',label:'Elaboração de rascunhos da área pública',capability:'PUBLIC_CONTENT_DRAFT_EDIT'},
   {id:'COM_SOCIAL_MEDIA',label:'Apoio à divulgação e identidade visual',capability:null},
-  {id:'COM_NEWS_PREP',label:'Preparação de comunicados e notícias',capability:null}
+  {id:'COM_NEWS_PREP',label:'Preparação de comunicados e notícias',capability:'COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED'}
  ]
 };
 const AREA_LABELS:Record<string,string>={ADMINISTRACAO:'Administrativa',COMUNICACAO:'de Comunicação',RECURSOS_HUMANOS:'de Recursos Humanos',FINANCAS:'Financeira',EXTENSAO:'de Extensão',PRESIDENCIA:'da Presidência'};

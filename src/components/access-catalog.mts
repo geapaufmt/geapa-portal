@@ -75,6 +75,11 @@ export type AccessCatalogFocus = {
   functionId?: string;
   boardId?: string;
   areaScopeKey?: string;
+  capability?: string;
+  resourcePath?: string;
+  mode?: string;
+  returnHash?: string;
+  returnLabel?: string;
 };
 let pendingAccessFocus: AccessCatalogFocus | undefined;
 export function queueAccessCatalogFocus(focus: AccessCatalogFocus): void {
@@ -552,6 +557,9 @@ export function renderIndividualPermissionsPanel(opts: {
   selectedCapability?: string;
   selectedMode?: string;
   selectedRecipientKey?: string;
+  selectedResourcePath?: string;
+  returnHash?: string;
+  returnLabel?: string;
   selectedGrantKind?: 'ADVISOR_DELEGATION' | 'ADDITIONAL_GRANT';
   recipientSearch?: string;
   activitySearch?: string;
@@ -707,7 +715,7 @@ export function renderIndividualPermissionsPanel(opts: {
           .join('')}</select>
       </div>
       ${chosenModeObj.requiresScopeRef ? `<div class="geapa-perm-field"><label for="gi-scope-ref">${esc(chosenModeObj.code === 'CYCLE' ? 'Ciclo / semestre' : chosenModeObj.code === 'PROJECT' ? 'Identificação do projeto' : chosenModeObj.code === 'EVENT' ? 'Evento de referência' : 'Ato de substituição')}</label><input id="gi-scope-ref" name="scopeRef" type="text" placeholder="Ex.: 2026-2" required></div>` : ''}
-      ${chosenModeObj.requiresResource || matchingResources.length ? `<div class="geapa-perm-field geapa-perm-field--wide"><label for="gi-resource">Recurso autorizado (título e data)</label><div class="geapa-perm-actions"><input id="gi-activity-search" type="search" value="${esc(opts.activitySearch || '')}" placeholder="Buscar atividade ou recurso" data-perm-activity-search-input><button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-activity-search-btn>${icon('search', 16)}<span>Buscar</span></button>${options.hasMoreActivities ? `<button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-activity-more><span>Carregar mais atividades</span></button>` : ''}</div><select id="gi-resource" name="resource"${chosenModeObj.requiresResource ? ' required' : ''}>${matchingResources.length ? matchingResources.map((r) => `<option value="${esc(r.resource)}">${esc(r.title)}${r.date ? ' — ' + esc(formatDatePtBr(r.date, '')) : ''}</option>`).join('') : '<option value="">Nenhum recurso elegível encontrado</option>'}</select></div>` : ''}
+      ${chosenModeObj.requiresResource || matchingResources.length ? `<div class="geapa-perm-field geapa-perm-field--wide"><label for="gi-resource">Recurso autorizado (título e data)</label><div class="geapa-perm-actions"><input id="gi-activity-search" type="search" value="${esc(opts.activitySearch || '')}" placeholder="Buscar atividade ou recurso" data-perm-activity-search-input><button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-activity-search-btn>${icon('search', 16)}<span>Buscar</span></button>${options.hasMoreActivities ? `<button type="button" class="secondary-button compact-button geapa-perm-btn" data-perm-activity-more><span>Carregar mais atividades</span></button>` : ''}</div><select id="gi-resource" name="resource"${chosenModeObj.requiresResource ? ' required' : ''}>${matchingResources.length ? matchingResources.map((r) => `<option value="${esc(r.resource)}"${opts.selectedResourcePath && r.resource === opts.selectedResourcePath ? ' selected' : ''}>${esc(r.title)}${r.date ? ' — ' + esc(formatDatePtBr(r.date, '')) : ''}</option>`).join('') : '<option value="">Nenhum recurso elegível encontrado</option>'}</select></div>` : ''}
       <div class="geapa-perm-field">
         <label for="gi-expires">Prazo solicitado até</label>
         <input id="gi-expires" name="expiresDate" type="date" value="${esc(cuiabaDateIso(7))}" required>
@@ -753,7 +761,10 @@ export function renderIndividualPermissionsPanel(opts: {
     ${issueFormBody}
   </details>`;
 
-  return detailSection('Consultar permissões individuais', toolbar + issueForm + body);
+  const returnBar = opts.returnHash
+    ? `<div class="geapa-perm-actions"><button type="button" class="secondary-button compact-button geapa-perm-btn" data-access-return="${esc(opts.returnHash)}"><span>${esc(opts.returnLabel || 'Voltar')}</span></button></div>`
+    : '';
+  return detailSection('Consultar permissões individuais', returnBar + toolbar + issueForm + body);
 }
 
 export function renderPresidencyTasksAndPreregPanel(opts: {
@@ -1063,6 +1074,9 @@ let selectedCapability = '';
 let selectedMode = 'DATE';
 let selectedRecipientKey = '';
 let focusedBoardId = '';
+let focusedResourcePath = '';
+let returnHash = '';
+let returnLabel = '';
 let selectedGrantKind: 'ADVISOR_DELEGATION' | 'ADDITIONAL_GRANT' = 'ADVISOR_DELEGATION';
 let optionsRecipientSearch = '';
 let optionsActivitySearch = '';
@@ -1109,6 +1123,9 @@ function clear() {
   panelError = '';
   selectedRecipientKey = '';
   focusedBoardId = '';
+  focusedResourcePath = '';
+  returnHash = '';
+  returnLabel = '';
   selectedGrantKind = 'ADVISOR_DELEGATION';
   clearTimeout(timer);
 }
@@ -1166,6 +1183,9 @@ function paintWorkspace() {
       selectedCapability,
       selectedMode,
       selectedRecipientKey,
+      selectedResourcePath: focusedResourcePath,
+      returnHash,
+      returnLabel,
       selectedGrantKind,
       recipientSearch: optionsRecipientSearch,
       activitySearch: optionsActivitySearch
@@ -1301,6 +1321,11 @@ async function load() {
       selectedRecipientKey = `${f.personId}|${f.functionId}|${f.boardId || ''}`;
     }
     if (f.boardId) focusedBoardId = f.boardId;
+    if (f.capability) selectedCapability = f.capability;
+    if (f.mode) selectedMode = f.mode;
+    if (f.resourcePath) focusedResourcePath = f.resourcePath;
+    if (f.returnHash) returnHash = f.returnHash;
+    if (f.returnLabel) returnLabel = f.returnLabel;
   }
   const epoch = generation;
   const el = document.getElementById('placeholder-content');
@@ -1341,6 +1366,12 @@ if (typeof document !== 'undefined') {
     if (!active() || !(e.target instanceof Element)) return;
     if (e.target.closest('[data-access-refresh]')) {
       void load();
+      return;
+    }
+    const retBtn = e.target.closest<HTMLButtonElement>('[data-access-return]');
+    if (retBtn && retBtn.dataset.accessReturn) {
+      const target = retBtn.dataset.accessReturn;
+      location.hash = target.startsWith('#') ? target : '#' + target;
       return;
     }
     const tabBtn = e.target.closest<HTMLButtonElement>('[data-perm-tab]');

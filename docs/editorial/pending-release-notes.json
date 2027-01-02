@@ -185,6 +185,42 @@
           }
         }
       }
+    },
+    {
+      "id": "pending-central-comunicacoes-v2",
+      "status": "GATED_BY_CONTROL",
+      "originRepos": [
+        "geapa-core",
+        "geapa-portal"
+      ],
+      "activationGate": "Aprovação institucional das competências, públicos e modelos (DEC-SIS-16) e habilitação explícita do controle da Central de Comunicações em ambiente autorizado (inicialmente em modo de simulação de e-mail).",
+      "draft": {
+        "title": "Central de Comunicações Institucionais",
+        "summary": "Quando habilitada, a nova área em Gestão do GEAPA reunirá a redação e o agendamento de comunicados institucionais com respeito às preferências individuais e a gestão controlada das mensagens automáticas de boas-vindas.",
+        "categories": {
+          "design": {
+            "label": "Design e experiência",
+            "items": [
+              "Formulário contínuo com duas abas (Comunicados e Comunicações automáticas), prévia dupla no sininho e em painel isolado de e-mail, diálogo acessível de confirmação única e suporte aos temas Claro e Escuro em computador e celular."
+            ]
+          },
+          "functional": {
+            "label": "Melhorias funcionais",
+            "items": [
+              "Redação colaborativa com atribuição explícita de rascunhos a assessores delegados e devolução versionada para revisão do diretor.",
+              "Respeito obrigatório às categorias facultativas e canais escolhidos em Configurações → Notificações e comunicações, com contagem agregada de exclusões sem expor preferências individuais.",
+              "Edição controlada da saudação e orientação complementar das boas-vindas ao ingresso confirmado, mantendo preservados os fatos essenciais e o aviso posterior à Presidência."
+            ]
+          },
+          "technical": {
+            "label": "Melhorias técnicas",
+            "items": [
+              "Execução transacional e em lotes retomáveis com identificadores estáveis, revalidação de vínculo e autoridade em cada etapa e proteção contra entregas duplicadas.",
+              "Integração com a identidade institucional canônica e manutenção do e-mail em modo de simulação até habilitação futura de provedor externo."
+            ]
+          }
+        }
+      }
     }
   ]
 }

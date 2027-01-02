@@ -1109,6 +1109,31 @@
       "generated": "build/typescript/notifications-bell.mjs"
     },
     {
+      "url": "/assets/act-ui/communications-client.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/communications-client.mjs"
+    },
+    {
+      "url": "/assets/act-ui/communications.mjs",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "generated": "build/typescript/communications.mjs"
+    },
+    {
+      "url": "/assets/act-ui/communications.css",
+      "environments": [
+        "dev",
+        "prod"
+      ],
+      "source": "src/styles/communications.css",
+      "devSource": "src/styles/communications.css"
+    },
+    {
       "url": "/assets/act-ui/axis-directory.mjs",
       "environments": [
         "dev",

@@ -3,6 +3,7 @@ import {createDocumentManifestationsClient} from '../act-ui/document-manifestati
 import {createPrivacySelfClient} from '../act-ui/privacy-self-client.mjs';
 import {createPrivacyGovernanceClient} from '../act-ui/privacy-governance-client.mjs';
 import {createPermissionsClient} from '../act-ui/permissions-client.mjs';
+import {createCommunicationsClient} from '../act-ui/communications-client.mjs';
 import {trackInFlight} from './errors.mjs';
 import {devAppCheck as institutionalAppCheck} from './dev-app-check.mjs';
 import {historicalFileRoutes} from './historical-files.mjs';
@@ -70,6 +71,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
  const privacySelf=createPrivacySelfClient({auth,config:specializedReadersConfig,projectId:PROJECT,endpoint:'https://geapacommanddevpilot-fkat4fslbq-rj.a.run.app',attest:()=>institutionalAppCheck(db.app,specializedReadersConfig.siteKey),fetchImpl});
  const privacyGov=createPrivacyGovernanceClient({auth,config:specializedReadersConfig,projectId:PROJECT,endpoint:'https://geapacommanddevpilot-fkat4fslbq-rj.a.run.app',attest:()=>institutionalAppCheck(db.app,specializedReadersConfig.siteKey),fetchImpl});
  const permissionsClient=createPermissionsClient({auth,storage,config:specializedReadersConfig,projectId:PROJECT,endpoint:'https://geapacommanddevpilot-fkat4fslbq-rj.a.run.app',attest:()=>institutionalAppCheck(db.app,specializedReadersConfig.siteKey),fetchImpl});
+ const communicationsClient=createCommunicationsClient({auth,config:specializedReadersConfig,projectId:PROJECT,endpoint:'https://geapacommanddevpilot-fkat4fslbq-rj.a.run.app',attest:()=>institutionalAppCheck(db.app,specializedReadersConfig.siteKey),fetchImpl});
  const memberNode=createMemberNode({auth,db,storage,config:memberNodeConfig,fetchImpl});
  const controlledSave=createControlledSave({auth,db,storage,fetchImpl});
  const flowCommands=createControlledSave({auth,db,storage,fetchImpl,flowOperations:actFlowContracts});
@@ -144,6 +146,8 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
  async function apiGet(...args){return historicalFileRoutes(await apiGetRaw(...args));}
  async function apiGetRaw(route,params={},context){
   if(route==='/meu-vinculo/notificacoes'){exact(params,[]);return specializedReaders.read({route,params});}
+  if(route==='/admin/comunicacoes')return communicationsClient.query(params);
+  if(route==='/admin/comunicacoes/executar')fail('CONTRACT_NOT_AVAILABLE');
   if(route==='/documentos/manifestacoes/status'){exact(params,[]);return {ok:true,data:await documentManifestations.status()};}
   if(route==='/documentos/manifestacoes/historico'){exact(params,[]);return {ok:true,data:await documentManifestations.history()};}
   if(route==='/documentos/manifestacoes/arquivo'){exact(params,['instrumentId','versionId','fileId']);return {ok:true,data:await documentManifestations.attachment(params)};}
@@ -243,6 +247,8 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
  }
  async function apiPost(route,params={}){
   if(route==='/meu-vinculo/notificacoes/leitura')return specializedReaders.read({route,params});
+  if(route==='/admin/comunicacoes/executar')return communicationsClient.command(params);
+  if(route==='/admin/comunicacoes')fail('CONTRACT_NOT_AVAILABLE');
   if(route==='/documentos/manifestacoes/registrar'){const q=JSON.parse(params.payload);return {ok:true,data:await documentManifestations.record(q)};}
   if(route==='/privacidade/preferencias'){const q=JSON.parse(params.payload);return {ok:true,data:await privacySelf.updatePreferences(q)};}
   if(route==='/privacidade/imagem'){const q=JSON.parse(params.payload);return {ok:true,data:await privacySelf.recordImageManifestation(q)};}
@@ -301,7 +307,7 @@ export function createActBrowserClient({auth,db,sdk,storage,fetchImpl=fetch,enab
   return legacyResult(answer);
  }
  async function invalidateAfter(work){try{return await work()}finally{directReaders.clear();specializedReaders.clearCache?specializedReaders.clearCache():specializedReaders.clear()}}
- function clear(){specializedReaders.clear();memberOperations.clear();directReaders.clear();generations.clear();presentationGenerations.clear();materialGenerations.clear();commands.clear();}
+ function clear(){communicationsClient.clear();specializedReaders.clear();memberOperations.clear();directReaders.clear();generations.clear();presentationGenerations.clear();materialGenerations.clear();commands.clear();}
  const enrollmentClient={
   open:()=>request('core.members.enrollment.open.v13',{}),
   read:()=>request('core.members.enrollment.read.v13',{}),
