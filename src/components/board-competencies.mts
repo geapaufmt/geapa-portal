@@ -5,6 +5,31 @@ import {type Tenure,type TenureDuration,type TenureEndKind,type TenureTransition
 import {restricted} from './admin-navigation.mjs';
 import {isManifestationBlockedResult,renderManifestationRestrictionNotice,watchManifestationRestoration} from './document-manifestations-dialog.mjs';
 import {resolvePermissionsClientFromHost,CAPABILITY_LABELS} from './permissions-client.mjs';
+import {queueAccessCatalogFocus} from './access-catalog.mjs';
+const EXPLICIT_RESOURCE_CAPS=new Set(['INSTITUTIONAL_MINUTES_DRAFT_ASSIGNED','PUBLIC_CONTENT_DRAFT_EDIT','ACTIVITY_EXTENSAO_LOGISTICS','ACTIVITY_ATTENDANCE_ORDINARY_CALL','COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED']);
+const ADVISOR_ROLE_LABELS:Record<string,string>={ADMINISTRACAO:'Assessor Administrativo',COMUNICACAO:'Assessor de Comunicação',RECURSOS_HUMANOS:'Assessor de Recursos Humanos',FINANCAS:'Assessor Financeiro',EXTENSAO:'Assessor de Extensão',PRESIDENCIA:'Assessor da Presidência'};
+const ATTR_LABELS_FALLBACK:Record<string,string>={ADM_MINUTES_DRAFT:'Apoio à redação de minutas de atas',ADM_DOCUMENTS:'Organização de documentos institucionais',ADM_NORMS:'Apoio à instrução de normas e versões',ADM_RECORDS:'Apoio aos registros administrativos',ADM_PROCESSES:'Acompanhamento de processos administrativos',ADM_PORTAL_MAINT:'Apoio à manutenção operacional do Portal',COM_PUBLIC_DRAFT:'Elaboração de rascunhos da área pública',COM_SOCIAL_MEDIA:'Apoio à divulgação e identidade visual',COM_NEWS_PREP:'Preparação de comunicados e notícias'};
+function advisorRoleText(a:{scopeKey:string;roleLabel?:string}):string{return a.roleLabel||ADVISOR_ROLE_LABELS[a.scopeKey]||'Assessor';}
+function advisorAttrText(a:{attributions:string[];attributionLabels?:string[];attributionsSpecified?:boolean}):string{
+ if(Array.isArray(a.attributionLabels)&&a.attributionLabels.length)return a.attributionLabels.join(', ');
+ if(Array.isArray(a.attributions)&&a.attributions.length)return a.attributions.map(id=>ATTR_LABELS_FALLBACK[id]||id).join(', ');
+ return 'Atribuições ainda não especificadas';
+}
+function advisorGrantCountText(a:Advisor):string{
+ const s=a.grantSummary;
+ if(s?.status==='RESTRICTED')return 'Restrito';
+ if(s?.status==='UNAVAILABLE')return 'Indisponível';
+ if(s?.status==='OK'&&typeof s.effectiveAuthorized==='number'){
+  const parts:string[]=[`${s.effectiveAuthorized} autorizada(s)`];
+  if(s.suspended)parts.push(`${s.suspended} suspensa(s)`);
+  if(s.expired)parts.push(`${s.expired} expirada(s)`);
+  if(s.revoked)parts.push(`${s.revoked} revogada(s)`);
+  if(typeof s.totalRegistered==='number'&&s.totalRegistered>s.effectiveAuthorized)parts.push(`${s.totalRegistered} registrada(s)`);
+  return parts.join(' · ');
+ }
+ if(typeof a.activeGrantsCount==='number')return String(a.activeGrantsCount);
+ return 'Indisponível';
+}
 type Permission={label:string;module:string;action:string;status:'CONDITIONAL'|'NOT_ENABLED';reason:string;limits:{cycleIds:string[];nominalResources:boolean;nominalPersons:boolean;policyValidUntil:string|null}};
 type CalendarSpan={months:number;residualDays:number};
 type ProcedureBalance={state:string;unit?:'MONTHS'|'SEMESTERS';reason?:string;asOf?:string;remainingAccrued?:number;remainingAfterDocumentedTerms?:number;ordinaryRemaining?:CalendarSpan;extraordinaryRemaining?:CalendarSpan;remainingOrdinaryAccrued?:CalendarSpan;remainingExtraordinaryAccrued?:CalendarSpan;transitionalDays?:number;historical?:{months:number;residualDays:number;totalDays:number};accrued?:{months:number;residualDays:number;totalDays:number};committed?:{months:number;residualDays:number;totalDays:number};notice?:string};
@@ -418,7 +443,8 @@ export function renderCoordRecoveryBanner(journal:CoordReplacementJournal,status
  const kind=journal.mode==='DIRECTOR_REPLACE'?'Substituição de ocupante':'Substituição de assessor';
  return `<div class="geapa-preview-box geapa-coord-recovery-banner" role="status" aria-live="polite" data-coord-recovery-banner data-coord-board="${esc(journal.boardId)}"><strong>${esc(kind)} pendente de retomada</strong><p>${esc(statusMessage)}</p><div class="geapa-advisor-actions"><button type="button" class="primary-button compact-button" data-coord-resume>${esc(retryLabel||'Retomar substituição')}</button><button type="button" class="secondary-button compact-button" data-coord-dismiss>Descartar lembrete local</button></div></div>`;
 }
-type Advisor={functionId:string;personId:string;name:string;boardId:string;scopeKey:string;responsibleFunctionId:string|null;responsiblePersonId:string|null;startDate:string;endDate:string;maxEndDate?:string|null;purpose:string;duties:string;attributions:string[];activeGrantsCount:number;activeGrants?:AdvisorGrant[];contextualActions:string[]};
+type AdvisorGrantSummary={status:'OK'|'RESTRICTED'|'UNAVAILABLE';totalRegistered:number|null;effectiveAuthorized:number|null;suspended:number|null;expired:number|null;revoked:number|null};
+type Advisor={functionId:string;personId:string;name:string;boardId:string;scopeKey:string;roleLabel?:string;responsibleFunctionId:string|null;responsiblePersonId:string|null;startDate:string;endDate:string;maxEndDate?:string|null;purpose:string;duties:string;attributions:string[];attributionLabels?:string[];attributionsSpecified?:boolean;isHistoricalRecord?:boolean;responsibilityStatus?:string;responsibilityReasonCode?:string|null;responsibilityGuidance?:string;activeGrantsCount:number|null;grantSummary?:AdvisorGrantSummary;activeGrants?:AdvisorGrant[];contextualActions:string[]};
 type Office={procedureSummary?:ProcedureSummary|null;procedureActions?:(ProcedureContext&{label:string})[];personId:string;name:string;roleId?:string|null;roleKey:string;roleName?:string|null;scopeKey?:string|null;currentFunctionId?:string|null;boardId:string;startDate:string;endDate:string|null;endKind?:TenureEndKind;duration?:TenureDuration|null;transition?:TenureTransitionMarker|null;tenure?:Tenure;status?:string;advisoryAllowed?:boolean;freeDismissalAllowed?:boolean;duties:{source:string;summary:string;verified:boolean};permissions:Permission[]};
 type BoardAction={id:string;label:string;enabled:boolean;reason:string;reasonCode:string|null;stage:'PROPOSAL'|'READ';condition:string;context?:ProcedureContext};
 type BoardActions={schemaVersion:'board-action-catalog-v1';validUntil:number;items:BoardAction[]};
@@ -582,8 +608,14 @@ function officeCard(slot:OfficeSlot,index:number,asOf:string):string{
 }
 export function renderAdvisorCards(advisors:Advisor[]=[]):string{
  if(!advisors.length)return '';
- const cards=advisors.map((a,i)=>`<article class="geapa-record geapa-board-card" data-advisor-card="${i}"><header class="geapa-record-head"><h3>${esc(a.name)}</h3>${statusBadge('Em exercício',statusToneFor('Em exercício','board'))}</header><p class="geapa-board-person">${esc(a.scopeKey.replaceAll('_',' '))}</p>${detailFacts([['Início',date(a.startDate)],['Término previsto',date(a.endDate)],['Delegações ativas',String(a.activeGrantsCount)]])}${a.attributions.length?`<p class="geapa-board-duty">${esc(a.attributions.join(', '))}</p>`:''}<footer class="geapa-record-foot"><div class="geapa-advisor-actions">${a.contextualActions.includes('ADVISOR_UPDATE')?`<button type="button" class="secondary-button compact-button" data-advisor-action="update" data-advisor-index="${i}">Alterar atribuições / vigência</button>`:''}${a.contextualActions.includes('MANAGE_PERMISSIONS')?`<button type="button" class="secondary-button compact-button" data-advisor-action="permissions" data-advisor-index="${i}">Gerenciar permissões</button>`:''}${a.contextualActions.includes('ADVISOR_REPLACE')?`<button type="button" class="secondary-button compact-button" data-advisor-action="replace" data-advisor-index="${i}">Substituir assessor</button>`:''}${a.contextualActions.includes('ADVISOR_END')?`<button type="button" class="secondary-button compact-button" data-advisor-action="end" data-advisor-index="${i}">Encerrar assessoria</button>`:''}</div></footer></article>`);
- return `<section class="geapa-advisors-section" data-board-advisors><h3 class="geapa-board-extra">Assessorias em exercício</h3><div class="geapa-record-grid geapa-board-grid">${cards.join('')}</div></section>`;
+ const pendingHist=advisors.filter(a=>a.isHistoricalRecord===true||a.responsibilityStatus&&a.responsibilityStatus!=='LINKED_ACTIVE');
+ const histBanner=pendingHist.length?`<div class="geapa-board-notice" role="status" data-advisor-historical-banner><strong>${pendingHist.length} ${pendingHist.length===1?'assessoria histórica requer regularização de responsabilidade':'assessorias históricas requerem regularização de responsabilidade'}.</strong> A coincidência de área não autoriza gerenciamento automático; solicite regularização ou intervenção excepcional da Presidência.</div>`:'';
+ const cards=advisors.map((a,i)=>{
+  const isHist=a.isHistoricalRecord===true||Boolean(a.responsibilityStatus&&a.responsibilityStatus!=='LINKED_ACTIVE');
+  const guideHtml=isHist&&a.responsibilityGuidance?`<p class="geapa-field-hint" role="note" data-advisor-guidance="${i}">${esc(a.responsibilityGuidance)}</p>`:'';
+  return `<article class="geapa-record geapa-board-card" data-advisor-card="${i}"${isHist?' data-advisor-historical="true"':''}><header class="geapa-record-head"><h3>${esc(a.name)}</h3>${statusBadge(isHist?'Pendente de vínculo':'Em exercício',isHist?'pending':statusToneFor('Em exercício','board'))}</header><p class="geapa-board-person">${esc(advisorRoleText(a))}</p>${detailFacts([['Início',date(a.startDate)],['Término previsto',date(a.endDate)],['Delegações ativas',advisorGrantCountText(a)]])}<p class="geapa-board-duty">${esc(advisorAttrText(a))}</p>${guideHtml}<footer class="geapa-record-foot"><div class="geapa-advisor-actions">${a.contextualActions.includes('ADVISOR_UPDATE')?`<button type="button" class="secondary-button compact-button" data-advisor-action="update" data-advisor-index="${i}">Alterar atribuições / vigência</button>`:''}${a.contextualActions.includes('MANAGE_PERMISSIONS')?`<button type="button" class="secondary-button compact-button" data-advisor-action="permissions" data-advisor-index="${i}">Gerenciar permissões</button>`:''}${a.contextualActions.includes('ADVISOR_REPLACE')?`<button type="button" class="secondary-button compact-button" data-advisor-action="replace" data-advisor-index="${i}">Substituir assessor</button>`:''}${a.contextualActions.includes('ADVISOR_END')?`<button type="button" class="secondary-button compact-button" data-advisor-action="end" data-advisor-index="${i}">Encerrar assessoria</button>`:''}</div></footer></article>`;
+ });
+ return `<section class="geapa-advisors-section" data-board-advisors><h3 class="geapa-board-extra">Assessorias em exercício</h3>${histBanner}<div class="geapa-record-grid geapa-board-grid">${cards.join('')}</div></section>`;
 }
 export function renderBoardCompetencies(data:BoardCompetencies,tab:'offices'|'history'='offices'):string{
  const slots=boardSlots(data);
@@ -721,7 +753,8 @@ export function renderCoordinatedAdvisorReplaceModal(adv:Advisor,catalog:Procedu
  const grantsList=(adv.activeGrants&&adv.activeGrants.length)
   ?`<ul>${adv.activeGrants.map(g=>`<li>${esc(g.capabilities.map(c=>CAPABILITY_LABELS[c]||c).join(', '))}</li>`).join('')}</ul>`
   :`<p class="geapa-field-hint">Nenhuma delegação ativa dependente.</p>`;
- return `<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="adv-rep-title"><header class="modal-topbar"><h2 id="adv-rep-title">Substituir assessor · ${esc(adv.scopeKey.replaceAll('_',' '))}</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><form data-advisor-replace-form data-fn="${esc(adv.functionId)}" data-out-person="${esc(adv.personId)}" data-board="${esc(adv.boardId)}" data-resp="${esc(adv.responsibleFunctionId||'')}" data-scope="${esc(adv.scopeKey)}"><div class="geapa-coord-steps"><div class="geapa-coord-step"><h3>1. Saída do assessor atual</h3>${detailFacts([['Assessor atual',adv.name],['Área',adv.scopeKey.replaceAll('_',' ')]])}<label>Data de encerramento<input type="date" name="outEndDate" required value="${cuiabaToday()}"></label><label>Motivo não disciplinar<select name="outReason" required><option value="TEAM_REORGANIZATION">Reorganização da equipe</option><option value="VOLUNTARY_REQUEST">Solicitação do assessor</option><option value="ASSIGNMENT_COMPLETED">Conclusão das atribuições</option><option value="RESPONSIBLE_DECISION">Decisão do responsável</option><option value="OTHER">Outro motivo</option></select></label><label data-out-reason-note-wrap hidden>Especifique o motivo<textarea name="outReasonNote" minlength="5" maxlength="1500"></textarea></label><div class="geapa-field-hint"><strong>Delegações revogadas na saída (sem transferência automática):</strong>${grantsList}</div></div><div class="geapa-coord-step"><h3>2. Nomeação do sucessor</h3><label>Pesquisar sucessor<input type="search" data-coord-person-filter placeholder="Digite parte do nome" autocomplete="off"></label><label>Sucessor elegível (ingressante ou efetivo)<select name="inPersonId" required><option value="">${people.length?'Selecione':'Nenhum candidato elegível'}</option>${people.map(p=>`<option value="${esc(p.personId)}">${esc(p.name)}</option>`).join('')}</select></label><label>Vínculo do sucessor<select name="inLinkId" required></select></label><label>Início do sucessor<input type="date" name="inStartDate" required value="${cuiabaToday()}"></label><p class="geapa-field-hint">Assessorias admitem múltiplos ocupantes e transição no mesmo dia.</p><label>Término previsto<input type="date" name="inEndDate" required value="${esc(limit.date)}"></label><p class="geapa-field-hint" data-coord-limit-hint>${esc(limit.reason)}</p><fieldset><legend>Atribuições do sucessor (sem permissão implícita)</legend>${attrs.map(a=>`<label class="geapa-check-row"><input type="checkbox" name="inAttributions" value="${esc(a.id)}"> <span>${esc(a.label)}</span></label>`).join('')}</fieldset><div data-coord-inline-perms></div></div></div>${needsIntervention?'<label>Justificativa da intervenção presidencial<textarea name="interventionReason" required minlength="10" maxlength="1500"></textarea></label>':''}<p class="geapa-field-hint">As etapas são executadas em sequência com recibos independentes. Nenhuma permissão pessoal é transferida automaticamente.</p><div role="status" aria-live="polite" data-advisor-replace-feedback></div><button type="submit" class="primary-button">Conferir substituição coordenada</button></form></section>`;
+ const advRole=advisorRoleText(adv);
+ return `<section class="modal-panel geapa-board-panel" role="dialog" aria-modal="true" aria-labelledby="adv-rep-title"><header class="modal-topbar"><h2 id="adv-rep-title">Substituir ${esc(advRole)}</h2><button type="button" data-admin-modal-close aria-label="Fechar">×</button></header><form data-advisor-replace-form data-fn="${esc(adv.functionId)}" data-out-person="${esc(adv.personId)}" data-board="${esc(adv.boardId)}" data-resp="${esc(adv.responsibleFunctionId||'')}" data-scope="${esc(adv.scopeKey)}"><div class="geapa-coord-steps"><div class="geapa-coord-step"><h3>1. Saída do assessor atual</h3>${detailFacts([['Assessor atual',adv.name],['Função',advRole]])}<label>Data de encerramento<input type="date" name="outEndDate" required value="${cuiabaToday()}"></label><label>Motivo não disciplinar<select name="outReason" required><option value="TEAM_REORGANIZATION">Reorganização da equipe</option><option value="VOLUNTARY_REQUEST">Solicitação do assessor</option><option value="ASSIGNMENT_COMPLETED">Conclusão das atribuições</option><option value="RESPONSIBLE_DECISION">Decisão do responsável</option><option value="OTHER">Outro motivo</option></select></label><label data-out-reason-note-wrap hidden>Especifique o motivo<textarea name="outReasonNote" minlength="5" maxlength="1500"></textarea></label><div class="geapa-field-hint"><strong>Delegações revogadas na saída (sem transferência automática):</strong>${grantsList}</div></div><div class="geapa-coord-step"><h3>2. Nomeação do sucessor</h3><label>Pesquisar sucessor<input type="search" data-coord-person-filter placeholder="Digite parte do nome" autocomplete="off"></label><label>Sucessor elegível (ingressante ou efetivo)<select name="inPersonId" required><option value="">${people.length?'Selecione':'Nenhum candidato elegível'}</option>${people.map(p=>`<option value="${esc(p.personId)}">${esc(p.name)}</option>`).join('')}</select></label><label>Vínculo do sucessor<select name="inLinkId" required></select></label><label>Início do sucessor<input type="date" name="inStartDate" required value="${cuiabaToday()}"></label><p class="geapa-field-hint">Assessorias admitem múltiplos ocupantes e transição no mesmo dia.</p><label>Término previsto<input type="date" name="inEndDate" required value="${esc(limit.date)}"></label><p class="geapa-field-hint" data-coord-limit-hint>${esc(limit.reason)}</p><fieldset><legend>Atribuições do sucessor (sem permissão implícita)</legend>${attrs.map(a=>`<label class="geapa-check-row"><input type="checkbox" name="inAttributions" value="${esc(a.id)}"> <span>${esc(a.label)}</span></label>`).join('')}</fieldset><div data-coord-inline-perms></div></div></div>${needsIntervention?'<label>Justificativa da intervenção presidencial<textarea name="interventionReason" required minlength="10" maxlength="1500"></textarea></label>':''}<p class="geapa-field-hint">As etapas são executadas em sequência com recibos independentes. Nenhuma permissão pessoal é transferida automaticamente.</p><div role="status" aria-live="polite" data-advisor-replace-feedback></div><button type="submit" class="primary-button">Conferir substituição coordenada</button></form></section>`;
 }
 export function renderCoordinatedDirectorReplaceModal(office:Office,catalog:ProcedureCatalog,action?:ProcedureContext&{label:string}):string{
  const resolvedAction=action||office.procedureActions?.find(a=>a.type==='DIRECTOR_REPLACE'&&(!a.boardId||a.boardId===office.boardId)&&(!a.roleId||!office.roleId||a.roleId===office.roleId));
@@ -827,6 +860,11 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
    return;
   }
   const isDir=journal.mode==='DIRECTOR_REPLACE';
+  if(!isDir&&!journal.step1Enacted&&journal.pendingCaps.some(c=>EXPLICIT_RESOURCE_CAPS.has(c))){
+   const bad=journal.pendingCaps.find(c=>EXPLICIT_RESOURCE_CAPS.has(c))!;
+   blockedByExisting=true;
+   throw Error('Esta permissão ('+(CAPABILITY_LABELS[bad]||bad)+') exige recurso específico e deve ser concedida em Perfis e permissões após a substituição.');
+  }
   const step1:StepProgress={createdId:journal.step1RecordId,revision:0,recordRevision:0,enacted:journal.step1Enacted,functionId:''};
   if(!step1.enacted){
    try{assertCoordExecutorIdentity(journal.callerPersonId,g.procedureOptions?.callerPersonId||'',startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
@@ -873,7 +911,11 @@ async function executeCoordSequence(api:GovApi,initial:CoordReplacementJournal,f
     while(journal.pendingCaps.length){
      try{assertCoordExecutorIdentity(journal.callerPersonId,'',startGen,generation);}catch(idErr){identityChanged=true;throw idErr;}
      const cap=journal.pendingCaps[0]!;
-     const pr=await pClient.preview({action:'GRANT_ISSUE',grantKind:'ADVISOR_DELEGATION',boardId:journal.boardId,targetAreaScopeKey:journal.scopeKey||'',scopeKeys:journal.scopeKey?[journal.scopeKey]:[],granteePersonId:journal.inPersonId,granteeFunctionId:journal.step2FunctionId,capabilities:[cap],grantScopeMode:'AREA',expiresAt:expMs,singleUse:false,justification:'Delegação explícita na substituição coordenada de assessoria.'});
+     if(EXPLICIT_RESOURCE_CAPS.has(cap)){
+      throw Error('Esta permissão ('+(CAPABILITY_LABELS[cap]||cap)+') exige recurso específico e deve ser concedida em Perfis e permissões.');
+     }
+     const grantId='GR_'+crypto.randomUUID().replaceAll('-','').slice(0,24).toUpperCase();
+     const pr=await pClient.preview({action:'GRANT_ISSUE',grantId,grantKind:'ADVISOR_DELEGATION',approvalRef:'APV_COORD_REPLACE',boardId:journal.boardId,targetAreaScopeKey:journal.scopeKey||'',scopeKeys:journal.scopeKey?[journal.scopeKey]:[],granteePersonId:journal.inPersonId,granteeFunctionId:journal.step2FunctionId,capabilities:[cap],subdelegable:false,grantScopeMode:'FUNCTION',expiresAt:expMs,singleUse:false,reason:'Delegação explícita na substituição coordenada de assessoria.'});
      await pClient.execute(pr.request);
      journal.pendingCaps.shift();
      persist();
@@ -1031,7 +1073,12 @@ if(typeof document!=='undefined'){
   if(advBtn&&current&&current.advisors){
    const adv=current.advisors[Number(advBtn.dataset.advisorIndex)];if(!adv)return;
    const act=advBtn.dataset.advisorAction;
-   if(act==='permissions'){location.hash='/configuracoes';return;}
+   if(act==='permissions'){
+    queueAccessCatalogFocus({tab:'individuais',personId:adv.personId,functionId:adv.functionId,boardId:adv.boardId,areaScopeKey:adv.scopeKey});
+    closeDialog();
+    location.hash='/admin/pessoas/perfis-permissoes';
+    return;
+   }
    if(act==='end'){queueProcedureContext({type:'ADVISOR_END',boardId:adv.boardId,personId:adv.personId,functionId:adv.functionId});closeDialog();location.hash='/admin/gestao-institucional/governance';return;}
    if((act==='update'||act==='replace')&&api){
     closeDialog();
@@ -1049,9 +1096,12 @@ if(typeof document!=='undefined'){
        if(pClient&&permSlot){
         try{
          const opts=await pClient.read({view:'OPTIONS',boardId:adv.boardId});
-         const caps=(opts.capabilities||[]).filter(c=>c.areaScopeKey===adv.scopeKey&&c.operationalTargetAvailable);
-         if(caps.length){
-          permSlot.innerHTML=`<fieldset><legend>Permissões delegáveis para o sucessor (opcional)</legend>${caps.map(c=>`<label class="geapa-check-row"><input type="checkbox" name="inPerms" value="${esc(c.code)}" data-scope="${esc(c.areaScopeKey)}"> <span>${esc(CAPABILITY_LABELS[c.code]||c.label)}</span></label>`).join('')}</fieldset>`;
+         const caps=(opts.capabilities||[]).filter(c=>c.areaScopeKey===adv.scopeKey&&c.operationalTargetAvailable&&!EXPLICIT_RESOURCE_CAPS.has(c.code));
+         const gatedCaps=(opts.capabilities||[]).filter(c=>c.areaScopeKey===adv.scopeKey&&c.operationalTargetAvailable&&EXPLICIT_RESOURCE_CAPS.has(c.code));
+         if(caps.length||gatedCaps.length){
+          const rows=caps.map(c=>`<label class="geapa-check-row"><input type="checkbox" name="inPerms" value="${esc(c.code)}" data-scope="${esc(c.areaScopeKey)}"> <span>${esc(CAPABILITY_LABELS[c.code]||c.label)}</span></label>`).join('');
+          const hint=gatedCaps.length?`<p class="geapa-field-hint">Permissões que exigem escolha de recurso específico (${esc(gatedCaps.map(c=>CAPABILITY_LABELS[c.code]||c.label).join(', '))}) devem ser concedidas em Perfis e permissões após a substituição.</p>`:'';
+          permSlot.innerHTML=`<fieldset><legend>Permissões delegáveis para o sucessor (opcional)</legend>${rows}${hint}</fieldset>`;
          }
         }catch{permSlot.innerHTML='<p class="geapa-field-hint">Módulo de delegações indisponível neste ambiente.</p>';}
        }
@@ -1118,6 +1168,11 @@ if(typeof document!=='undefined'){
    const inPerson=val('inPersonId'),inLink=val('inLinkId'),inStart=val('inStartDate'),inEnd=val('inEndDate'),outEnd=val('outEndDate'),outReason=val('outReason'),outNote=val('outReasonNote'),intReason=val('interventionReason');
    const inAttrs=f.getAll('inAttributions').map(String).filter(Boolean);
    const inPerms=f.getAll('inPerms').map(String).filter(Boolean);
+   const unsupportedPerm=inPerms.find(c=>EXPLICIT_RESOURCE_CAPS.has(c));
+   if(unsupportedPerm){
+    fb.innerHTML=`<p role="alert">${esc('Esta permissão ('+(CAPABILITY_LABELS[unsupportedPerm]||unsupportedPerm)+') exige recurso específico e deve ser concedida em Perfis e permissões após a substituição.')}</p>`;
+    return;
+   }
    const caller=activeCoordCatalog?.procedureOptions?.callerPersonId||'';
    const existingPending=caller?readCoordJournal(board,caller):null;
    if(existingPending){
