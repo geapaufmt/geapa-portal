@@ -109,16 +109,22 @@ test('groupedProcedureOptions collapses extensions into EXTEND_EXERCISE and disc
 
 test('resolveExtensionModality picks ordinary, extraordinary, or blocked from canonical ceiling dates', async () => {
   const m = await load('board-procedures');
+  const addDays = (baseMs, days) => new Date(baseMs + days * 86400000).toISOString().slice(0, 10);
+  const nowCuiaba = Date.now() - 4 * 3600000;
+  const currentEnd = addDays(nowCuiaba, 30);
+  const ordinaryCeilingDate = addDays(nowCuiaba, 90);
+  const extraordinaryCeilingDate = addDays(nowCuiaba, 270);
+  const boardEnd = addDays(nowCuiaba, 365);
   const info = {
-    state: 'CALCULATED', currentEnd: '2026-12-31', boardEnd: '2027-12-31',
-    ordinaryCeilingDate: '2027-02-28', extraordinaryCeilingDate: '2027-08-31',
+    state: 'CALCULATED', currentEnd, boardEnd,
+    ordinaryCeilingDate, extraordinaryCeilingDate,
     ordinaryRemaining: { months: 2, residualDays: 0 }, extraordinaryRemaining: { months: 6, residualDays: 0 }
   };
-  a.equal(m.resolveExtensionModality(info, '2027-02-28').modality, 'ORDINARY_EXTENSION');
-  a.equal(m.resolveExtensionModality(info, '2027-03-15').modality, 'EXTRAORDINARY_EXTENSION');
-  a.equal(m.resolveExtensionModality(info, '2027-09-15').code, 'TENURE_LIMIT_EXCEEDED');
-  a.equal(m.resolveExtensionModality(info, '2026-12-30').code, 'EXTENSION_INVALID');
-  a.equal(m.resolveExtensionModality(info, '2028-01-01').code, 'TERM_OUTSIDE_BOARD');
+  a.equal(m.resolveExtensionModality(info, ordinaryCeilingDate).modality, 'ORDINARY_EXTENSION');
+  a.equal(m.resolveExtensionModality(info, addDays(nowCuiaba, 120)).modality, 'EXTRAORDINARY_EXTENSION');
+  a.equal(m.resolveExtensionModality(info, addDays(nowCuiaba, 300)).code, 'TENURE_LIMIT_EXCEEDED');
+  a.equal(m.resolveExtensionModality(info, addDays(nowCuiaba, 20)).code, 'EXTENSION_INVALID');
+  a.equal(m.resolveExtensionModality(info, addDays(nowCuiaba, 400)).code, 'TERM_OUTSIDE_BOARD');
 });
 
 test('DISCIPLINARY_PROCEDURE form keeps suspension dates hidden until suspension is selected', async () => {
