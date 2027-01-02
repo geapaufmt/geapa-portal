@@ -511,12 +511,12 @@ async function main() {
     const advFnId = apptRec.procedure.enactment.functionId;
 
     // 2. Render historical advisor vs appointed advisor guidance & click "Gerenciar permissões" button directly!
-    await page.evaluate((advFn) => window.__renderAdvisors([
+    await page.evaluate(({ advFn, todayStr }) => window.__renderAdvisors([
       {
         functionId: advFn, personId: 'PES_CAND', name: 'Lucas Candidato', boardId: 'DIR-001',
         scopeKey: 'ADMINISTRACAO', roleLabel: 'Assessor Administrativo',
         responsibleFunctionId: 'VIG-001', responsiblePersonId: 'PES-000001',
-        startDate: '2026-12-31', endDate: '2027-05-31', purpose: '', duties: '',
+        startDate: todayStr, endDate: '2027-05-31', purpose: '', duties: '',
         attributions: ['ADM_MINUTES_DRAFT', 'ADM_DOCUMENTS', 'ADM_NORMS', 'ADM_RECORDS', 'ADM_PROCESSES', 'ADM_PORTAL_MAINT'],
         attributionLabels: ['Apoio à redação de minutas de atas', 'Organização de documentos institucionais', 'Apoio à instrução de normas e versões', 'Apoio aos registros administrativos', 'Acompanhamento de processos administrativos', 'Apoio à manutenção operacional do Portal'],
         attributionsSpecified: true, isHistoricalRecord: false, responsibilityStatus: 'LINKED_ACTIVE',
@@ -535,7 +535,7 @@ async function main() {
         activeGrantsCount: null, grantSummary: { status: 'RESTRICTED', totalRegistered: null, effectiveAuthorized: null, suspended: null, expired: null, revoked: null },
         contextualActions: []
       }
-    ]), advFnId);
+    ]), { advFn: advFnId, todayStr: today });
     const advText = await page.locator('#placeholder-content').innerText();
     assert.ok(advText.includes('Assessor Administrativo'));
     assert.ok(advText.includes('Atribuições ainda não especificadas'));

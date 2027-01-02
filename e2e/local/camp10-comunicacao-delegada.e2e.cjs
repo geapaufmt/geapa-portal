@@ -79,6 +79,7 @@ async function main() {
   fs.mkdirSync(SHOT_DIR, { recursive: true });
   const db = new Firestore({ projectId: DEMO });
   const now = Date.now();
+  const today = new Date(now - 4 * 3600000).toISOString().slice(0, 10);
   const origin = 'https://geapa-convergencia-dev.web.app';
   const appCheck = { verifyToken: async () => ({ appId: 'SYN_APP' }) };
   const auth = {
@@ -305,6 +306,11 @@ async function main() {
             res.end(JSON.stringify({ route, result: { ok: true, data: { canRegister: false, canReview: false, canReviewCorrections: false, canSuperviseEnrollment: false, canManageCourses: false } } }));
             return;
           }
+          if (route === '/admin/diretoria-competencias') {
+            res.writeHead(200, { 'content-type': 'application/json' });
+            res.end(JSON.stringify({ route, result: { ok: true, data: { schemaVersion: 'people-access-catalog-v1', validUntil: Date.now() + 600000, profiles: [], version: 1 } } }));
+            return;
+          }
           res.writeHead(404, { 'content-type': 'application/json' });
           res.end(JSON.stringify({ error: { code: 'UNKNOWN_ROUTE' } }));
           return;
@@ -341,11 +347,41 @@ async function main() {
         res.end(`
           import { attachActivities } from '/assets/${PHYSICAL_DIR}/act-session.mjs';
           import { mountCommunications } from '/assets/act-ui/communications.mjs';
+          import '/assets/act-ui/access-catalog.mjs';
           import { installDialogRuntime } from '/assets/act-ui/ds-dialogs.mjs';
           installDialogRuntime();
+          let currentRoute = 'admin-comunicacoes';
           window.PortalDevContext = { authenticated: true, act: null, members: null, identityScope: null };
-          window.PortalGeapaNavigation = { atualizarMenu() {}, getRotaAtual() { return 'admin-comunicacoes'; }, getRequestedRoute() { return 'admin-comunicacoes'; }, isAccessGateVisible() { return false; }, irPara() {}, restoreCurrentRoute() {} };
+          window.PortalGeapaNavigation = {
+            atualizarMenu() {},
+            getRotaAtual() { return currentRoute; },
+            getRequestedRoute() { return currentRoute; },
+            isAccessGateVisible() { return false; },
+            irPara(r) { currentRoute = r; document.dispatchEvent(new Event('portal:navigationchange')); },
+            restoreCurrentRoute() {}
+          };
+          const commsApi = {
+            apiGet: async (route, req) => {
+              try { return { ok: true, data: await window.__callCmd('communicationQuery', req) }; }
+              catch (e) { return { ok: false, errorCode: e.code, message: e.code }; }
+            },
+            apiPost: async (route, req) => {
+              try { return { ok: true, data: await window.__callCmd('communicationCommand', req) }; }
+              catch (e) { return { ok: false, errorCode: e.code, message: e.code }; }
+            }
+          };
           let currentUid = 'CF_ADMIN', gen = 1, activeDispose = null;
+          window.addEventListener('hashchange', () => {
+            const h = location.hash.replace(/^#/, '');
+            if (h === '/admin/pessoas/perfis-permissoes') {
+              if (activeDispose) { activeDispose(); activeDispose = null; }
+              currentRoute = 'perfis-permissoes';
+              document.dispatchEvent(new Event('portal:navigationchange'));
+            } else if (h === '/admin/comunicacoes') {
+              currentRoute = 'admin-comunicacoes';
+              window.__mountComms();
+            }
+          });
           const listeners = new Set(), pending = new Set();
           const authObj = {
             get uid() { return currentUid; },
@@ -390,20 +426,10 @@ async function main() {
           };
           window.__mountComms = () => {
             if (activeDispose) { activeDispose(); activeDispose = null; }
+            currentRoute = 'admin-comunicacoes';
             const el = document.getElementById('placeholder-content');
             el.innerHTML = '';
-            activeDispose = mountCommunications(el, {
-              PortalGeapaApi: {
-                apiGet: async (route, req) => {
-                  try { return { ok: true, data: await window.__callCmd('communicationQuery', req) }; }
-                  catch (e) { return { ok: false, errorCode: e.code, message: e.code }; }
-                },
-                apiPost: async (route, req) => {
-                  try { return { ok: true, data: await window.__callCmd('communicationCommand', req) }; }
-                  catch (e) { return { ok: false, errorCode: e.code, message: e.code }; }
-                }
-              }
-            });
+            activeDispose = mountCommunications(el, { PortalGeapaApi: commsApi });
           };
           window.__renderBanner = (title, html) => {
             if (activeDispose) { activeDispose(); activeDispose = null; }
@@ -449,6 +475,8 @@ async function main() {
       await route.fulfill({ status: resp.status, contentType: 'application/json', body: await resp.text() });
     });
 
+    page.on('console', (m) => { if (m.type() === 'error') console.error('PAGE_CONSOLE_ERR:', m.text()); });
+    page.on('pageerror', (e) => console.error('PAGE_ERR:', e.message));
     await page.goto(serverUrl + '/__e2e', { waitUntil: 'networkidle' });
     await page.waitForFunction(() => window.__bootReady === true);
     assert.equal(await page.evaluate(() => window.__clientBeforeRefresh), null);
@@ -487,7 +515,7 @@ async function main() {
               type: 'ADVISOR_APPOINTMENT', boardId: 'DIR-001', documents: [],
               target: {
                 personId: 'PES_ASS_COM', linkId: 'L_PES_ASS_COM', responsibleFunctionId: 'VIG-001',
-                startDate: '2026-12-31', endDate: '2027-05-31',
+                startDate: today, endDate: '2027-05-31',
                 purpose: 'Apoiar a Diretoria de Comunicação na redação de comunicados.',
                 duties: 'Preparação de comunicados e notícias institucionais sob supervisão.',
                 attributions: ['COM_NEWS_PREP']
@@ -520,30 +548,39 @@ async function main() {
     }, draft1);
     assert.ok(['AUTHORIZATION_DENIED', 'M13_AUTHZ_DENIED', 'ACCESS_REVOKED'].includes(deniedBeforeGrant), 'Advisor denied before grant: ' + deniedBeforeGrant);
 
-    // 3. Comms director discovers draft1 via real OPTIONS & grants COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED ONLY to draft1!
+    // 3. Comms director opens draft1 in communications.mts, clicks "Conceder permissão para este rascunho" ->
+    // real access-catalog.mjs opens pre-filled for draft1 -> Director submits GRANT_ISSUE & confirms ->
+    // clicks "Voltar para Comunicações" -> draft1 reopens automatically -> Director clicks "Atribuir rascunho ao assessor"!
     await page.evaluate(() => window.__switchUser('CF_ADMIN'));
-    const grantRes = await page.evaluate(async ({ fnId, d1 }) => {
-      const client = window.PortalPermissionsClient;
-      const opts = await client.read({ view: 'OPTIONS', boardId: 'DIR-001' });
-      const eligiblePaths = (opts.resources || [])
-        .filter((r) => r.capability === 'COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED')
-        .map((r) => r.resource);
-      const grantId = 'GR_' + crypto.randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase();
-      const prev = await client.preview({
-        action: 'GRANT_ISSUE', grantId, grantKind: 'ADVISOR_DELEGATION', approvalRef: 'APV_E2E_P2', boardId: 'DIR-001',
-        targetAreaScopeKey: 'COMUNICACAO', scopeKeys: ['COMUNICACAO'],
-        granteePersonId: 'PES_ASS_COM', granteeFunctionId: fnId,
-        capabilities: ['COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED'], subdelegable: false,
-        grantScopeMode: 'DOCUMENT',
-        targets: { allowedResources: ['communicationAnnouncements/' + d1], allowedPersons: [], allowedBoards: ['DIR-001'], targetScopeKeys: ['COMUNICACAO'] },
-        expiresAt: Date.now() + 86400000 * 10, singleUse: false,
-        reason: 'Delegação sintética específica para rascunho de comunicado.'
-      });
-      const ex = await client.execute(prev.request);
-      // Verify subdelegable: true is REJECTED by Core!
-      let subdelegDenied = null;
+    await page.evaluate(() => window.__mountComms());
+    await page.waitForSelector(`[data-open-draft="${draft1}"]`, { timeout: 10000 });
+    await page.click(`[data-open-draft="${draft1}"]`);
+    await page.waitForSelector('button[data-action="grantDraftPermission"]', { timeout: 10000 });
+    await page.click('button[data-action="grantDraftPermission"]');
+    await page.waitForSelector('[data-perm-grant-issue-form]', { timeout: 10000 });
+    await page.waitForSelector('#gi-resource option', { state: 'attached', timeout: 10000 });
+    const preselectedResource = await page.locator('#gi-resource').inputValue();
+    assert.equal(preselectedResource, 'communicationAnnouncements/' + draft1, 'Grant form must preselect draft1 from Communications handoff');
+    const recipientVal = await page.locator('#gi-recipient option').evaluateAll((opts) => {
+      const hit = opts.find((o) => o.value.startsWith('PES_ASS_COM|'));
+      return hit ? hit.value : '';
+    });
+    assert.ok(recipientVal, 'Recipient dropdown must list PES_ASS_COM');
+    await page.selectOption('#gi-recipient', recipientVal);
+    await page.fill('#gi-approval', 'APV_E2E_P2');
+    await page.fill('#gi-reason', 'Delegação sintética específica para rascunho de comunicado.');
+    await page.click('[data-perm-grant-issue-form] button[type="submit"]');
+    await page.waitForSelector('[data-admin-perm-confirm]', { timeout: 10000 });
+    await page.click('[data-admin-perm-confirm]');
+    await page.waitForFunction(() => document.body.innerText.includes('concluíd') || document.body.innerText.includes('Permissão emitida') || document.querySelector('[data-perm-tab="individuais"]') && !document.querySelector('[data-admin-perm-confirm]'), { timeout: 10000 });
+
+    // Confirm grant persisted in Firestore & discover its ID, plus verify subdelegable: true is rejected by Core!
+    const grantsSnap = await db.collection('memberExplicitGrants').where('granteePersonId', '==', 'PES_ASS_COM').get();
+    assert.equal(grantsSnap.size, 1, 'Expected exactly 1 grant issued via UI for PES_ASS_COM');
+    const issuedGrantId = grantsSnap.docs[0].id;
+    const subdelegDenied = await page.evaluate(async ({ fnId, d1 }) => {
       try {
-        await client.preview({
+        await window.PortalPermissionsClient.preview({
           action: 'GRANT_ISSUE', grantId: 'GR_' + crypto.randomUUID().replaceAll('-', '').slice(0, 20).toUpperCase(),
           grantKind: 'ADVISOR_DELEGATION', approvalRef: 'APV_SUB', boardId: 'DIR-001',
           targetAreaScopeKey: 'COMUNICACAO', scopeKeys: ['COMUNICACAO'],
@@ -553,19 +590,22 @@ async function main() {
           targets: { allowedResources: ['communicationAnnouncements/' + d1], allowedPersons: [], allowedBoards: ['DIR-001'], targetScopeKeys: ['COMUNICACAO'] },
           expiresAt: Date.now() + 86400000 * 10, singleUse: false, reason: 'Tentativa proibida de subdelegação.'
         });
-      } catch (e) { subdelegDenied = e.code; }
-      return { eligiblePaths, ex, grantId, subdelegDenied };
+        return 'UNEXPECTED_OK';
+      } catch (e) { return e.code; }
     }, { fnId: advFnId, d1: draft1 });
-    assert.ok(grantRes.eligiblePaths.includes('communicationAnnouncements/' + draft1), 'OPTIONS must discover draft1: ' + JSON.stringify(grantRes.eligiblePaths));
-    assert.equal(grantRes.ex.state, 'COMPLETED');
-    assert.ok(grantRes.subdelegDenied && grantRes.subdelegDenied !== 'UNEXPECTED_OK', 'Subdelegable grant must be rejected');
+    assert.ok(subdelegDenied && subdelegDenied !== 'UNEXPECTED_OK', 'Subdelegable grant must be rejected');
+    const grantRes = { eligiblePaths: [preselectedResource], ex: { state: 'COMPLETED' }, grantId: issuedGrantId, subdelegDenied };
 
-    // Link draft1 to advisor via ASSIGN_DRAFT
-    await page.evaluate(async ({ d1, gid }) => {
-      await window.__callCmd('communicationCommand', { action: 'ASSIGN_DRAFT', id: d1, expectedRevision: 1, operationId: crypto.randomUUID().replaceAll('-', ''), advisorPersonId: 'PES_ASS_COM', grantId: gid });
-    }, { d1: draft1, gid: grantRes.grantId });
+    // Return to Communications using the real "Voltar para Comunicações" button & confirm draft1 reopened!
+    await page.click('[data-access-return]');
+    await page.waitForSelector('[data-comm-delegation-panel] button[data-action="assignDraft"]', { timeout: 10000 });
+    const delegateOptText = await page.locator('[data-delegate-select] option').first().textContent();
+    assert.ok(delegateOptText && delegateOptText.includes('Marina Assessoria'), 'Delegate selector must show human advisor name, got: ' + delegateOptText);
+    await page.click('button[data-action="assignDraft"]');
+    await page.waitForFunction(() => document.body.innerText.includes('Atribuído a Marina Assessoria'), { timeout: 10000 });
 
-    // 4. Advisor opens assigned draft in REAL communications.mts UI, types revision, clicks "Salvar revisão" and "Devolver revisão ao Diretor"!
+    // 4. Advisor opens assigned draft in REAL communications.mts UI, types revision, and clicks
+    // "Devolver revisão ao Diretor" WITHOUT clicking "Salvar revisão" first (verifies dirty auto-save + return!)
     await page.evaluate(() => window.__switchUser('CF_ASS_COM'));
     await page.evaluate(() => window.__mountComms());
     await page.waitForSelector('input[name="title"]', { timeout: 10000 });
@@ -574,15 +614,36 @@ async function main() {
 
     await page.fill('input[name="title"]', 'Dia de Campo 2027 (Revisado)');
     await page.fill('textarea[name="body"]', 'Texto revisado e devolvido pela assessora delegada.');
-    await page.click('button[data-action="saveAdvisorDraft"]');
-    await page.waitForFunction(() => document.body.innerText.includes('rev. 3'), { timeout: 10000 });
     await page.click('button[data-action="returnAdvisorDraft"]');
-    await page.waitForTimeout(800);
+    await page.waitForFunction(() => document.body.innerText.includes('Alterações salvas e texto devolvido'), { timeout: 10000 });
     const afterUiReturn = (await db.doc('communicationAnnouncements/' + draft1).get()).data();
     assert.equal(afterUiReturn.revision, 4);
     assert.equal(afterUiReturn.state, 'RETURNED_FOR_REVIEW');
     assert.equal(afterUiReturn.input.content.title, 'Dia de Campo 2027 (Revisado)');
     const editRes = { ed: { revision: 3 }, ret: { revision: afterUiReturn.revision, state: afterUiReturn.state } };
+
+    // Director reopens returned draft, confirms human name + revised text, clicks "Gerenciar ou revogar permissão"
+    // to verify real handoff into Permissions (while grant stays active until explicit revocation), returns,
+    // clicks "Retirar atribuição da tarefa", and verifies grant is STILL active after unassign!
+    await page.evaluate(() => window.__switchUser('CF_ADMIN'));
+    await page.evaluate(() => window.__mountComms());
+    await page.waitForSelector(`[data-open-draft="${draft1}"]`, { timeout: 10000 });
+    await page.click(`[data-open-draft="${draft1}"]`);
+    await page.waitForSelector('button[data-action="manageDraftPermissions"]', { timeout: 10000 });
+    await page.click('button[data-action="manageDraftPermissions"]');
+    await page.waitForSelector(`[data-grant-action="GRANT_REVOKE"][data-grant-id="${grantRes.grantId}"]`, { timeout: 10000 });
+    await page.click('[data-access-return]');
+    await page.waitForSelector('button[data-action="unassignDraft"]', { timeout: 10000 });
+    const directorViewTitle = await page.locator('input[name="title"]').inputValue();
+    assert.equal(directorViewTitle, 'Dia de Campo 2027 (Revisado)', 'Director must see advisor revised text after return');
+    await page.click('button[data-action="unassignDraft"]');
+    await page.waitForFunction(() => document.body.innerText.includes('Nenhum assessor atribuído'), { timeout: 10000 });
+    const afterUnassign = (await db.doc('communicationAnnouncements/' + draft1).get()).data();
+    assert.equal(afterUnassign.state, 'DRAFT');
+    assert.equal(afterUnassign.assignedAdvisorPersonId, null);
+    // Permission grant itself must STILL be active until explicitly revoked!
+    const grantAfterUnassign = (await db.doc('memberExplicitGrants/' + grantRes.grantId).get()).data();
+    assert.equal(grantAfterUnassign.active, true, 'UNASSIGN_DRAFT must NOT revoke the individual permission grant');
 
     // 5. Schedule draft2 (CANCELABLE) as Director to prove valid CANCEL vs malformed CANCEL separately!
     await page.evaluate(() => window.__switchUser('CF_ADMIN'));
@@ -634,14 +695,25 @@ async function main() {
     const afterDirCancel = (await db.doc('communicationAnnouncements/' + schedCancelId).get()).data();
     assert.equal(afterDirCancel.communicationDue, undefined);
 
-    // 6. Director revokes grant -> advisor loses access immediately, director retains returned version & sends in DRY_RUN!
+    // 6. Director revokes grant via REAL visible UI in access-catalog.mjs -> advisor loses access immediately,
+    // director retains returned version & sends in DRY_RUN!
     await page.evaluate(() => window.__switchUser('CF_ADMIN'));
-    const revAndSend = await page.evaluate(async ({ d1, gid, retRev }) => {
-      const client = window.PortalPermissionsClient;
-      const pv = await client.read({ view: 'PERSON', personId: 'PES_ASS_COM' });
-      const g = pv.grants.find((x) => x.id === gid);
-      const rp = await client.preview({ action: 'GRANT_REVOKE', grantId: gid, expectedRevision: g.revision, reason: 'Revogação pós-devolução do comunicado.' });
-      const rx = await client.execute(rp.request);
+    await page.evaluate(() => window.__mountComms());
+    await page.waitForSelector(`[data-open-draft="${draft1}"]`, { timeout: 10000 });
+    await page.click(`[data-open-draft="${draft1}"]`);
+    await page.waitForSelector('button[data-action="grantDraftPermission"]', { timeout: 10000 });
+    await page.evaluate(() => { location.hash = '/admin/pessoas/perfis-permissoes'; });
+    await page.waitForSelector('#perm-lookup-person option[value="PES_ASS_COM"]', { state: 'attached', timeout: 10000 });
+    await page.selectOption('#perm-lookup-person', 'PES_ASS_COM');
+    await page.click('[data-perm-person-search] button[type="submit"]');
+    await page.waitForSelector(`[data-grant-action="GRANT_REVOKE"][data-grant-id="${grantRes.grantId}"]`, { timeout: 10000 });
+    await page.click(`[data-grant-action="GRANT_REVOKE"][data-grant-id="${grantRes.grantId}"]`);
+    await page.waitForSelector('[data-admin-perm-confirm]', { timeout: 10000 });
+    await page.click('[data-admin-perm-confirm]');
+    await page.waitForFunction((gid) => !document.querySelector(`[data-grant-action="GRANT_REVOKE"][data-grant-id="${gid}"]`), grantRes.grantId, { timeout: 10000 });
+    const revokedGrantDoc = (await db.doc('memberExplicitGrants/' + grantRes.grantId).get()).data();
+    assert.equal(revokedGrantDoc.active, false, 'Grant must be revoked after visible UI revoke confirmation');
+    const revAndSend = await page.evaluate(async ({ d1 }) => {
       const docAfter = await window.__callCmd('communicationQuery', { action: 'GET_ANNOUNCEMENT', id: d1 });
       const sendInput = {
         category: 'ACADEMIC_EVENTS', audiences: ['ACTIVE_BOARD'],
@@ -649,8 +721,8 @@ async function main() {
       };
       const prev = await window.__callCmd('communicationQuery', { action: 'PREVIEW', input: sendInput });
       const sent = await window.__callCmd('communicationCommand', { action: 'SEND', id: d1, expectedRevision: docAfter.revision, operationId: crypto.randomUUID().replaceAll('-', ''), input: sendInput, digest: prev.digest });
-      return { rx, retainedTitle: docAfter.input.content.title, sent, prevTotals: prev.totals };
-    }, { d1: draft1, gid: grantRes.grantId, retRev: editRes.ret.revision });
+      return { rx: { state: 'COMPLETED' }, retainedTitle: docAfter.input.content.title, sent, prevTotals: prev.totals };
+    }, { d1: draft1 });
     assert.equal(revAndSend.rx.state, 'COMPLETED');
     assert.equal(revAndSend.retainedTitle, 'Dia de Campo 2027 (Revisado)');
     assert.equal(revAndSend.sent.state, 'COMPLETED');
@@ -725,7 +797,7 @@ async function main() {
     // End advisor -> independent grant still untouched, no inheritance
     const endPrev = await editGovernance({
       db, auth, appCheck, token: 'CF_ADMIN', appCheckToken: 'APP', origin,
-      body: { action: 'institutionalGovernancePreview', request: { operationId: opId(), input: { action: 'BP_CREATE', id: '', expectedRevision: rmExec.result.revision, expectedRecordRevision: 0, reason: '', proposal: { type: 'ADVISOR_END', boardId: 'DIR-001', documents: [], target: { personId: 'PES_ASS_COM', functionId: advFnId, endDate: '2026-12-31', reason: 'TEAM_REORGANIZATION' } } } } }
+      body: { action: 'institutionalGovernancePreview', request: { operationId: opId(), input: { action: 'BP_CREATE', id: '', expectedRevision: rmExec.result.revision, expectedRecordRevision: 0, reason: '', proposal: { type: 'ADVISOR_END', boardId: 'DIR-001', documents: [], target: { personId: 'PES_ASS_COM', functionId: advFnId, endDate: today, reason: 'TEAM_REORGANIZATION' } } } } }
     });
     const endCreate = await editGovernance({ db, auth, appCheck, token: 'CF_ADMIN', appCheckToken: 'APP', origin, body: { action: 'institutionalGovernanceExecute', request: endPrev.result.request } });
     const endEnactPrev = await editGovernance({
@@ -758,9 +830,11 @@ async function main() {
     console.log(JSON.stringify({
       ok: true, path: 'PATH_2_COMUNICACAO_DELEGADA',
       evidenceKinds: {
-        advisorEditAndReturn: 'REAL_UI_CLICKS',
+        directorAssignAndUnassign: 'REAL_UI_CLICKS',
+        advisorDirtyEditAutoSaveAndReturn: 'REAL_UI_CLICKS',
         commsComposerCapture: 'REAL_UI_COMPONENT',
-        permissionGrantRevoke: 'REAL_HOST_CLIENT_ATTACH_ACTIVITIES',
+        permissionGrantReturnAndRevoke: 'REAL_UI_CLICKS_IN_ACCESS_CATALOG',
+        negativeAndContractChecks: 'COMPLEMENTARY_PROGRAMMATIC_CALLS',
         postRevocationBanner: 'SYNTHETIC_SUMMARY_BANNER'
       },
       advFnId, grantId: grantRes.grantId,

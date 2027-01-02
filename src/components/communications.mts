@@ -1,4 +1,10 @@
 import { confirmAdministrative, esc, formatDateTimePtBr, icon, statusBadge } from './design-system.mjs';
+import { queueAccessCatalogFocus } from './access-catalog.mjs';
+
+let pendingDraftFocusId = '';
+export function queueCommunicationsDraftFocus(draftId: string): void {
+  pendingDraftFocusId = draftId || '';
+}
 
 type SemanticToken = { key: string; label: string; group: string; visibility: string };
 type ChannelCatalogItem = { ref: string; label: string; visibility: string; status: string };
@@ -51,6 +57,7 @@ type AnnouncementRecord = {
   input?: AnnouncementInput;
   content?: { title: string; body: string; template: string };
   assignedAdvisorPersonId?: string | null;
+  assignedAdvisorName?: string | null;
   assignedGrantId?: string | null;
   returnedRevision?: number | null;
   returnedAt?: number | null;
@@ -74,6 +81,20 @@ type SentItem = {
   summary: Summary | null;
   blockReason: string | null;
 };
+type DraftDelegateOption = {
+  grantId: string;
+  advisorPersonId: string;
+  advisorName: string;
+  expiresAt: number;
+};
+type DraftDelegatesState = {
+  id: string;
+  delegatedGrantsEnabled: boolean;
+  assignedAdvisorPersonId: string | null;
+  assignedAdvisorName: string | null;
+  assignedGrantId: string | null;
+  eligibleGrants: DraftDelegateOption[];
+};
 type OpenContext = {
   roles: string[];
   capabilities: { canManage: boolean; canTechRead: boolean; canInstRead: boolean; canDelegatedDraft: boolean };
@@ -85,6 +106,7 @@ type OpenContext = {
   identityProvider: { source: string; revision: number | null; contract: string };
   rulesCatalog: CatalogEntry[];
   mode: string;
+  delegatedGrantsEnabled?: boolean;
   controlRevision: number;
   validUntil: number;
 };
@@ -239,6 +261,7 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
   let myList: AnnouncementRecord[] = [];
   let myNext: string | null = null;
   let assignedList: AnnouncementRecord[] = [];
+  let draftDelegates: DraftDelegatesState | null = null;
   let sentAudience = 'ALL_ACTIVE_MEMBERS';
   let sentList: SentItem[] = [];
   let sentNext: string | null = null;
@@ -429,12 +452,44 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
       </form>
       ${renderPreviewPanel(lastPreview)}
     </div>
+    ${selected && ['DRAFT', 'ASSIGNED_TO_ADVISOR', 'RETURNED_FOR_REVIEW'].includes(selected.state) ? renderDirectorDelegationPanel(c, selected) : ''}
     <section class="geapa-comm-card">
       <h3>${icon('folderOpen')} Meus comunicados</h3>
-      ${myList.length === 0 ? '<p class="geapa-comm-help">Nenhum comunicado salvo ainda.</p>' : `<div class="geapa-comm-list">${myList.map((m) => `<div class="geapa-comm-row"><div class="geapa-comm-row-main"><span class="geapa-comm-row-title">${esc(m.input?.content.title || m.content?.title || 'Sem título')}</span><span class="geapa-comm-row-meta">${statusBadge(STATE_LABELS[m.state] || m.state, stateTone(m.state))} · rev. ${m.revision}${m.summary ? ` · ${esc(renderSummaryLine(m.summary))}` : ''}</span></div><button type="button" class="geapa-comm-btn geapa-comm-btn-secondary" data-open-draft="${esc(m.id)}">Abrir</button></div>`).join('')}</div>`}
+      ${myList.length === 0 ? '<p class="geapa-comm-help">Nenhum comunicado salvo ainda.</p>' : `<div class="geapa-comm-list">${myList.map((m) => `<div class="geapa-comm-row"><div class="geapa-comm-row-main"><span class="geapa-comm-row-title">${esc(m.input?.content.title || m.content?.title || 'Sem título')}</span><span class="geapa-comm-row-meta">${statusBadge(STATE_LABELS[m.state] || m.state, stateTone(m.state))} · rev. ${m.revision}${m.assignedAdvisorName ? ` · Responsável: ${esc(m.assignedAdvisorName)}` : ''}${m.summary ? ` · ${esc(renderSummaryLine(m.summary))}` : ''}</span></div><button type="button" class="geapa-comm-btn geapa-comm-btn-secondary" data-open-draft="${esc(m.id)}">Abrir</button></div>`).join('')}</div>`}
       ${myNext ? `<div class="geapa-comm-actions"><button type="button" class="geapa-comm-btn geapa-comm-btn-secondary" data-action="moreDrafts">Carregar mais</button></div>` : ''}
     </section>
     ${renderSentHistorySection(c)}`;
+  }
+
+  function renderDirectorDelegationPanel(c: OpenContext, doc: AnnouncementRecord): string {
+    const enabled = c.delegatedGrantsEnabled === true;
+    const del = draftDelegates && draftDelegates.id === doc.id ? draftDelegates : null;
+    const assignedName = del?.assignedAdvisorName || doc.assignedAdvisorName || null;
+    const assignedPid = del?.assignedAdvisorPersonId || doc.assignedAdvisorPersonId || null;
+    const eligible = del?.eligibleGrants || [];
+    if (!enabled) {
+      return `<section class="geapa-comm-card" data-comm-delegation-panel>
+        <h3>${icon('users')} Colaboração por assessoria</h3>
+        <p class="geapa-comm-help">A delegação de rascunhos está fechada neste ambiente. O fluxo direto do Diretor continua disponível normalmente sem assessor.</p>
+      </section>`;
+    }
+    return `<section class="geapa-comm-card" data-comm-delegation-panel>
+      <h3>${icon('users')} Colaboração neste rascunho</h3>
+      <p class="geapa-comm-help">Atribuir ou retirar a tarefa altera apenas o responsável pelo texto — <strong>não</strong> concede envio, agendamento, cancelamento nem subdelegação. Para revogar uma permissão, use Perfis e permissões.</p>
+      <p class="geapa-comm-help"><strong>Situação da atribuição:</strong> ${assignedName ? esc(`Atribuído a ${assignedName}`) : 'Nenhum assessor atribuído (fluxo direto do Diretor).'}</p>
+      ${eligible.length > 0 ? `<div class="geapa-comm-actions">
+        <label class="geapa-comm-field">
+          <span>Assessor com permissão vigente para este rascunho</span>
+          <select name="delegateGrant" data-delegate-select>${eligible.map((g) => `<option value="${esc(g.grantId)}|${esc(g.advisorPersonId)}"${g.grantId === (del?.assignedGrantId || doc.assignedGrantId) ? ' selected' : ''}>${esc(g.advisorName)} (válida até ${esc(fmtDate(g.expiresAt))})</option>`).join('')}</select>
+        </label>
+        <button type="button" class="geapa-comm-btn geapa-comm-btn-primary" data-action="assignDraft">${icon('check')} Atribuir rascunho ao assessor</button>
+      </div>` : `<p class="geapa-comm-help">Nenhum assessor possui permissão ativa especificamente para este rascunho ainda.</p>`}
+      <div class="geapa-comm-actions">
+        <button type="button" class="geapa-comm-btn geapa-comm-btn-secondary" data-action="grantDraftPermission">${icon('shield')} Conceder permissão para este rascunho</button>
+        ${assignedPid && ['ASSIGNED_TO_ADVISOR', 'RETURNED_FOR_REVIEW'].includes(doc.state) ? `<button type="button" class="geapa-comm-btn geapa-comm-btn-secondary" data-action="unassignDraft">${icon('xCircle')} Retirar atribuição da tarefa</button>` : ''}
+        ${assignedPid ? `<button type="button" class="geapa-comm-btn geapa-comm-btn-secondary" data-action="manageDraftPermissions">${icon('sliders')} Gerenciar ou revogar permissão</button>` : ''}
+      </div>
+    </section>`;
   }
 
   function renderSentHistorySection(c: OpenContext): string {
@@ -518,6 +573,18 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
       if (!isLive(stamp)) return;
       myList = list.items;
       myNext = list.next;
+      if (!selected && pendingDraftFocusId) {
+        const focusId = pendingDraftFocusId;
+        pendingDraftFocusId = '';
+        const found = myList.find((x) => x.id === focusId);
+        if (found) selected = found;
+        else {
+          try {
+            selected = await api<AnnouncementRecord>(false, { action: 'GET_ANNOUNCEMENT', id: focusId });
+          } catch { /* ignore */ }
+        }
+        if (!isLive(stamp)) return;
+      }
       if (selected) {
         const hit = myList.find((x) => x.id === selected!.id);
         if (hit) selected = hit;
@@ -526,6 +593,14 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
           if (!isLive(stamp)) return;
           if (hist.items[0]) selected = hist.items[0];
         }
+      }
+      if (selected && open.delegatedGrantsEnabled && ['DRAFT', 'ASSIGNED_TO_ADVISOR', 'RETURNED_FOR_REVIEW'].includes(selected.state)) {
+        try {
+          draftDelegates = await api<DraftDelegatesState>(false, { action: 'DRAFT_DELEGATES', id: selected.id });
+        } catch { draftDelegates = null; }
+        if (!isLive(stamp)) return;
+      } else {
+        draftDelegates = null;
       }
       const sent = await api<{ items: SentItem[]; next: string | null }>(false, { action: 'SENT', audience: sentAudience, cursor: null });
       if (!isLive(stamp)) return;
@@ -567,10 +642,63 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
     if (!ctx) return;
     if (action === 'newDraft') {
       selected = null;
+      draftDelegates = null;
       composerDraft = null;
       draftId = randomId();
       lastPreview = null;
       render();
+      return;
+    }
+    if (action === 'grantDraftPermission' && selected) {
+      queueCommunicationsDraftFocus(selected.id);
+      queueAccessCatalogFocus({
+        tab: 'individuais',
+        areaScopeKey: 'COMUNICACAO',
+        capability: 'COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED',
+        mode: 'DOCUMENT',
+        resourcePath: 'communicationAnnouncements/' + selected.id,
+        returnHash: '/admin/comunicacoes',
+        returnLabel: 'Voltar para Comunicações'
+      });
+      location.hash = '/admin/pessoas/perfis-permissoes';
+      return;
+    }
+    if (action === 'manageDraftPermissions' && selected) {
+      const pid = draftDelegates?.assignedAdvisorPersonId || selected.assignedAdvisorPersonId || '';
+      queueCommunicationsDraftFocus(selected.id);
+      queueAccessCatalogFocus({
+        tab: 'individuais',
+        ...(pid ? { personId: pid } : {}),
+        areaScopeKey: 'COMUNICACAO',
+        capability: 'COMMUNICATIONS_ANNOUNCEMENT_DRAFT_ASSIGNED',
+        mode: 'DOCUMENT',
+        resourcePath: 'communicationAnnouncements/' + selected.id,
+        returnHash: '/admin/comunicacoes',
+        returnLabel: 'Voltar para Comunicações'
+      });
+      location.hash = '/admin/pessoas/perfis-permissoes';
+      return;
+    }
+    if (action === 'assignDraft' && selected) {
+      const sel = root.querySelector<HTMLSelectElement>('[data-delegate-select]');
+      const [grantId, advisorPersonId] = (sel?.value || '').split('|');
+      if (!grantId || !advisorPersonId) {
+        setStatus('Selecione um assessor com permissão ativa para este rascunho.', 'warning');
+        return;
+      }
+      const q = { action: 'ASSIGN_DRAFT', id: selected.id, expectedRevision: selected.revision, advisorPersonId, grantId };
+      await api(true, { ...q, operationId: nextOpId(q) });
+      if (!isLive(stamp)) return;
+      await refreshAll(stamp);
+      setStatus('Rascunho atribuído ao assessor selecionado.', 'success');
+      return;
+    }
+    if (action === 'unassignDraft' && selected) {
+      const q = { action: 'UNASSIGN_DRAFT', id: selected.id, expectedRevision: selected.revision };
+      await api(true, { ...q, operationId: nextOpId(q) });
+      if (!isLive(stamp)) return;
+      await refreshAll(stamp);
+      setStatus('Atribuição da tarefa retirada. A permissão individual só é removida em Perfis e permissões.', 'success');
       return;
     }
     if (action === 'moreDrafts' && myNext) {
@@ -694,10 +822,11 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
           body: (form.elements.namedItem('body') as HTMLTextAreaElement).value,
           template: (form.elements.namedItem('template') as HTMLSelectElement).value
         };
+        const orig = active.content || active.input?.content;
         const isDirty =
-          input.title !== (active.input?.content.title ?? '') ||
-          input.body !== (active.input?.content.body ?? '') ||
-          input.template !== (active.input?.content.template ?? '');
+          input.title !== (orig?.title ?? '') ||
+          input.body !== (orig?.body ?? '') ||
+          input.template !== (orig?.template ?? '');
         let expectedRevision = active.revision;
         if (isDirty) {
           const saveQ = { action: 'EDIT_ASSIGNED_DRAFT', id: active.id, expectedRevision, input };
@@ -760,9 +889,17 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
     }
     if (btn.dataset.openDraft) {
       selected = myList.find((x) => x.id === btn.dataset.openDraft) || null;
+      draftDelegates = null;
       composerDraft = null;
       lastPreview = null;
       render();
+      if (selected && ctx?.delegatedGrantsEnabled && ['DRAFT', 'ASSIGNED_TO_ADVISOR', 'RETURNED_FOR_REVIEW'].includes(selected.state)) {
+        const stamp = epoch;
+        const targetId = selected.id;
+        void api<DraftDelegatesState>(false, { action: 'DRAFT_DELEGATES', id: targetId })
+          .then((res) => { if (isLive(stamp) && selected?.id === targetId) { draftDelegates = res; render(); } })
+          .catch(() => {});
+      }
       return;
     }
     if (btn.dataset.openAssigned) {
@@ -817,6 +954,7 @@ export function mountCommunications(root: HTMLElement, host: Host): () => void {
     selected = null;
     myList = [];
     assignedList = [];
+    draftDelegates = null;
     sentList = [];
     techDiag = null;
     auditList = [];

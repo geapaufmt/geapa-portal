@@ -212,3 +212,18 @@ test('CAMP-10 Portal cross-repo Codex fix: clicking Confirmar envio inside real 
   assert.deepEqual(sentActions, ['SEND'], 'Clicking Confirmar envio must actually execute SEND');
   dispose();
 });
+
+test('CAMP-10 Portal: director delegation panel supports ASSIGN_DRAFT, UNASSIGN_DRAFT, human names, and return context from Perfis e permissoes', () => {
+  const commSrc = fs.readFileSync(path.join(root, 'src/components/communications.mts'), 'utf8');
+  const accessSrc = fs.readFileSync(path.join(root, 'src/components/access-catalog.mts'), 'utf8');
+  assert.match(commSrc, /data-comm-delegation-panel/);
+  assert.match(commSrc, /data-action="assignDraft"/);
+  assert.match(commSrc, /data-action="unassignDraft"/);
+  assert.match(commSrc, /data-action="grantDraftPermission"/);
+  assert.match(commSrc, /data-action="manageDraftPermissions"/);
+  assert.match(commSrc, /action: 'DRAFT_DELEGATES'/);
+  assert.match(commSrc, /const orig = active\.content \|\| active\.input\?\.content;/, 'Dirty advisor comparison must check sanitized active.content first');
+  assert.match(commSrc, /returnHash: '\/admin\/comunicacoes'/);
+  assert.match(accessSrc, /data-access-return=/);
+  assert.match(accessSrc, /opts\.selectedResourcePath && r\.resource === opts\.selectedResourcePath/);
+});
